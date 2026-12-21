@@ -17,6 +17,7 @@ export const W = {
   uRes: { value: new THREE.Vector2(1, 1) },
   uNearFar: { value: new THREE.Vector2(0.1, 3000) },
   uTime: { value: 0 },
+  uCaus: { value: new THREE.Vector4() },   // xy = sideways shift of sunlight per metre down, z = time, w = strength
 };
 
 export const lampUniforms = () => ({
@@ -24,6 +25,23 @@ export const lampUniforms = () => ({
   uExt: W.uExt, uAbs: W.uAbs, uScat: W.uScat, uAmbE: W.uAmbE,
 });
 export const depthUniforms = () => ({ tDepth: W.tDepth, uRes: W.uRes, uNearFar: W.uNearFar });
+
+const DAPPLE_GLSL = /* glsl */ `
+#ifdef STANDARD
+float sunDapple() {
+  if (uCaus.w <= 0.0) return 1.0;
+  vec3 wp = cameraPosition - vViewPosition * mat3(viewMatrix);
+  float d = max(-wp.y, 0.0);
+  vec2 q = (wp.xz + uCaus.xy * d) * 2.6;
+  float t = uCaus.z * 1.5;
+  float v = sin(q.x * 1.7 + t * 0.8 + sin(q.y * 1.3 + t * 0.5) * 1.5);
+  v += sin(q.y * 2.1 - t * 0.6 + sin(q.x * 1.1 - t * 0.4) * 1.7);
+  v += sin((q.x + q.y) * 1.3 + t * 0.7 + sin((q.x - q.y) * 0.9) * 1.2);
+  v = v / 3.0 * 0.5 + 0.5;
+  return mix(1.0, 0.3 + v * v * v * 4.2, uCaus.w * exp(-d * 0.07));
+}
+#endif
+`;
 
 // three.js lights assume air. Make every spot light lose energy to the water on its way out.
 let installed = false;
@@ -33,14 +51,19 @@ export function installWaterLighting() {
   const key = 'light.color *= getDistanceAttenuation( lightDistance, spotLight.distance, spotLight.decay );';
   const src = THREE.ShaderChunk.lights_pars_begin;
   if (!src.includes(key)) { console.warn('water lighting patch did not apply'); return; }
-  THREE.ShaderChunk.lights_pars_begin = 'uniform vec3 uWaterExt;\n'
-    + src.replace(key, key + '\n\t\t\tlight.color *= exp( - uWaterExt * lightDistance );');
+  // Sunlight comes through a moving surface: near the top it falls on things as a shifting dapple.
+  const dkey = 'light.color = directionalLight.color;';
+  if (!src.includes(dkey)) console.warn('sun dapple patch did not apply');
+  THREE.ShaderChunk.lights_pars_begin = 'uniform vec3 uWaterExt;\nuniform vec4 uCaus;\n' + DAPPLE_GLSL
+    + src.replace(key, key + '\n\t\t\tlight.color *= exp( - uWaterExt * lightDistance );')
+      .replace(dkey, dkey + '\n\t\t#ifdef STANDARD\n\t\tlight.color *= sunDapple();\n\t\t#endif');
 }
 
 // Hook a lit material up to the shared water state. Chain-safe with other onBeforeCompile hooks.
 export function waterize(material, extra) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWaterExt = W.uExt;
+    shader.uniforms.uCaus = W.uCaus;
     if (extra) extra(shader);
   };
   if (extra) material.customProgramCacheKey = () => extra.cacheKey || extra.toString();

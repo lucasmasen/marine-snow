@@ -42,6 +42,9 @@ const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
 const sun = new THREE.DirectionalLight(0xffffff, 1);
 const SUN_DIR = new THREE.Vector3(0.28, 0.9, 0.33).normalize();
 sun.position.copy(SUN_DIR);
+// the same sun as it appears from under water, bent toward the vertical by the surface
+const SUN_W = new THREE.Vector3(SUN_DIR.x / 1.333, 0, SUN_DIR.z / 1.333);
+SUN_W.y = Math.sqrt(1 - SUN_W.x * SUN_W.x - SUN_W.z * SUN_W.z);
 scene.add(hemi, sun, sun.target);
 
 const surface = new THREE.Mesh(
@@ -294,7 +297,8 @@ function tick(dt) {
     current(phys.depthOf(s), _cur);
     G.flow.x += _cur[0] * dt * steps; G.flow.z += _cur[1] * dt * steps;
   }
-  W.uTime.value = G.time;
+  if (!G.paused) G.vtime = (G.vtime || 0) + dt * Math.min(G.warp, 2);
+  W.uTime.value = G.vtime || 0;
 
   placeCamera();
   G.terrain.update(s.x, s.z, 4);
@@ -316,12 +320,13 @@ function tick(dt) {
   hemi.color.setRGB(_Ed[0] * 0.75 + haze * 0.4, _Ed[1] * 0.75 + haze * 0.9, _Ed[2] * 0.75 + haze);
   hemi.groundColor.setRGB(_Ed[0] * 0.06 + (bounce + haze) * 0.5, _Ed[1] * 0.07 + (bounce + haze) * 0.85, _Ed[2] * 0.08 + (bounce + haze) * 0.8);
   sun.color.setRGB(_Ed[0] * 0.55, _Ed[1] * 0.55, _Ed[2] * 0.55);
-  sun.position.copy(camera.position).addScaledVector(SUN_DIR, 50);
+  sun.position.copy(camera.position).addScaledVector(SUN_W, 50);
   sun.target.position.copy(camera.position);
   surface.visible = depth < 160;
   surface.position.set(camera.position.x, 0, camera.position.z);
   const up = surface.material.uniforms.uDeep.value;
-  up.set(opt.b * _Ed[0] * 0.08 / opt.c[0], opt.b * _Ed[1] * 0.08 / opt.c[1], opt.b * _Ed[2] * 0.08 / opt.c[2]);
+  for (let i = 0; i < 3; i++) up.setComponent(i, opt.b * _Ed[i] * 0.03 / (opt.a[i] + 0.18 * opt.b + _Kd[i]));
+  W.uCaus.value.set(SUN_W.x / SUN_W.y, SUN_W.z / SUN_W.y, W.uTime.value, Math.max(0, 1 - depth / 45));
 
   G.model.updateLamps(s.lights, dt, s.battery > 0);
   renderer.maxExposure = G.model._level > 0.02 ? Math.min(9000, 30 / G.model._level) : 9000;

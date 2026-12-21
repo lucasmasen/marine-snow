@@ -94,7 +94,7 @@ export function soundSpeedAt(depth) {
 // the surface (plankton), then clearer and bluer below the mixed layer.
 // Units: kilolux-ish linear RGB. Values are per-channel diffuse attenuation, 1/m.
 export const SURFACE_LAYER_M = 40;
-export const KD_SURFACE = [0.42, 0.105, 0.125];
+export const KD_SURFACE = [0.42, 0.105, 0.138];
 export const KD_DEEP = [0.38, 0.052, 0.040];
 export const SUN_E0 = [78, 80, 74];   // just below the surface, midday
 
@@ -119,9 +119,9 @@ export function waterOptics(depth, altitude = 1e9) {
   const a = [
     0.36 + 0.08 * surf,
     0.062 + 0.045 * surf + 0.006 * near,
-    0.034 + 0.090 * surf + 0.010 * near,
+    0.034 + 0.105 * surf + 0.010 * near,
   ];
-  const b = 0.015 + 0.21 * surf * surf + 0.011 * near;
+  const b = 0.015 + 0.07 * surf * surf + 0.011 * near;
   return { a, b, c: [a[0] + b, a[1] + b, a[2] + b] };
 }
 

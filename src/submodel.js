@@ -8,9 +8,9 @@ const DEG = Math.PI / 180;
 
 // Lamp fit: where each lamp sits, where it points, how wide it throws, how bright (kilocandela).
 export const LAMPS = [
-  { name: 'port flood', pos: [-1.28, 1.2, -1.5], yaw: 5, pitch: -23, angle: 58, penumbra: 0.7, kcd: 14, shadow: true },
-  { name: 'starboard flood', pos: [1.28, 1.2, -1.5], yaw: -5, pitch: -23, angle: 58, penumbra: 0.7, kcd: 14, shadow: true },
-  { name: 'spot', pos: [0, 1.5, -1.5], yaw: 0, pitch: -9, angle: 15, penumbra: 0.6, kcd: 34, shadow: false },
+  { name: 'port flood', pos: [-1.28, 1.22, -1.5], yaw: 5, pitch: -23, angle: 58, penumbra: 0.7, kcd: 14, shadow: true },
+  { name: 'starboard flood', pos: [1.28, 1.22, -1.5], yaw: -5, pitch: -23, angle: 58, penumbra: 0.7, kcd: 14, shadow: true },
+  { name: 'spot', pos: [0, 1.42, -1.5], yaw: 0, pitch: -9, angle: 15, penumbra: 0.6, kcd: 34, shadow: false },
 ];
 const LAMP_COLOR = new THREE.Color(1.0, 0.975, 0.94);
 const LEVELS = [0, 0.3, 1];
@@ -51,13 +51,16 @@ export function buildSub() {
   const titanium = lit({ color: 0xa9adb0, roughness: 0.3, metalness: 0.9 });
   const orange = lit({ color: 0xd9541a, roughness: 0.55, metalness: 0 });
 
-  // --- upper hull: syntactic foam fairing wrapped behind and over the sphere ---
-  const top = roundedBlock(2.5, 0.72, 3.5, 0.3, foam);
-  top.position.set(0, 1.12, 0.45);
+  // --- upper hull: syntactic foam fairing behind the sphere. The bubble stands clear of it so
+  // the crew can see up as well as out; lamps, camera and sonar ride on a bar across the front. ---
+  const top = roundedBlock(2.5, 0.72, 2.75, 0.3, foam);
+  top.position.set(0, 1.12, 1.0);
   ext.add(top);
-  const brow = roundedBlock(2.9, 0.34, 1.5, 0.15, yellow);
-  brow.position.set(0, 1.22, -0.75);
-  ext.add(brow);
+  ext.add(tube([-1.42, 1.32, -1.42], [1.42, 1.32, -1.42], 0.045, frame, 14));
+  for (const sx of [-1, 1]) {
+    ext.add(tube([sx * 1.2, 1.32, -1.42], [sx * 1.08, 1.3, -0.3], 0.045, frame, 12));
+    ext.add(tube([sx * 1.2, 1.32, -1.42], [sx * 1.2, 0.5, -0.25], 0.03, frame));
+  }
   const tail = roundedBlock(1.5, 1.25, 1.5, 0.36, foam);
   tail.position.set(0, 0.25, 1.55);
   ext.add(tail);
@@ -66,7 +69,7 @@ export function buildSub() {
   ext.add(sail);
   // hatch trunk
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.4, 0.3, 24), titanium);
-  trunk.position.set(0, 1.5, -0.42);
+  trunk.position.set(0, 1.27, -0.62);
   ext.add(trunk);
 
   // --- side pods: batteries and ballast ---
@@ -84,7 +87,7 @@ export function buildSub() {
     ext.add(tube([sx * 1.3, -1.32, -1.7], [sx * 1.3, -1.02, -2.02], 0.055, frame));
     for (const z of [-1.1, 0.1, 1.3]) ext.add(tube([sx * 1.3, -1.32, z], [sx * 1.36, -0.86, z], 0.04, frame));
     // struts from pod to hull
-    for (const z of [-0.5, 1.0]) ext.add(tube([sx * 1.38, -0.12, z], [sx * 1.12, 0.8, z], 0.045, frame));
+    for (const z of [0.0, 1.2]) ext.add(tube([sx * 1.38, -0.12, z], [sx * 1.12, 0.8, z], 0.045, frame));
     // vertical thruster in a duct
     const duct = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.3, 24, 1, true), shroudMat);
     duct.position.set(sx * 1.78, 0.3, 0.55);
@@ -182,13 +185,13 @@ export function buildSub() {
 
   // --- cameras and sonar head on the brow ---
   const cam = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.3, 16), dark);
-  cam.rotation.x = Math.PI / 2; cam.position.set(0.55, 1.5, -1.3);
+  cam.rotation.x = Math.PI / 2; cam.position.set(0.55, 1.43, -1.38);
   ext.add(cam);
   const lens = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), lit({ color: 0x0a1418, roughness: 0.05, metalness: 0.6 }));
-  lens.rotation.x = -Math.PI / 2; lens.position.set(0.55, 1.5, -1.45);
+  lens.rotation.x = -Math.PI / 2; lens.position.set(0.55, 1.43, -1.53);
   ext.add(lens);
   const sonarHead = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 20), orange);
-  sonarHead.position.set(-0.55, 1.48, -1.25);
+  sonarHead.position.set(-0.55, 1.41, -1.42);
   ext.add(sonarHead);
   // strobe and antenna on the sail
   ext.add(tube([0, 1.8, 0.95], [0, 2.3, 0.95], 0.012, frame, 6));

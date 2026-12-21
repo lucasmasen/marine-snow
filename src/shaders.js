@@ -138,8 +138,15 @@ void main() {
   vec3 col = scene * exp(-uExt * dist);
 
   // Sunlight scattered into the line of sight. Closed form for an exponentially fading light field.
-  vec3 k = max(uExt - uKd * rd.y, vec3(0.012));
-  vec3 Linf = uScat * uEd * 0.0796 * (1.0 + 1.6 * max(rd.y, 0.0) * max(rd.y, 0.0)) / k;
+  // Sea water scatters mostly forward, so light knocked off its path is rarely lost to the eye:
+  // the glow of the water fades at close to the absorption rate, not the beam rate. Sideways
+  // scattering is weak, which is why the water is far darker level with you than above you.
+  vec2 sh = uSunDir.xz / 1.333;
+  vec3 sunW = vec3(sh.x, sqrt(1.0 - dot(sh, sh)), sh.y);      // where the sun appears from under water
+  vec3 k = max(uAbs + 0.18 * uScat - uKd * rd.y, vec3(0.012));
+  float up = max(rd.y, 0.0);
+  float glare = hg(dot(rd, sunW), 0.78) * uRays;
+  vec3 Linf = uScat * uEd * (0.030 * (1.0 + 1.6 * up * up) + 0.30 * glare) / k;
   col += Linf * (1.0 - exp(-k * dist));
 
   // Lamp beams: light the water scatters toward the eye. Samples are spaced evenly in angle as
@@ -179,7 +186,7 @@ void main() {
   }
   // Sun shafts near the surface.
   if (uRays > 0.0) {
-    float sunPhase = hg(dot(uSunDir, rd), 0.82) * 9.0;
+    float sunPhase = hg(dot(sunW, rd), 0.82) * 9.0;
     float smax = min(dist, 45.0);
     vec3 rays = vec3(0.0);
     for (int i = 0; i < 10; i++) {
@@ -284,8 +291,8 @@ void main() {
   col += uFlash * vec3(0.9, 0.95, 1.0);
   col = aces(col);
   // vignette: the rim of the viewport, or the lens outside
-  float vig = smoothstep(0.55, 1.18, r * mix(1.0, 1.28, uPort));
-  col *= 1.0 - vig * mix(0.45, 0.92, uPort);
+  float vig = smoothstep(0.62, 1.34, r * mix(1.0, 1.22, uPort));
+  col *= 1.0 - vig * mix(0.45, 0.66, uPort);
   col = toSRGB(col);
   float n = hash(gl_FragCoord.xy + fract(uTime) * 917.0) - 0.5;
   col += n * uGrain * (0.035 - 0.02 * dot(col, vec3(0.33)));
@@ -375,6 +382,13 @@ void main() {
   g += wave(p, normalize(vec2(0.2, -1.0)), 2.6, 2.3, 0.05);
   g += wave(p, normalize(vec2(-1.0, -0.4)), 5.1, 3.1, 0.022);
   g += wave(p + g * 0.4, normalize(vec2(0.9, -0.5)), 9.7, 4.0, 0.010);
+  // wind ripples: too fine to draw far away, so they fade with distance instead of shimmering
+  float far = length(vWorld - cameraPosition) * 0.03;
+  vec2 pw = p + g * 0.6;
+  g += wave(pw, normalize(vec2(0.3, 1.0)), 17.0, 5.6, 0.0052) / (1.0 + far * far * 1.0);
+  g += wave(pw, normalize(vec2(-0.8, 0.5)), 29.0, 7.4, 0.0030) / (1.0 + far * far * 3.0);
+  g += wave(pw + g * 0.2, normalize(vec2(1.0, 0.1)), 43.0, 9.1, 0.0019) / (1.0 + far * far * 7.0);
+  g += wave(pw, normalize(vec2(-0.4, -1.0)), 71.0, 12.0, 0.0010) / (1.0 + far * far * 18.0);
   vec3 n = normalize(vec3(-g.x, -1.0, -g.y));          // facing down, toward the diver
   vec3 vdir = normalize(vWorld - cameraPosition);        // travelling up
   vec3 refr = refract(vdir, n, 1.333);
