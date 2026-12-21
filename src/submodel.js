@@ -3,6 +3,7 @@
 // Local frame: forward is -Z, up is +Y, starboard is +X. Origin at the vehicle centre.
 import * as THREE from '../vendor/three.module.js';
 import { lit, waterize, W } from './water.js';
+import { merge } from './geo.js';
 
 const DEG = Math.PI / 180;
 
@@ -163,6 +164,72 @@ function roundedBlock(w, h, d, r, mat) {
   const g = new THREE.ExtrudeGeometry(s, { depth: d - 2 * r, bevelEnabled: true, bevelThickness: r, bevelSize: r * 0.9, bevelSegments: 4, curveSegments: 8 });
   g.translate(0, 0, -(d - 2 * r) / 2);
   return new THREE.Mesh(soften(g), mat);
+}
+
+// A seated crew member, built around the hip point. Forward is -Z. Returns loose geometry sorted by
+// what it is made of, so three people can be merged into three meshes.
+function seatedPerson(look = 0, nod = 0) {
+  const suit = [], skin = [], dark = [];
+  const up = new THREE.Vector3(0, 1, 0), d = new THREE.Vector3(), q = new THREE.Quaternion(), mid = new THREE.Vector3();
+  const one = new THREE.Vector3(1, 1, 1);
+  // a rounded limb from one joint to the next
+  const limb = (a, b, r0, r1 = r0) => {
+    d.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const len = d.length();
+    const g = new THREE.CylinderGeometry(r1, r0, len, 10, 1);
+    q.setFromUnitVectors(up, d.normalize());
+    mid.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+    g.applyMatrix4(new THREE.Matrix4().compose(mid, q, one));
+    return g;
+  };
+  const ball = (p, r, sx = 1, sy = 1, sz = 1) => {
+    const g = new THREE.SphereGeometry(r, 12, 9);
+    g.scale(sx, sy, sz); g.translate(p[0], p[1], p[2]);
+    return g;
+  };
+  const lean = -0.06;                                   // shoulders a little ahead of the hips
+  const sh = 0.44, shZ = lean;                          // shoulder height and how far forward
+  // trunk: hips, waist, chest, and a rounded top where the shoulders are
+  const trunk = new THREE.CylinderGeometry(0.15, 0.125, sh - 0.02, 14, 3);
+  trunk.scale(1.12, 1, 0.66);
+  trunk.applyMatrix4(new THREE.Matrix4().makeShear(0, 0, 0, lean / (sh - 0.02), 0, 0));   // z follows y
+  trunk.translate(0, (sh - 0.02) / 2, lean / 2);
+  suit.push(trunk, ball([0, 0.02, 0.01], 0.135, 1.1, 0.7, 0.8), ball([0, sh - 0.035, shZ], 0.15, 1.34, 0.46, 0.68));
+  for (const sx of [-1, 1]) {
+    const shoulder = [sx * 0.178, sh - 0.062, shZ], elbow = [sx * 0.225, 0.17, shZ - 0.09];
+    const wrist = [sx * 0.15, 0.17, shZ - 0.33];
+    suit.push(ball(shoulder, 0.056), limb(shoulder, elbow, 0.054, 0.047), ball(elbow, 0.049), limb(elbow, wrist, 0.045, 0.038));
+    skin.push(ball([wrist[0] - sx * 0.01, wrist[1] - 0.005, wrist[2] - 0.045], 0.04, 0.85, 0.55, 1.25));
+    const hip = [sx * 0.085, 0.03, -0.02], knee = [sx * 0.115, 0.12, -0.4], ankle = [sx * 0.11, -0.16, -0.5];
+    suit.push(limb(hip, knee, 0.082, 0.062), ball(knee, 0.064), limb(knee, ankle, 0.058, 0.046));
+    const boot = new THREE.BoxGeometry(0.085, 0.07, 0.2);
+    boot.translate(ankle[0], ankle[1] - 0.025, ankle[2] - 0.045);
+    dark.push(boot);
+  }
+  // collar, neck and head; the head turns and nods on its own
+  suit.push(limb([0, sh - 0.01, shZ], [0, sh + 0.035, shZ - 0.004], 0.062, 0.05));
+  skin.push(limb([0, sh + 0.01, shZ - 0.004], [0, sh + 0.1, shZ - 0.012], 0.044, 0.042));
+  const headAt = new THREE.Vector3(0, sh + 0.185, shZ - 0.02);
+  const hm = new THREE.Matrix4().compose(headAt, new THREE.Quaternion().setFromEuler(new THREE.Euler(nod, look, 0, 'YXZ')), one);
+  const head = [], top = [];
+  head.push(ball([0, 0, 0], 0.092, 0.86, 1.1, 0.98), ball([0, -0.045, -0.03], 0.062, 0.9, 0.95, 1.0));   // skull, jaw
+  head.push(ball([0, -0.012, -0.092], 0.016, 1, 1.5, 1), ball([-0.08, -0.005, 0.005], 0.02, 0.5, 1.3, 0.9), ball([0.08, -0.005, 0.005], 0.02, 0.5, 1.3, 0.9));
+  const scalp = new THREE.SphereGeometry(0.097, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  scalp.scale(0.88, 1.1, 1.0); scalp.rotateX(0.42); scalp.translate(0, 0.004, 0.012);
+  top.push(scalp);
+  // a comms headset: band over the crown, a cup on each ear, a boom to the mouth
+  const band = new THREE.TorusGeometry(0.093, 0.009, 6, 14, Math.PI);
+  band.translate(0, 0.012, 0.006);
+  top.push(band);
+  for (const sx of [-1, 1]) {
+    const cup = new THREE.CylinderGeometry(0.03, 0.03, 0.026, 12);
+    cup.rotateZ(Math.PI / 2); cup.translate(sx * 0.088, 0.0, 0.006);
+    top.push(cup);
+  }
+  top.push(limb([-0.088, -0.015, 0.0], [-0.045, -0.055, -0.085], 0.006));
+  for (const g of head) skin.push(g.applyMatrix4(hm));
+  for (const g of top) dark.push(g.applyMatrix4(hm));
+  return { suit, skin, dark };
 }
 
 export function buildSub() {
@@ -385,22 +452,47 @@ export function buildSub() {
   sphere.renderOrder = 5;
   cabin.add(sphere);
   const seatMat = lit({ color: 0x1b1d20, roughness: 0.8 });
-  // the crew sit in the glow of their own screens: far too dim to see by day, plain in the dark
-  const suit = lit({ color: 0x1d3552, roughness: 0.85, emissive: new THREE.Color(0.0006, 0.0011, 0.0012) });
-  const skin = lit({ color: 0xb98c6f, roughness: 0.7, emissive: new THREE.Color(0.0026, 0.0024, 0.002) });
+  // The crew sit in the glow of their own screens: far too dim to see by day, plain in the dark.
+  // The glow is worked out per vertex from where the instrument panel is, so faces and knees turned
+  // to it are bright and backs are nearly black. A flat glow made them look like paper cut-outs.
+  const panelGlow = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vPanelGlow;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 toPanel = vec3(0.0, -0.22, -1.17) - transformed;
+        float panelD = length(toPanel);
+        vPanelGlow = (0.1 + 0.9 * max(dot(normalize(objectNormal), toPanel / panelD), 0.0)) / (0.3 + panelD * panelD);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vPanelGlow;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vPanelGlow;');
+  };
+  panelGlow.cacheKey = 'panel-glow';
+  const glowing = (params) => waterize(new THREE.MeshStandardMaterial(params), panelGlow);
+  const suit = glowing({ color: 0x1d3552, roughness: 0.85, emissive: new THREE.Color(0.0008, 0.0015, 0.0016) });
+  const skin = glowing({ color: 0xb98c6f, roughness: 0.7, emissive: new THREE.Color(0.0034, 0.0031, 0.0026) });
   const floor = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.7, 0.08, 28), seatMat);
   floor.position.set(sphereC.x, sphereC.y - 0.62, sphereC.z);
   cabin.add(floor);
-  for (const [x, z] of [[0, 0.22], [-0.46, -0.12], [0.46, -0.12]]) {
+  // three people, seated low with their knees up, the way a sphere this size makes you sit
+  const crew = { suit: [], skin: [], dark: [] };
+  const seats = [
+    { x: 0, z: 0.22, turn: 0, look: 0, nod: -0.1 },             // pilot, hands on the controls
+    { x: -0.46, z: -0.12, turn: 0.3, look: 0.55, nod: -0.3 },   // port observer, watching the seabed
+    { x: 0.46, z: -0.12, turn: -0.25, look: -0.4, nod: 0.05 },  // starboard observer, looking out
+  ];
+  for (const st of seats) {
     const seat = roundedBlock(0.4, 0.5, 0.14, 0.05, seatMat);
-    seat.position.set(sphereC.x + x, sphereC.y - 0.2, sphereC.z + z + 0.2);
+    seat.position.set(sphereC.x + st.x, sphereC.y - 0.2, sphereC.z + st.z + 0.2);
     cabin.add(seat);
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.3, 6, 12), suit);
-    torso.position.set(sphereC.x + x, sphereC.y - 0.12, sphereC.z + z);
-    cabin.add(torso);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 16, 12), skin);
-    head.position.set(sphereC.x + x, sphereC.y + 0.3, sphereC.z + z - 0.02);
-    cabin.add(head);
+    const parts = seatedPerson(st.look, st.nod);
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(sphereC.x + st.x, sphereC.y - 0.37, sphereC.z + st.z + 0.06),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), st.turn), new THREE.Vector3(1, 1, 1));
+    for (const k of ['suit', 'skin', 'dark']) for (const g of parts[k]) crew[k].push(g.applyMatrix4(m));
+  }
+  const hair = glowing({ color: 0x17140f, roughness: 0.9, emissive: new THREE.Color(0.00018, 0.00022, 0.00022) });
+  for (const [k, mat] of [['suit', suit], ['skin', skin], ['dark', hair]]) {
+    cabin.add(new THREE.Mesh(merge(crew[k]), mat));
   }
   const consoleMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.004, 0.011, 0.01) });
   const panel = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.2, 0.06), seatMat);
