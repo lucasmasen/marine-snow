@@ -88,8 +88,18 @@ void main() {
     col = rainbow(vWorld.y * 30.0 - uTime * 2.5 + uPhase) * e * 0.13;
     a = 0.45;
   }
+  if (vKind > 2.5 && vKind < 3.5) {
+    // solid, pigmented flesh inside a clear animal (a stomach): lit like a surface, and it hides what is behind it
+    col = vCol * e * (0.2 + 0.5 * ndv);
+    a = 0.94;
+  }
+  if (vKind > 3.5) {
+    // clear jelly: nothing to see face-on, a bright line where the eye looks along its surface
+    col = vCol * e * (0.025 + 0.55 * fres);
+    a = uOpacity * (0.05 + 0.85 * fres);
+  }
   float own = uGlow * (0.25 + fres);
-  if (vKind > 1.5) own += 0.5 * (0.6 + 0.4 * vBeat);      // light organs that are always lit
+  if (vKind > 1.5 && vKind < 2.5) own += 0.5 * (0.6 + 0.4 * vBeat);      // light organs that are always lit
   vec3 glow = uGlowCol * own;
   glow /= 1.0 + 0.6 * max(glow.r, max(glow.g, glow.b)) * uExpose;      // its own light stays blue, never white
   col += glow;

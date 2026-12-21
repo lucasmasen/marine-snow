@@ -6,7 +6,8 @@ import { rng, gnoise } from './noise.js';
 
 const noise3 = (x, y, z) => gnoise(x + z * 0.7, y - z * 0.4, 3);
 
-// Jelly-shader animation weights per vertex: [pulse with the bell, trail and wave, comb-row shimmer].
+// Jelly-shader values per vertex: [pulse with the bell, trail and wave, kind]. Kind: 0 soft jelly,
+// 1 comb row (shimmers), 2 light organ, 3 solid flesh, 4 clear jelly. One piece, one kind.
 function anim(geo, fn) {
   const p = geo.attributes.position, arr = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) { const a = fn(p.getX(i), p.getY(i), p.getZ(i)); arr[i * 3] = a[0]; arr[i * 3 + 1] = a[1]; arr[i * 3 + 2] = a[2] || 0; }
@@ -333,20 +334,56 @@ export function seaNettle() {
   return merge(parts);
 }
 
+// Periphylla periphylla. A tall cone of clear jelly with the blood-red stomach showing through it, a
+// deep groove two thirds of the way down, a ring of sixteen thick pads under that, a skirt cut into
+// sixteen flaps, and twelve stiff tentacles in four threes. (The first version was a solid red cone
+// with its tentacles held up like tusks, and it looked like a paper crown.) Drawn inside first.
 export function helmetJelly() {
-  const r = rng(22), parts = [bell(0.085, 0.09, 24, 0.75, 0x7a1410, 0x4a0c0a)];
-  const core = bell(0.05, 0.1, 16, 0.5, 0x3a0606, 0x2a0404);
-  parts.push(core);
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2, x = Math.cos(a) * 0.084, z = Math.sin(a) * 0.084, pts = [];
-    const L = 0.22 + r() * 0.08;
-    // stiff tentacles, held out and up
-    for (let k = 0; k <= 6; k++) { const t = k / 6; pts.push(V(x * (1 + t * 1.2), 0.005 + L * (t * 0.55 - 0.25 * t * t), z * (1 + t * 1.2))); }
-    const g = tubeAlong(pts, (t) => 0.0045 * (1 - 0.75 * t), 4, false);
-    paint(g, 0x6a1a14);
-    parts.push(anim(g, (px, py, pz) => [1, Math.min(0.35, (Math.hypot(px, pz) - 0.084) * 1.2)]));
+  const r = rng(22), parts = [];
+  const beat = (y) => Math.min(1, Math.max(0, 1 - y / 0.11));      // how much of the bell's pulse reaches this height
+  // the stomach: the one part that is not see-through
+  const gut = lathe([[0.028, 0.02], [0.046, 0.04], [0.051, 0.066], [0.046, 0.096], [0.034, 0.124], [0.019, 0.146], [0.007, 0.158], [0.001, 0.162]], 22);
+  paint(gut, 0x5e0c0a, 0x2a0505, 0.02, 0.16);
+  parts.push(anim(gut, (x, y) => [beat(y) * 0.8, 0, 3]));
+  // twelve tentacles, stiff, held out and then trailing; every fourth place has a sense organ instead
+  for (let i = 0; i < 16; i++) {
+    if (i % 4 === 3) continue;
+    const a = ((i + 0.5) / 16) * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a), pts = [];
+    const L = 0.22 + r() * 0.1, out = 0.5 + r() * 0.3, bend = (r() - 0.5) * 0.04;
+    for (let k = 0; k <= 9; k++) {
+      const t = k / 9, rad = 0.071 + L * out * (t - 0.45 * t * t), side = bend * t * t;
+      pts.push(V(cx * rad - cz * side, 0.02 - L * (0.3 * t + 0.6 * t * t), cz * rad + cx * side));
+    }
+    const g = tubeAlong(pts, (t) => 0.0048 * (1 - 0.8 * t) + 0.0006, 5, false);
+    paint(g, 0x3a0807, 0x6a130f, 0.02 - L * 0.9, 0.02);
+    parts.push(anim(g, (px, py) => [0.8, Math.min(0.55, Math.max(0, (0.02 - py) / L) * 0.6), 0]));
   }
-  for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; const lap = new THREE.SphereGeometry(0.013, 6, 4); place(lap, Math.cos(a) * 0.086, -0.004, Math.sin(a) * 0.086, 0, 0, 0, [1, 1.5, 0.6]); paint(lap, 0x5a100c); parts.push(anim(lap, () => [1, 0])); }
+  // the ring of pads the tentacles and flaps hang from
+  for (let i = 0; i < 16; i++) {
+    const a = ((i + 0.5) / 16) * Math.PI * 2, pad = new THREE.SphereGeometry(0.0108, 7, 5);
+    place(pad, Math.cos(a) * 0.0685, 0.038, Math.sin(a) * 0.0685, 0, -a, 0, [0.42, 1.35, 1.12]);
+    paint(pad, 0x4a0b09, 0x74160f, 0.022, 0.054);
+    parts.push(anim(pad, () => [0.75, 0, 0]));
+  }
+  // the skirt below the groove, its rim cut into sixteen rounded flaps
+  const skirt = lathe([[0.06, 0.058], [0.067, 0.046], [0.075, 0.03], [0.079, 0.014], [0.0785, -0.002], [0.075, -0.016], [0.07, -0.027]], 64);
+  const sp = skirt.attributes.position;
+  for (let k = 0; k < sp.count; k++) {
+    const x = sp.getX(k), y = sp.getY(k), z = sp.getZ(k);
+    const low = Math.min(1, Math.max(0, (0.034 - y) / 0.055)), lobe = Math.abs(Math.cos(Math.atan2(z, x) * 8));
+    sp.setY(k, y + low * low * 0.036 * (1 - Math.sqrt(lobe)));        // pulled up sharply at each notch, left to hang between
+  }
+  skirt.computeVertexNormals();
+  paint(skirt, 0x3a0908, 0x6a120e, -0.027, 0.058);
+  parts.push(anim(skirt, (x, y) => [beat(y), 0, 0]));
+  const groove = new THREE.TorusGeometry(0.0602, 0.003, 5, 30);
+  groove.rotateX(Math.PI / 2); groove.translate(0, 0.058, 0);
+  paint(groove, 0x2a0505);
+  parts.push(anim(groove, () => [0.45, 0, 0]));
+  // the dome: clear jelly, thickest over the top, so only its outline catches the light
+  const dome = lathe([[0.0598, 0.058], [0.0662, 0.067], [0.0668, 0.082], [0.0625, 0.102], [0.0545, 0.124], [0.0435, 0.147], [0.0315, 0.167], [0.0195, 0.184], [0.0095, 0.196], [0.0035, 0.2015], [0.0005, 0.203]], 30);
+  paint(dome, 0xc97a74, 0xe6c0b8, 0.058, 0.2);
+  parts.push(anim(dome, (x, y) => [beat(y), 0, 4]));
   return merge(parts);
 }
 
