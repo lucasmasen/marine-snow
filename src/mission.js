@@ -1,0 +1,270 @@
+// The dive itself: what the surface says, what there is to do, photographs, the logbook.
+import * as THREE from '../vendor/three.module.js';
+import { SPECIES } from './species.js';
+import * as phys from './subphysics.js';
+import * as ocean from './ocean.js';
+import { metres } from './hud.js';
+
+const KEY = 'marine-snow-logbook-v1';
+export function loadLogbook() {
+  try { const b = JSON.parse(localStorage.getItem(KEY)); if (b && b.species && b.dives) return b; } catch (e) { /* first visit, or storage is off */ }
+  return { species: {}, dives: [] };
+}
+export function saveLogbook(book) { try { localStorage.setItem(KEY, JSON.stringify(book)); } catch (e) { /* full or blocked: the dive still works */ } }
+
+export const SHIP = 'Tidewater';
+const TARGET = {
+  wall: { label: 'the canyon wall', special: ['sponge', 'featherstar'], specialText: 'Photograph a sponge or a feather star',
+    found: 'Bare rock. On a seabed that is nearly all mud, anything that needs a hard place to hold on crowds onto it.' },
+  clamfield: { label: 'the cold seep', special: ['clam'], specialText: 'Photograph the seep clams',
+    found: 'White mats of bacteria and beds of clams mark where sulphide leaks out of the mud. Nothing in this patch depends on the sun.' },
+  container: { label: 'the container', special: ['tubeworm', 'scallop', 'whelk'], specialText: 'Photograph an animal living on the container',
+    found: 'Upside down, as it was found in June 2004. Seven years after it was lost it carried tube worms, scallops and snails that the mud around it could not house.' },
+  whalefall: { label: 'the whale', special: ['osedax'], specialText: 'Photograph the bone-eating worms',
+    found: 'Found on 6 February 2002. The red fringe on the bones is Osedax: worms with no mouth and no gut, living on the skeleton.' },
+};
+
+// Things worth knowing on the way down. Each fires once, when the sub passes that depth.
+const NOTES = [
+  [12, () => 'Red is the first colour the water takes. Everything outside is already turning blue-green.'],
+  [70, () => 'The specks drifting past are marine snow: dead plankton, mucus and dust sinking from the surface. Almost everything below lives on it.'],
+  [200, () => '200 metres. The sunlight zone ends here and the twilight zone begins.'],
+  [330, () => 'Giant larvaceans live at these depths. Each one builds a mucus house more than a metre wide to strain the water for food.'],
+  [600, () => 'Entering the oxygen minimum zone, 600 to 1,000 metres. The vampire squid lives right in it.'],
+  [780, () => 'Three out of four kinds of animal in the open water here can make their own light. Most only glow when something disturbs them.'],
+  [1000, () => '1,000 metres. The midnight zone. No sunlight reaches this deep.'],
+  [1500, (d) => `Outside pressure is ${metres(ocean.absolutePressureBar(d))} bar: about ${metres(ocean.absolutePressureBar(d) * 1.02)} kilograms on every square centimetre of the hull.`],
+  [2200, (d) => `Water temperature ${ocean.temperatureAt(d).toFixed(1)} °C. It barely changes from here to the bottom.`],
+];
+
+const _f = new THREE.Vector3();
+// What the camera is pointed at: the smallest photographable thing under the cross-hairs.
+export function findSubject(camera, life, targets) {
+  camera.getWorldDirection(_f);
+  const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+  let best = null;
+  const test = (id, x, y, z, r) => {
+    const dx = x - cx, dy = y - cy, dz = z - cz, d2 = dx * dx + dy * dy + dz * dz;
+    const reach = Math.min(20, 3.2 + r * 9);
+    if (d2 > reach * reach || d2 < 0.04) return;
+    const d = Math.sqrt(d2), dot = (dx * _f.x + dy * _f.y + dz * _f.z) / d;
+    if (dot < 0.86) return;
+    const ang = Math.acos(Math.min(1, dot));
+    if (ang > Math.max(Math.atan2(r, d) * 1.15, 0.07)) return;
+    const score = r * 3 + ang;
+    if (!best || score < best.score) best = { id, d, r, score };
+  };
+  life.each(test);
+  targets.each(test);
+  return best;
+}
+
+export class Mission {
+  constructor({ site, hud, sub, targets, life, seabed, atBottom, book, audio }) {
+    Object.assign(this, { site, hud, sub, targets, life, seabed, book, audio });
+    this.def = TARGET[site.id];
+    this.phase = atBottom ? 'bottom' : 'surface';
+    this.atBottomStart = atBottom;
+    this.queue = []; this.gap = 0.8;
+    this.noteIndex = atBottom ? NOTES.length : 0;
+    this.flags = {};
+    this.done = { bottom: atBottom, found: false, target: false, special: false, three: false, surface: false };
+    this.photos = [];
+    this.kinds = new Set();
+    this.newKinds = [];
+    this.cool = 0;
+    this.aim = null; this.aimT = 0;
+    this.ended = false; this.endT = 0;
+    this.startBattery = sub.battery;
+    this.lampsOffT = 0;
+    if (atBottom) {
+      this.say(SHIP, `Otter, ${SHIP}. You are on station, ${metres(phys.depthOf(sub))} metres down. ${this.bearingLine()}`);
+      this.say(null, site.brief);
+    } else {
+      this.say(SHIP, `Otter, this is ${SHIP}. Hatch is sealed and the divers are clear. Vent your tanks when you are ready.`);
+      this.say(null, site.brief);
+    }
+  }
+
+  say(who, text) { this.queue.push({ who, text }); }
+
+  bearing() {
+    const m = this.targets.main, s = this.sub;
+    const dx = m.x - s.x, dz = m.z - s.z;
+    const brg = Math.atan2(dx, -dz);
+    let rel = brg - s.yaw;
+    rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+    return { bearing: rel, range: Math.hypot(dx, dz), bearingTrue: ((brg * 180) / Math.PI + 360) % 360 };
+  }
+  bearingLine() { const b = this.bearing(); return `Target bears ${String(Math.round(b.bearingTrue)).padStart(3, '0')}, ${metres(b.range)} metres.`; }
+
+  waypoint() { return this.done.found || this.phase === 'ascent' || this.phase === 'done' ? null : this.bearing(); }
+
+  // The fastest the clock may run right now. Near the bottom and near the surface it is real time.
+  maxWarp() {
+    const s = this.sub, d = phys.depthOf(s);
+    if (this.phase === 'surface' || this.phase === 'done') return 1;
+    if (s.altitude < 85 || (this.phase === 'ascent' && d < 45) || d < 8) return 1;
+    return 64;
+  }
+
+  tasks() {
+    const d = this.done, t = this.def;
+    return [
+      { text: 'Reach the seabed', done: d.bottom },
+      { text: `Find ${t.label}`, done: d.found },
+      { text: `Photograph ${t.label}`, done: d.target },
+      { text: t.specialText, done: d.special },
+      { text: 'Photograph three other kinds of animal', done: d.three },
+      { text: 'Return to the surface', done: d.surface },
+    ];
+  }
+  tally() { return `${this.photos.length} photograph${this.photos.length === 1 ? '' : 's'}, ${this.kinds.size} kind${this.kinds.size === 1 ? '' : 's'} of animal`; }
+  workDone() { const d = this.done; return d.found && d.target && d.special && d.three; }
+
+  onEvent(e) {
+    const s = this.sub;
+    if (e.type === 'vent') { if (this.phase === 'surface') { this.phase = 'descent'; this.say(SHIP, `${SHIP} copies. Otter is leaving the surface.`); } }
+    else if (e.type === 'blow') this.say(SHIP, 'Tanks blowing. You will ride high on the surface.');
+    else if (e.type === 'blowRefused') this.say(SHIP, 'Too deep to blow the tanks: the air cannot push the water out below 40 metres. Drop weights to come up.');
+    else if (e.type === 'weight') {
+      if (e.kind === 'descent' && e.left === 0) this.say(SHIP, 'Descent weights away. You are trimmed a little heavy, so you will settle slowly. Press H to hold your depth when you can see the bottom.');
+      if (e.kind === 'ascent' && e.left === 1) this.say(SHIP, 'One ascent weight away. You are light now and coming up.');
+    } else if (e.type === 'impact') {
+      if (!(this.flags.hitT > s.t - 6)) this.say(SHIP, e.damage > 8 ? 'That was a hard knock, Otter. Watch your hull.' : 'Easy. You touched something.');
+      this.flags.hitT = s.t;
+    } else if (e.type === 'touchdown') { if (!this.flags.touch) { this.flags.touch = 1; this.say(null, 'Touchdown. The skids are on the mud.'); } }
+    else if (e.type === 'powerLost') this.say(SHIP, 'Otter, your battery is flat. The weights release by themselves when the power goes. You are coming home.');
+  }
+
+  update(dt, ctx) {
+    const s = this.sub, hud = this.hud, d = phys.depthOf(s);
+    this.gap -= dt;
+    if (this.queue.length && this.gap <= 0) {
+      const l = this.queue.shift();
+      hud.say(l.who, l.text);
+      if (this.audio) this.audio.radio(!!l.who);
+      this.gap = l.who ? 3.2 : 4.2;
+    }
+    this.cool = Math.max(0, this.cool - dt);
+
+    if (this.phase === 'surface' && d > 4) this.phase = 'descent';
+    if (this.phase === 'descent') {
+      while (this.noteIndex < NOTES.length && d >= NOTES[this.noteIndex][0]) {
+        if (NOTES[this.noteIndex][0] < this.site.targetDepth - 60) this.say(null, NOTES[this.noteIndex][1](d));
+        this.noteIndex++;
+      }
+      if (s.altitude < 75 && s.descentWeights > 0 && !this.flags.dropCall) {
+        this.flags.dropCall = 1;
+        this.say(SHIP, `Otter, the bottom is ${metres(s.altitude)} metres below you. Drop both descent weights now.`);
+      }
+      if (s.altitude < 40 && s.descentWeights === 0) { this.phase = 'bottom'; this.say(SHIP, `${SHIP} has you near the bottom. ${this.bearingLine()}`); }
+      if (s.grounded) this.phase = 'bottom';
+    }
+    if (this.phase === 'bottom') {
+      if (!this.done.bottom && s.altitude < 25) this.done.bottom = true;
+      const b = this.bearing();
+      if (!this.done.found && b.range < this.targets.main.r + 9 && s.altitude < 14) {
+        this.done.found = true;
+        this.say(null, this.def.found);
+        if (this.audio) this.audio.chime();
+      }
+      if (this.workDone() && !this.flags.homeCall) {
+        this.flags.homeCall = 1;
+        this.say(SHIP, 'Good work, Otter. That is everything we came for. Drop your ascent weights whenever you want to come home.');
+      }
+      if (s.ascentWeights < 2 || (s.altitude > 150 && s.vy > 0.25)) {
+        this.phase = 'ascent';
+        const mins = Math.max(1, Math.round(d / 32));
+        this.say(SHIP, `Otter is off the bottom. About ${mins} minutes to the surface at this rate.`);
+      }
+      if (s.battery / phys.SUB.batteryKWh < 0.2 && !this.flags.lowBatt) { this.flags.lowBatt = 1; this.say(SHIP, 'Battery is at 20 percent. Time to start your ascent.'); }
+      // lamps off in the dark: tell them what to look for, once
+      if (s.lights === 0 && d > 250) { this.lampsOffT += dt; if (this.lampsOffT > 4 && !this.flags.dark) { this.flags.dark = 1; this.say(null, 'Lamps off. Give your eyes a moment and watch for blue flashes: animals answering the sub as it brushes past them.'); } }
+    }
+    if (this.phase === 'ascent') {
+      if (d < 38 && s.mbtTarget !== 1 && !this.flags.blowCall) { this.flags.blowCall = 1; this.say(SHIP, 'Forty metres. You can blow the tanks now.'); }
+      if (d < 1.6) {
+        this.endT += dt;
+        if (this.endT > 2.5) { this.phase = 'done'; this.done.surface = true; this.ended = true; this.say(SHIP, `${SHIP} has you in sight. Welcome back.`); }
+      }
+      if (s.altitude < 30 && s.vy < -0.1 && s.ascentWeights === 2) this.phase = 'bottom';
+    }
+
+    // what is under the cross-hairs
+    this.aimT -= dt;
+    if (this.aimT <= 0) {
+      this.aimT = 0.16;
+      const lit = ctx.lampLevel > 0.15 || d < 90;
+      this.aim = lit && ctx.view === 'pilot' ? findSubject(ctx.camera, this.life, this.targets) : null;
+      if (this.aim) hud.setAim(SPECIES[this.aim.id].name, `${this.aim.d.toFixed(1)} m   P to photograph`);
+      else hud.setAim(null);
+    }
+
+    // one prompt at a time, for whatever matters most right now
+    if (this.phase === 'surface') hud.setHint('V', 'vent the ballast tanks and dive');
+    else if (this.phase === 'descent' && s.altitude < 75 && s.descentWeights > 0) hud.setHint('G', s.descentWeights === 2 ? 'drop a descent weight (press twice for both)' : 'drop the second descent weight');
+    else if (this.phase === 'descent' && s.descentWeights === 0 && s.altitude > 12) hud.setHint('F', 'drive down to the seabed, then H to hold your depth');
+    else if (this.phase === 'descent' && s.lights === 0 && d > 110) hud.setHint('L', 'switch on the lamps');
+    else if ((this.phase === 'descent' || this.phase === 'ascent') && ctx.warp === 1 && this.maxWarp() > 1 && s.t > 14) hud.setHint('T', 'run the clock faster');
+    else if (this.phase === 'bottom' && this.workDone() && s.ascentWeights === 2) hud.setHint('G', 'drop an ascent weight and head for the surface');
+    else if (this.phase === 'bottom' && !this.flags.flown && s.t < 40) hud.setHint('W', 'A S D to fly, R and F for up and down, drag to look around');
+    else if (this.phase === 'ascent' && d < 38 && s.mbtTarget !== 1) hud.setHint('B', 'blow the ballast tanks');
+    else hud.setHint(null);
+    if (Math.hypot(s.vx, s.vz) > 0.25) this.flags.flown = 1;
+
+    hud.setTasks(this.site, this.tasks(), this.tally());
+  }
+
+  // Take a photograph. Returns the subject, or null if the strobe is still charging.
+  shoot(ctx) {
+    if (this.cool > 0) return undefined;
+    this.cool = 1.1;
+    const d = phys.depthOf(this.sub);
+    const lit = ctx.lampLevel > 0.15 || d < 90;
+    const hit = lit ? findSubject(ctx.camera, this.life, this.targets) : null;
+    return hit || null;
+  }
+
+  // Called once the frame holding the photograph has been drawn.
+  record(hit, thumb) {
+    const d = phys.depthOf(this.sub);
+    this.photos.push({ id: hit ? hit.id : null, thumb, depth: d, t: this.sub.t });
+    if (this.photos.length > 24) this.photos.shift();
+    if (!hit) { this.hud.say(null, this.sub.lights === 0 && d > 90 ? 'Too dark for a photograph. Lamps are on L.' : 'Nothing in the frame. Get closer and put it in the middle of the window.'); return; }
+    const sp = SPECIES[hit.id];
+    const fresh = !this.book.species[hit.id];
+    const closeness = hit.d / Math.max(0.05, hit.r);
+    const had = this.book.species[hit.id];
+    if (!had || closeness < (had.closeness ?? 1e9)) {
+      this.book.species[hit.id] = { thumb, site: this.site.id, depth: Math.round(d), closeness, date: had ? had.date : new Date().toISOString().slice(0, 10) };
+      saveLogbook(this.book);
+    }
+    if (fresh) this.newKinds.push(hit.id);
+    const def = this.def, main = this.targets.main.id;
+    if (hit.id === main) this.done.target = true;
+    else if (hit.id !== 'mat' && hit.id !== 'seep' && hit.id !== 'wall' && hit.id !== 'container' && hit.id !== 'whale') this.kinds.add(hit.id);
+    if (def.special.includes(hit.id)) this.done.special = true;
+    let others = 0;
+    for (const k of this.kinds) if (!def.special.includes(k)) others++;
+    if (others >= 3) this.done.three = true;
+    this.hud.toast({ title: sp.name, latin: sp.latin, fact: sp.fact, thumb, isNew: fresh });
+    if (this.audio && fresh) this.audio.chime();
+  }
+
+  report(endedEarly) {
+    const s = this.sub;
+    const entry = {
+      site: this.site.id, date: new Date().toISOString().slice(0, 10), maxDepth: Math.round(s.maxDepth), minutes: Math.round(s.t / 60),
+      photos: this.photos.length, kinds: this.kinds.size, surfaced: this.done.surface, complete: this.workDone() && this.done.surface,
+    };
+    this.book.dives.push(entry);
+    if (this.book.dives.length > 60) this.book.dives.shift();
+    saveLogbook(this.book);
+    return {
+      site: this.site, entry, endedEarly, tasks: this.tasks(), photos: this.photos, newKinds: this.newKinds, kinds: [...this.kinds],
+      log: s.log.slice(), duration: s.t, distance: s.distance, maxDepth: s.maxDepth, hull: s.hull,
+      batteryUsed: this.startBattery - s.battery, impacts: s.impacts,
+    };
+  }
+}

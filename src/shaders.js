@@ -1,0 +1,480 @@
+// GLSL for the underwater look. Light in water is the whole picture down here, so it is modelled
+// physically: every colour channel is absorbed at its own rate (red dies within a few metres),
+// lamps fall off with the square of distance, and the beams light up the water they pass through.
+
+export const NUM_LAMPS = 3;
+
+// Shared by every material that has to light itself from the sub's lamps.
+export const LAMP_GLSL = /* glsl */ `
+#define NL ${NUM_LAMPS}
+uniform vec3 uLampPos[NL];
+uniform vec3 uLampDir[NL];
+uniform vec3 uLampCol[NL];
+uniform vec2 uLampCone[NL];
+uniform vec3 uExt;
+uniform vec3 uAbs;
+uniform float uScat;
+uniform vec3 uAmbE;
+
+// Irradiance arriving at world point p from the lamps, after the water has taken its share.
+vec3 lampE(vec3 p) {
+  vec3 e = vec3(0.0);
+  for (int i = 0; i < NL; i++) {
+    vec3 L = p - uLampPos[i];
+    float r2 = dot(L, L);
+    float r = sqrt(r2);
+    float s = smoothstep(uLampCone[i].x, uLampCone[i].y, dot(L / r, uLampDir[i]));
+    e += uLampCol[i] * (s / (r2 + 0.08)) * exp(-uExt * r);
+  }
+  return e;
+}
+// Same, with the surface facing taken into account (n = unit normal).
+vec3 lampEN(vec3 p, vec3 n, float wrap) {
+  vec3 e = vec3(0.0);
+  for (int i = 0; i < NL; i++) {
+    vec3 L = p - uLampPos[i];
+    float r2 = dot(L, L);
+    float r = sqrt(r2);
+    vec3 Ln = L / r;
+    float s = smoothstep(uLampCone[i].x, uLampCone[i].y, dot(Ln, uLampDir[i]));
+    float ndl = clamp((dot(n, -Ln) + wrap) / (1.0 + wrap), 0.0, 1.0);
+    e += uLampCol[i] * (s * ndl / (r2 + 0.08)) * exp(-uExt * r);
+  }
+  return e;
+}
+`;
+
+// Manual depth test for things drawn after the water pass (particles, jellies, glows).
+export const DEPTH_GLSL = /* glsl */ `
+uniform sampler2D tDepth;
+uniform vec2 uRes;
+uniform vec2 uNearFar;
+float sceneViewZ() {
+  float d = texture2D(tDepth, gl_FragCoord.xy / uRes).x;
+  return (uNearFar.x * uNearFar.y) / ((uNearFar.y - uNearFar.x) * d - uNearFar.y);
+}
+`;
+
+export const FULLSCREEN_VERT = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = position.xy * 0.5 + 0.5;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+
+// ---- the water itself -------------------------------------------------------------------
+export const WATER_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D tColor;
+uniform sampler2D tDepth;
+uniform mat4 uProjInv;
+uniform mat4 uCamWorld;
+uniform vec3 uCamPos;
+uniform vec3 uEd;        // sunlight reaching the camera's depth
+uniform vec3 uKd;        // how fast it fades per metre here
+uniform vec3 uSunDir;
+uniform float uTime;
+uniform float uFrame;
+uniform float uRays;     // strength of sun shafts (0 below ~80 m)
+uniform float uMarch;
+uniform float uSteps;
+varying vec2 vUv;
+${LAMP_GLSL}
+
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566371 * pow(1.0 + g2 - 2.0 * g * c, 1.5)); }
+
+float caustic(vec2 p, float t) {
+  vec2 q = p * 0.42;
+  float v = sin(q.x * 1.7 + t * 0.8 + sin(q.y * 1.3 + t * 0.5) * 1.5);
+  v += sin(q.y * 2.1 - t * 0.6 + sin(q.x * 1.1 - t * 0.4) * 1.7);
+  v += sin((q.x + q.y) * 1.3 + t * 0.7 + sin((q.x - q.y) * 0.9) * 1.2);
+  v = v / 3.0 * 0.5 + 0.5;
+  return v * v * v * 2.4;
+}
+
+// The stretch of a view ray that lies inside a lamp's cone: x = start, y = end (end < start = miss).
+vec2 coneSpan(vec3 co, vec3 d, vec3 A, float c, float tmax) {
+  float dA = dot(d, A), cA = dot(co, A);
+  float c2 = c * c;
+  float qa = dA * dA - c2;
+  float qb = dA * cA - c2 * dot(d, co);
+  float qc = cA * cA - c2 * dot(co, co);
+  bool inside = cA > 0.0 && qc > 0.0;
+  if (abs(qa) < 1e-5) return vec2(0.0, tmax);
+  float disc = qb * qb - qa * qc;
+  if (disc <= 0.0) return inside ? vec2(0.0, tmax) : vec2(1.0, 0.0);
+  float sq = sqrt(disc);
+  float ta = (-qb - sq) / qa, tb = (-qb + sq) / qa;
+  if (ta > tb) { float x = ta; ta = tb; tb = x; }
+  bool va = cA + ta * dA > 0.0;
+  bool vb = cA + tb * dA > 0.0;
+  float t0 = 0.0, t1 = tmax;
+  if (inside) {
+    t1 = (va && ta > 0.0) ? ta : ((vb && tb > 0.0) ? tb : tmax);
+  } else if (va && vb) {
+    t0 = ta; t1 = tb;
+  } else if (va || vb) {
+    float tr = va ? ta : tb;
+    if (dA > 0.0) t0 = tr; else t1 = tr;
+  } else {
+    return vec2(1.0, 0.0);
+  }
+  return vec2(max(t0, 0.0), min(t1, tmax));
+}
+
+void main() {
+  vec3 scene = texture2D(tColor, vUv).rgb;
+  float z = texture2D(tDepth, vUv).x;
+  vec4 v = uProjInv * vec4(vUv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
+  v /= v.w;
+  float dist = length(v.xyz);
+  vec3 rd = normalize((uCamWorld * vec4(v.xyz / dist, 0.0)).xyz);
+  if (z >= 0.9999995) dist = 3000.0;
+  vec3 p = uCamPos + rd * dist;
+
+  // Lit surfaces already carry the lamp-to-surface loss; this is the surface-to-eye leg.
+  vec3 col = scene * exp(-uExt * dist);
+
+  // Sunlight scattered into the line of sight. Closed form for an exponentially fading light field.
+  vec3 k = max(uExt - uKd * rd.y, vec3(0.012));
+  vec3 Linf = uScat * uEd * 0.0796 * (1.0 + 1.6 * max(rd.y, 0.0) * max(rd.y, 0.0)) / k;
+  col += Linf * (1.0 - exp(-k * dist));
+
+  // Lamp beams: light the water scatters toward the eye. Samples are spaced evenly in angle as
+  // seen from each lamp (equi-angular), which cancels the 1/r^2 spike next to the lamp.
+  float tmax = min(dist, uMarch);
+  float j = ign(gl_FragCoord.xy + uFrame * 5.588238);
+  vec3 acc = vec3(0.0);
+  for (int l = 0; l < NL; l++) {
+    vec3 lc = uLampCol[l];
+    if (lc.r + lc.g + lc.b <= 0.0) continue;
+    vec3 op = uLampPos[l] - uCamPos;
+    float delta = dot(op, rd);
+    float D = length(op - rd * delta) + 0.015;
+    vec2 span = coneSpan(-op, rd, uLampDir[l], uLampCone[l].x, tmax);
+    if (span.y <= span.x) continue;
+    float thA = atan((span.x - delta) / D);
+    float thB = atan((span.y - delta) / D);
+    float jl = fract(j + float(l) * 0.618034);
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 12; i++) {
+      if (float(i) >= uSteps) break;
+      float u = (float(i) + jl) / uSteps;
+      float tt = D * tan(mix(thA, thB, u));
+      float t = delta + tt;
+      vec3 L = rd * t - op;
+      float r2 = dot(L, L);
+      float r = sqrt(r2);
+      vec3 Ln = L / r;
+      float s = smoothstep(uLampCone[l].x, uLampCone[l].y, dot(Ln, uLampDir[l]));
+      if (s > 0.0) {
+        float ct = dot(Ln, -rd);
+        float ph = 0.95 * hg(ct, 0.85) + 0.05 * hg(ct, -0.20);
+        sum += (s * ph * (D * D + tt * tt) / (r2 + 0.0004)) * exp(-uExt * (r + t));
+      }
+    }
+    acc += lc * sum * ((thB - thA) / (D * uSteps));
+  }
+  // Sun shafts near the surface.
+  if (uRays > 0.0) {
+    float sunPhase = hg(dot(uSunDir, rd), 0.82) * 9.0;
+    float smax = min(dist, 45.0);
+    vec3 rays = vec3(0.0);
+    for (int i = 0; i < 10; i++) {
+      float f = (float(i) + j) / 10.0;
+      float t = smax * f * f;
+      float dt = smax * 2.0 * f / 10.0;
+      vec3 q = uCamPos + rd * t;
+      float d = max(-q.y, 0.0);
+      vec2 sp = q.xz + uSunDir.xz * (d / max(uSunDir.y, 0.25));
+      float c = caustic(sp, uTime) - 0.38;
+      rays += uEd * exp(uKd * min(q.y - uCamPos.y, -uCamPos.y)) * (c * exp(-d * 0.035)) * exp(-uExt * t) * dt;
+    }
+    acc += rays * sunPhase * uRays * 0.05;
+  }
+  col += max(acc, vec3(0.0)) * uScat;
+  gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
+}
+`;
+
+// ---- bloom ------------------------------------------------------------------------------
+export const BLOOM_DOWN_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D tSrc;
+uniform vec2 uTexel;
+uniform float uThreshold;
+varying vec2 vUv;
+vec3 pre(vec3 c) {
+  if (uThreshold <= 0.0) return c;
+  float br = max(c.r, max(c.g, c.b));
+  float soft = clamp(br - uThreshold + 0.5 * uThreshold, 0.0, uThreshold);
+  soft = soft * soft / (2.0 * uThreshold + 1e-5);
+  return c * max(soft, br - uThreshold) / max(br, 1e-5);
+}
+void main() {
+  vec2 t = uTexel;
+  vec3 a = pre(texture2D(tSrc, vUv + t * vec2(-2.0, 2.0)).rgb);
+  vec3 b = pre(texture2D(tSrc, vUv + t * vec2(0.0, 2.0)).rgb);
+  vec3 c = pre(texture2D(tSrc, vUv + t * vec2(2.0, 2.0)).rgb);
+  vec3 d = pre(texture2D(tSrc, vUv + t * vec2(-2.0, 0.0)).rgb);
+  vec3 e = pre(texture2D(tSrc, vUv).rgb);
+  vec3 f = pre(texture2D(tSrc, vUv + t * vec2(2.0, 0.0)).rgb);
+  vec3 g = pre(texture2D(tSrc, vUv + t * vec2(-2.0, -2.0)).rgb);
+  vec3 h = pre(texture2D(tSrc, vUv + t * vec2(0.0, -2.0)).rgb);
+  vec3 i = pre(texture2D(tSrc, vUv + t * vec2(2.0, -2.0)).rgb);
+  vec3 j = pre(texture2D(tSrc, vUv + t * vec2(-1.0, 1.0)).rgb);
+  vec3 k = pre(texture2D(tSrc, vUv + t * vec2(1.0, 1.0)).rgb);
+  vec3 l = pre(texture2D(tSrc, vUv + t * vec2(-1.0, -1.0)).rgb);
+  vec3 m = pre(texture2D(tSrc, vUv + t * vec2(1.0, -1.0)).rgb);
+  vec3 o = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
+  gl_FragColor = vec4(o, 1.0);
+}
+`;
+
+export const BLOOM_UP_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D tSrc;
+uniform vec2 uTexel;
+varying vec2 vUv;
+void main() {
+  vec2 t = uTexel;
+  vec3 o = texture2D(tSrc, vUv).rgb * 4.0;
+  o += (texture2D(tSrc, vUv + vec2(t.x, 0.0)).rgb + texture2D(tSrc, vUv - vec2(t.x, 0.0)).rgb
+      + texture2D(tSrc, vUv + vec2(0.0, t.y)).rgb + texture2D(tSrc, vUv - vec2(0.0, t.y)).rgb) * 2.0;
+  o += texture2D(tSrc, vUv + t).rgb + texture2D(tSrc, vUv - t).rgb
+     + texture2D(tSrc, vUv + vec2(t.x, -t.y)).rgb + texture2D(tSrc, vUv + vec2(-t.x, t.y)).rgb;
+  gl_FragColor = vec4(o / 16.0, 1.0);
+}
+`;
+
+// ---- final image: exposure, film response, the viewport you are looking through ----------
+export const COMPOSITE_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D tColor;
+uniform sampler2D tBloom;
+uniform float uExposure;
+uniform float uBloom;
+uniform float uTime;
+uniform float uAspect;
+uniform float uPort;      // 1 = looking out through the dome, 0 = outside camera
+uniform float uFlash;
+uniform float uFade;      // 0..1 fade to black
+uniform float uGrain;
+uniform vec3 uWB;       // the eye's colour adaptation to the light it is living in
+varying vec2 vUv;
+
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+vec3 toSRGB(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
+void main() {
+  vec2 c = vUv - 0.5;
+  vec2 cc = c * vec2(uAspect, 1.0);
+  float r = length(cc);
+  // a thick acrylic dome bends the edge of the picture slightly and splits colours there
+  float bend = uPort * 0.035 * r * r;
+  vec2 uvR = 0.5 + c * (1.0 - bend * 1.25);
+  vec2 uvG = 0.5 + c * (1.0 - bend);
+  vec2 uvB = 0.5 + c * (1.0 - bend * 0.75);
+  vec3 col = vec3(texture2D(tColor, uvR).r, texture2D(tColor, uvG).g, texture2D(tColor, uvB).b);
+  col += texture2D(tBloom, uvG).rgb * uBloom;
+  col *= uExposure * uWB;
+  col += uFlash * vec3(0.9, 0.95, 1.0);
+  col = aces(col);
+  // vignette: the rim of the viewport, or the lens outside
+  float vig = smoothstep(0.55, 1.18, r * mix(1.0, 1.28, uPort));
+  col *= 1.0 - vig * mix(0.45, 0.92, uPort);
+  col = toSRGB(col);
+  float n = hash(gl_FragCoord.xy + fract(uTime) * 917.0) - 0.5;
+  col += n * uGrain * (0.035 - 0.02 * dot(col, vec3(0.33)));
+  col += (hash(gl_FragCoord.xy * 1.7 + 11.0) - 0.5) / 255.0;
+  gl_FragColor = vec4(col * (1.0 - uFade), 1.0);
+}
+`;
+
+// ---- marine snow ------------------------------------------------------------------------
+export const SNOW_VERT = /* glsl */ `
+attribute vec4 aSeed;
+uniform vec3 uCamPos;
+uniform float uBox;
+uniform float uTime;
+uniform float uPx;
+uniform float uDensity;
+uniform vec3 uFlow;
+varying vec3 vCol;
+varying float vViewZ;
+varying float vBlur;
+${LAMP_GLSL}
+void main() {
+  float w = aSeed.w;
+  vec3 drift = vec3(sin(uTime * 0.13 + w * 40.0) * 0.22, -uTime * 0.010 * (0.4 + w), cos(uTime * 0.11 + w * 31.0) * 0.22);
+  vec3 p = aSeed.xyz * uBox + drift + uFlow;
+  p = mod(p - uCamPos + uBox * 0.5, uBox) - uBox * 0.5 + uCamPos;
+  vec4 mv = viewMatrix * vec4(p, 1.0);
+  float d = length(mv.xyz);
+  float size = mix(0.0009, 0.0065, w * w * w * w);
+  float truePx = uPx * size * 2.0 / max(-mv.z, 0.04);
+  float blur = smoothstep(1.4, 0.12, d);
+  float drawPx = clamp(truePx + blur * 16.0, 1.4, 54.0);
+  float energy = (truePx * truePx) / (drawPx * drawPx);
+  vec3 e = lampE(p) + uAmbE * 0.35;
+  float fadeEdge = smoothstep(uBox * 0.5, uBox * 0.38, d);
+  float on = step(fract(w * 7.31 + aSeed.x * 3.1), uDensity);
+  vCol = e * 0.19 * energy * exp(-uExt * d) * fadeEdge * on;
+  vViewZ = mv.z;
+  vBlur = blur;
+  gl_PointSize = drawPx;
+  gl_Position = projectionMatrix * mv;
+  if (-mv.z < 0.05) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}
+`;
+export const SNOW_FRAG = /* glsl */ `
+precision highp float;
+varying vec3 vCol;
+varying float vViewZ;
+varying float vBlur;
+${DEPTH_GLSL}
+void main() {
+  if (vViewZ < sceneViewZ()) discard;
+  vec2 c = gl_PointCoord - 0.5;
+  float r = length(c) * 2.0;
+  float a = mix(smoothstep(1.0, 0.25, r), smoothstep(1.0, 0.82, r) * 0.7, vBlur);
+  gl_FragColor = vec4(vCol * a, 1.0);
+}
+`;
+
+// ---- sea surface seen from below ----------------------------------------------------------
+export const SURFACE_VERT = /* glsl */ `
+varying vec3 vWorld;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vWorld = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+export const SURFACE_FRAG = /* glsl */ `
+precision highp float;
+uniform float uTime;
+uniform vec3 uSunDir;
+uniform vec3 uSkyZenith;
+uniform vec3 uSkyHorizon;
+uniform vec3 uDeep;
+varying vec3 vWorld;
+vec2 wave(vec2 p, vec2 dir, float k, float sp, float amp) {
+  float ph = dot(p, dir) * k + uTime * sp;
+  return dir * (cos(ph) * k * amp);
+}
+void main() {
+  vec2 p = vWorld.xz;
+  vec2 g = vec2(0.0);
+  g += wave(p, normalize(vec2(1.0, 0.3)), 0.35, 0.9, 0.35);
+  g += wave(p, normalize(vec2(0.6, 1.0)), 0.62, 1.2, 0.22);
+  g += wave(p, normalize(vec2(-0.7, 0.8)), 1.3, 1.7, 0.10);
+  g += wave(p, normalize(vec2(0.2, -1.0)), 2.6, 2.3, 0.05);
+  g += wave(p, normalize(vec2(-1.0, -0.4)), 5.1, 3.1, 0.022);
+  g += wave(p + g * 0.4, normalize(vec2(0.9, -0.5)), 9.7, 4.0, 0.010);
+  vec3 n = normalize(vec3(-g.x, -1.0, -g.y));          // facing down, toward the diver
+  vec3 vdir = normalize(vWorld - cameraPosition);        // travelling up
+  vec3 refr = refract(vdir, n, 1.333);
+  vec3 col;
+  if (dot(refr, refr) < 0.5) {
+    col = uDeep;                                         // total internal reflection: a mirror of the deep
+  } else {
+    float up = clamp(refr.y, 0.0, 1.0);
+    col = mix(uSkyHorizon, uSkyZenith, pow(up, 0.6));
+    float s = max(dot(refr, uSunDir), 0.0);
+    col += vec3(1.0, 0.96, 0.88) * (pow(s, 600.0) * 900.0 + pow(s, 40.0) * 6.0);
+    float cosI = clamp(dot(-vdir, n), 0.0, 1.0);
+    float fres = 0.02 + 0.98 * pow(1.0 - cosI, 5.0);
+    col = mix(col, uDeep, fres);
+  }
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+// ---- seabed: patches a standard lit material with triplanar detail ------------------------
+export const TERRAIN_VERT_PARS = /* glsl */ `
+attribute vec2 aMat;
+varying vec2 vMat;
+varying vec3 vWPos;
+varying vec3 vWNrm;
+`;
+export const TERRAIN_VERT_MAIN = /* glsl */ `
+vMat = aMat;
+vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+vWNrm = normalize(mat3(modelMatrix) * objectNormal);
+`;
+export const TERRAIN_FRAG_PARS = /* glsl */ `
+varying vec2 vMat;
+varying vec3 vWPos;
+varying vec3 vWNrm;
+uniform sampler2D tSedA;
+uniform sampler2D tSedN;
+uniform sampler2D tRockA;
+uniform sampler2D tRockN;
+uniform vec4 uStain[48];      // x, z, radius, unused
+uniform vec4 uStainCol[48];   // rgb, strength
+uniform int uStainN;
+vec3 triW(vec3 n) { vec3 w = pow(abs(n), vec3(5.0)); return w / (w.x + w.y + w.z); }
+vec4 tri(sampler2D t, vec3 p, vec3 w) {
+  return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z;
+}
+vec3 triN(sampler2D t, vec3 p, vec3 n, vec3 w, float strength) {
+  vec3 tx = texture2D(t, p.zy).xyz * 2.0 - 1.0;
+  vec3 ty = texture2D(t, p.xz).xyz * 2.0 - 1.0;
+  vec3 tz = texture2D(t, p.xy).xyz * 2.0 - 1.0;
+  tx.xy *= strength; ty.xy *= strength; tz.xy *= strength;
+  tx = vec3(tx.xy + n.zy, n.x);
+  ty = vec3(ty.xy + n.xz, n.y);
+  tz = vec3(tz.xy + n.xy, n.z);
+  return normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
+}
+`;
+// replaces <map_fragment>
+export const TERRAIN_FRAG_MAP = /* glsl */ `
+vec3 gN = normalize(vWNrm);
+vec3 tw = triW(gN);
+vec4 wide = tri(tRockA, vWPos * 0.019, tw);
+float rockMix = smoothstep(0.30, 0.62, vMat.x + (tri(tRockA, vWPos * 0.047, tw).a - 0.5) * 0.35);
+// two mud patterns at unrelated scales, swapped over metres, so the eye finds no repeat
+vec3 pB = vec3(vWPos.x * 0.8 - vWPos.z * 0.6, vWPos.y, vWPos.x * 0.6 + vWPos.z * 0.8) * 0.283 + 7.3;
+float swap = smoothstep(0.38, 0.62, wide.a);
+vec3 sedA = mix(tri(tSedA, vWPos * 0.46, tw).rgb, tri(tSedA, pB, tw).rgb, swap);
+vec3 sedB = tri(tSedA, vWPos.zxy * 0.071 + 3.7, tw.zxy).rgb;
+vec3 sed = sedA * (0.5 + 1.7 * sedB) * (0.72 + 0.6 * wide.g / 0.19);
+vec3 rk = tri(tRockA, vWPos * 0.29, tw).rgb * (0.55 + 2.4 * tri(tRockA, vWPos * 0.061 + 1.3, tw).rgb);
+// a dusting of sediment settles on every ledge that faces up
+float dust = smoothstep(0.55, 0.92, gN.y) * 0.75;
+vec3 alb = mix(sed, mix(rk, sed, dust), rockMix);
+alb *= 0.80 + 0.40 * vMat.y;
+// stained mud and bacterial mats: painted into the seabed itself so they follow every bump
+if (uStainN > 0) {
+  float rag = tri(tRockA, vWPos * 0.83 + 5.1, tw).a + (tri(tRockA, vWPos * 3.1, tw).a - 0.5) * 0.5;
+  for (int i = 0; i < 48; i++) {
+    if (i >= uStainN) break;
+    float r = length(vWPos.xz - uStain[i].xy) / uStain[i].z;
+    if (r > 1.45) continue;
+    float k = (1.0 - smoothstep(0.45, 1.0, r + (rag - 0.62) * 0.75)) * uStainCol[i].a;
+    alb = mix(alb, uStainCol[i].rgb * (0.55 + 0.9 * rag), k);
+  }
+}
+diffuseColor.rgb *= alb;
+`;
+// appended after <normal_fragment_maps>
+export const TERRAIN_FRAG_NORMAL = /* glsl */ `
+{
+  vec3 nS = normalize(mix(triN(tSedN, vWPos * 0.46, gN, tw, 1.0), triN(tSedN, pB, gN, tw, 1.0), swap));
+  vec3 nS2 = triN(tSedN, vWPos.zxy * 0.11 + 3.7, gN.zxy, tw.zxy, 0.6).yzx;
+  vec3 nR = triN(tRockN, vWPos * 0.29, gN, tw, 1.35);
+  vec3 nR2 = triN(tRockN, vWPos * 0.071 + 1.3, gN, tw, 0.9);
+  vec3 nSed = normalize(nS + nS2 - gN);
+  vec3 nRock = normalize(nR + nR2 - gN);
+  vec3 nW = normalize(mix(nSed, mix(nRock, nSed, dust * 0.6), rockMix));
+  normal = normalize(mat3(viewMatrix) * nW);
+}
+`;
+export const TERRAIN_FRAG_ROUGH = /* glsl */ `
+float roughnessFactor = mix(0.96, mix(0.78, 0.94, dust), rockMix);
+`;

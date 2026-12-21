@@ -1,0 +1,203 @@
+// The title screen is a chart of Monterey Bay drawn from the same soundings the dives use.
+import { metresPerDegLat, metresPerDegLon } from './bathy.js';
+import { metres } from './hud.js';
+import { SPECIES } from './species.js';
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const CONTOURS = [20, 50, 100, 200, 500, 1000, 1500, 2000, 2500, 3000];
+const TINTS = [[20, 166, 211, 231], [50, 189, 224, 238], [100, 207, 233, 242], [200, 222, 240, 245], [1000, 235, 245, 246], [1e9, 246, 248, 243]];
+const PLACES = [['Santa Cruz', 36.974, -122.030, 'left'], ['Moss Landing', 36.804, -121.787, 'left'], ['Monterey', 36.600, -121.894, 'right']];
+const CENTRE = { lon: -122.175, lat: 36.725 };
+
+export class Chart {
+  constructor(root, grid, { sites, book, onDive, onLogbook }) {
+    Object.assign(this, { root, grid, sites, book, onDive, onLogbook });
+    this.selected = sites[sites.length - 1];
+    root.innerHTML = '';
+    this.map = el('div', 'map');
+    this.canvas = el('canvas');
+    this.canvas.setAttribute('aria-label', 'Chart of Monterey Bay and Monterey Canyon with four dive sites');
+    this.map.append(this.canvas);
+    this.marks = sites.map((s) => {
+      const m = el('div', 'site-mark');
+      const b = el('button');
+      b.type = 'button';
+      b.setAttribute('aria-label', `${s.name}, ${metres(s.targetDepth)} metres`);
+      b.addEventListener('click', () => this.select(s));
+      const tag = el('div', 'tag', s.name);
+      tag.append(el('small', '', `${metres(s.targetDepth)} m`));
+      m.append(b, el('div', 'bar'), tag);
+      this.map.append(m);
+      return m;
+    });
+    const car = el('div', 'cartouche');
+    car.append(el('h1', '', 'Marine Snow'));
+    car.append(el('p', 'sub', 'Four dives in a three-person submersible. The seabed is NOAA’s survey of Monterey Canyon, the water behaves like sea water, and the animals are ones scientists have recorded here.'));
+    this.brief = el('div', 'brief');
+    car.append(this.brief);
+    const foot = el('div', 'chart-foot');
+    this.logBtn = el('button');
+    this.logBtn.type = 'button';
+    this.logBtn.addEventListener('click', () => this.onLogbook());
+    foot.append(this.logBtn, el('div', 'credit', 'Soundings in metres, from NOAA National Centers for Environmental Information. Not to be used for navigation.'));
+    car.append(foot);
+    root.append(car, this.map);
+    this._resize = () => { clearTimeout(this._rt); this._rt = setTimeout(() => { if (!this.root.hidden) this.draw(); }, 160); };
+    window.addEventListener('resize', this._resize);
+  }
+
+  show() { this.root.hidden = false; this.refresh(); this.draw(); }
+  hide() { this.root.hidden = true; }
+
+  refresh() {
+    const total = Object.keys(SPECIES).length, have = Object.keys(this.book.species).length;
+    this.logBtn.textContent = `Logbook: ${have} of ${total} photographed`;
+    this.sites.forEach((s, i) => {
+      this.marks[i].classList.toggle('sel', s === this.selected);
+      this.marks[i].classList.toggle('done', this.book.dives.some((d) => d.site === s.id && d.complete));
+    });
+    this.fillBrief();
+  }
+
+  select(site) { this.selected = site; this.refresh(); }
+
+  fillBrief() {
+    const s = this.selected, b = this.brief;
+    b.innerHTML = '';
+    b.append(el('div', 'kicker', s.kicker.toLowerCase()));
+    b.append(el('h2', '', s.name));
+    b.append(el('div', 'where', `${metres(s.targetDepth)} m, ${s.region}`));
+    b.append(el('p', '', s.brief));
+    const go = el('div', 'go');
+    const mins = Math.round(s.targetDepth / 34);
+    const full = el('button', 'btn', 'Dive from the surface');
+    full.type = 'button';
+    full.append(el('small', '', `The whole descent: about ${mins} minutes, or a couple with the clock run fast.`));
+    full.addEventListener('click', () => this.onDive(s, false));
+    const quick = el('button', 'btn quiet', 'Start near the bottom');
+    quick.type = 'button';
+    quick.append(el('small', '', 'Skip the descent and begin six metres above the seabed.'));
+    quick.addEventListener('click', () => this.onDive(s, true));
+    go.append(full, quick);
+    b.append(go);
+  }
+
+  // Work out which part of the survey fills the window, keeping distances true in both directions.
+  frame(w, h) {
+    const g = this.grid, mLat = metresPerDegLat(CENTRE.lat), mLon = metresPerDegLon(CENTRE.lat);
+    const spanLon = g.lonE - g.lonW, spanLat = g.latN - g.latS;
+    let dLon = spanLon, dLat = (dLon * mLon * h) / (w * mLat);
+    if (dLat > spanLat) { dLat = spanLat; dLon = (dLat * mLat * w) / (h * mLon); }
+    const lonW = Math.min(g.lonE - dLon, Math.max(g.lonW, CENTRE.lon - dLon / 2));
+    const latN = Math.max(g.latS + dLat, Math.min(g.latN, CENTRE.lat + dLat / 2));
+    this.view = { lonW, latN, dLon, dLat, w, h, mPerPx: (dLon * mLon) / w };
+  }
+  toXY(lon, lat) { const v = this.view; return [((lon - v.lonW) / v.dLon) * v.w, ((v.latN - lat) / v.dLat) * v.h]; }
+
+  draw() {
+    const cw = this.map.clientWidth, ch = this.map.clientHeight;
+    if (!cw || !ch) return;
+    const scale = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(2.4e6 / (cw * ch)));
+    const w = Math.round(cw * scale), h = Math.round(ch * scale);
+    const c = this.canvas;
+    c.width = w; c.height = h;
+    this.frame(cw, ch);
+    const v = this.view, g = this.grid, ctx = c.getContext('2d');
+
+    // 1. depth at every pixel
+    const E = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const lat = v.latN - ((y + 0.5) / h) * v.dLat;
+      for (let x = 0; x < w; x++) E[y * w + x] = g.sampleLinear(v.lonW + ((x + 0.5) / w) * v.dLon, lat);
+    }
+    // 2. tints, a little relief, contours
+    const img = ctx.createImageData(w, h), D = img.data;
+    const band = (e) => { if (e >= 0) return -1; let b = 0; while (b < CONTOURS.length && -e > CONTOURS[b]) b++; return b; };
+    const cell = v.mPerPx / scale;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, e = E[i], o = i * 4;
+      const ex = E[y * w + Math.min(w - 1, x + 1)], ey = E[Math.min(h - 1, y + 1) * w + x];
+      // light from the north-west, as on any shaded chart
+      const sh = Math.max(-1, Math.min(1, ((ex - e) + (ey - e)) / cell * (e >= 0 ? 2.2 : 1.5)));
+      let r, gr, b;
+      if (e >= 0) { r = 241 + sh * 20; gr = 229 + sh * 20; b = 190 + sh * 22; }
+      else {
+        let t = 0; while (-e > TINTS[t][0]) t++;
+        r = TINTS[t][1] + sh * 16; gr = TINTS[t][2] + sh * 13; b = TINTS[t][3] + sh * 10;
+      }
+      const b0 = band(e), b1 = band(ex), b2 = band(ey);
+      if (b0 !== b1 || b0 !== b2) {
+        const lo = Math.min(b0, b1 === b0 ? b2 : b1), coast = lo < 0;
+        const level = coast ? 0 : CONTOURS[Math.max(0, Math.min(b0, b1, b2))];
+        const k = coast ? 0.9 : level % 1000 === 0 ? 0.62 : 0.32;
+        const cr = coast ? 35 : 52, cg = coast ? 50 : 104, cb = coast ? 58 : 142;
+        r += (cr - r) * k; gr += (cg - gr) * k; b += (cb - b) * k;
+      }
+      D[o] = r; D[o + 1] = gr; D[o + 2] = b; D[o + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+
+    // 3. graticule every six minutes of arc
+    ctx.strokeStyle = 'rgba(35, 50, 58, 0.16)'; ctx.lineWidth = 1;
+    ctx.fillStyle = 'rgba(35, 50, 58, 0.7)';
+    ctx.font = '10px "B612 Mono", ui-monospace, Menlo, monospace';
+    const dm = (deg, pos, neg) => { const a = Math.abs(deg) + 1e-9, d = Math.floor(a), m = Math.round((a - d) * 60); return `${d}°${String(m).padStart(2, '0')}′${deg >= 0 ? pos : neg}`; };
+    ctx.beginPath();
+    for (let lon = Math.ceil(v.lonW * 10) / 10; lon < v.lonW + v.dLon; lon += 0.1) {
+      const [x] = this.toXY(lon, 0);
+      ctx.moveTo(Math.round(x) + 0.5, 0); ctx.lineTo(Math.round(x) + 0.5, ch);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.fillText(dm(lon, 'E', 'W'), x + 4, ch - 5);
+    }
+    for (let lat = Math.ceil((v.latN - v.dLat) * 10) / 10; lat < v.latN; lat += 0.1) {
+      const [, y] = this.toXY(0, lat);
+      ctx.moveTo(0, Math.round(y) + 0.5); ctx.lineTo(cw, Math.round(y) + 0.5);
+      ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+      ctx.fillText(dm(lat, 'N', 'S'), cw - 8, y - 3);
+    }
+    ctx.stroke();
+
+    // 4. soundings, kept clear of the title block
+    ctx.font = 'italic 11px "Libre Caslon Text", Georgia, serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(35, 50, 58, 0.62)';
+    const step = 92;
+    for (let yy = step * 0.6, row = 0; yy < ch - 26; yy += step, row++) for (let xx = step * (row % 2 ? 0.5 : 1); xx < cw - 30; xx += step) {
+      const e = E[Math.min(h - 1, Math.round(yy * scale)) * w + Math.min(w - 1, Math.round(xx * scale))];
+      if (e < -3) ctx.fillText(metres(-e), xx, yy);
+    }
+
+    // 5. names: water in italics, places on land upright
+    const water = (text, lon, lat, size, rot, spacing) => {
+      const [x, y] = this.toXY(lon, lat);
+      ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+      ctx.font = `italic ${size}px "Libre Caslon Text", Georgia, serif`;
+      if ('letterSpacing' in ctx) ctx.letterSpacing = `${spacing}px`;
+      ctx.fillStyle = 'rgba(40, 78, 110, 0.78)';
+      ctx.textAlign = 'center';
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    };
+    water('Monterey Bay', -121.945, 36.872, 25, 0, 7);
+    water('Monterey Canyon', -122.165, 36.742, 19, -0.3, 5);
+    ctx.font = '12px "B612", "Avenir Next", sans-serif';
+    for (const [name, lat, lon, side] of PLACES) {
+      const [x, y] = this.toXY(lon, lat);
+      if (y < 12 || y > ch - 12) continue;
+      ctx.fillStyle = '#23323a';
+      ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 6.3); ctx.fill();
+      ctx.textAlign = side === 'left' ? 'right' : 'left';
+      ctx.fillText(name, x + (side === 'left' ? -8 : 8), y);
+    }
+
+    // 6. scale bar
+    const km = v.mPerPx > 80 ? 10 : 5, len = (km * 1000) / v.mPerPx, sx = cw - 28 - len, sy = ch - 30;
+    ctx.strokeStyle = '#23323a'; ctx.fillStyle = '#23323a'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(sx, sy - 5); ctx.lineTo(sx, sy); ctx.lineTo(sx + len, sy); ctx.lineTo(sx + len, sy - 5); ctx.moveTo(sx + len / 2, sy); ctx.lineTo(sx + len / 2, sy - 4); ctx.stroke();
+    ctx.font = '10px "B612 Mono", ui-monospace, Menlo, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.fillText(`${km} km`, sx + len / 2, sy - 7);
+
+    this.sites.forEach((s, i) => { const [x, y] = this.toXY(s.lon, s.lat); this.marks[i].style.left = `${x}px`; this.marks[i].style.top = `${y}px`; });
+  }
+}

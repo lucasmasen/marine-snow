@@ -1,0 +1,376 @@
+// What each dive goes to find: the container, the whale, the seep, the wall.
+import * as THREE from '../vendor/three.module.js';
+import { lit, waterize } from './water.js';
+import { paint, place, merge, tubeAlong, V } from './geo.js';
+import * as C from './creatures.js';
+import { hash2, rng, gnoise, smoothstep } from './noise.js';
+
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
+
+function instanced(geo, mat, matrices, tints) {
+  const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
+  matrices.forEach((m, i) => { mesh.setMatrixAt(i, m); if (tints) mesh.setColorAt(i, tints[i]); });
+  mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+  return mesh;
+}
+
+// ---------------------------------------------------------------------- container ----------
+function containerTexture() {
+  const c = document.createElement('canvas');
+  c.width = 2048; c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#b9b29a'; g.fillRect(0, 0, c.width, c.height);
+  const r = rng(77);
+  for (let i = 0; i < 5000; i++) {
+    const x = r() * c.width, y = r() * c.height, s = 2 + r() * 26;
+    g.fillStyle = `rgba(${90 + r() * 60 | 0},${70 + r() * 40 | 0},${40 + r() * 30 | 0},${0.03 + r() * 0.05})`;
+    g.fillRect(x, y, s, s * (0.4 + r()));
+  }
+  // rust creeping from the edges and in runs
+  for (let i = 0; i < 260; i++) {
+    const x = r() * c.width, y = r() < 0.6 ? r() * 60 : r() * c.height, len = 40 + r() * 320, w = 3 + r() * 16;
+    const grad = g.createLinearGradient(0, y, 0, y + len);
+    grad.addColorStop(0, `rgba(${110 + r() * 40 | 0},${48 + r() * 20 | 0},18,${0.35 + r() * 0.3})`);
+    grad.addColorStop(1, 'rgba(120,60,20,0)');
+    g.fillStyle = grad; g.fillRect(x, y, w, len);
+  }
+  for (let i = 0; i < 90; i++) {
+    const x = r() * c.width, y = r() * c.height, s = 8 + r() * 50;
+    const grad = g.createRadialGradient(x, y, 0, x, y, s);
+    grad.addColorStop(0, `rgba(${80 + r() * 30 | 0},32,12,0.75)`); grad.addColorStop(1, 'rgba(100,45,15,0)');
+    g.fillStyle = grad; g.beginPath(); g.arc(x, y, s, 0, 6.3); g.fill();
+  }
+  // markings (upside down on the wreck, because the box is)
+  g.save();
+  g.translate(c.width - 120, 250); g.rotate(Math.PI);
+  g.fillStyle = 'rgba(28,36,52,0.82)';
+  g.font = '700 64px Helvetica, Arial, sans-serif';
+  g.fillText('MSNU 310482 6', 0, 0);
+  g.font = '700 44px Helvetica, Arial, sans-serif';
+  g.fillText('42G1', 0, 62);
+  g.font = '500 24px Helvetica, Arial, sans-serif';
+  g.fillText('MAX GROSS  30480 KG', 0, 110);
+  g.fillText('TARE  3750 KG', 0, 142);
+  g.restore();
+  // silt settling into every groove
+  for (let x = 0; x < c.width; x += 47) { g.fillStyle = 'rgba(60,58,44,0.16)'; g.fillRect(x, 0, 8, c.height); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+// One corrugated wall, length along X, height along Y, ribs standing out in Z.
+function corrugated(len, height, period = 0.277, depth = 0.036) {
+  const pos = [], uv = [], idx = [];
+  const n = Math.round(len / period);
+  const prof = [[0, 0], [0.27, 0], [0.37, 1], [0.63, 1], [0.73, 0]];
+  let col = 0;
+  for (let i = 0; i < n; i++) for (const [fx, fz] of prof) {
+    const x = -len / 2 + (i + fx) * (len / n);
+    pos.push(x, 0, fz * depth, x, height, fz * depth);
+    uv.push((x + len / 2) / len, 0, (x + len / 2) / len, 1);
+    col++;
+  }
+  pos.push(len / 2, 0, 0, len / 2, height, 0); uv.push(1, 0, 1, 1); col++;
+  for (let i = 0; i < col - 1; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function buildContainer() {
+  const L = 12.19, Wd = 2.44, H = 2.59;
+  const group = new THREE.Group();
+  const tex = containerTexture();
+  const skin = waterize(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.78, metalness: 0.25, side: THREE.DoubleSide }));
+  const steel = lit({ color: 0x6f6a5c, roughness: 0.7, metalness: 0.5 });
+  const rusty = lit({ color: 0x5a3a24, roughness: 0.85, metalness: 0.3 });
+  for (const sz of [-1, 1]) {
+    const wall = new THREE.Mesh(corrugated(L - 0.3, H - 0.3), skin);
+    wall.position.set(0, 0.15, sz * (Wd / 2 - 0.03));
+    if (sz < 0) wall.rotation.y = Math.PI;
+    group.add(wall);
+  }
+  const end = new THREE.Mesh(corrugated(Wd - 0.3, H - 0.3), skin);
+  end.rotation.y = -Math.PI / 2; end.position.set(-L / 2 + 0.03, 0.15, 0);
+  group.add(end);
+  // doors
+  for (const sz of [-1, 1]) {
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.05, H - 0.34, Wd / 2 - 0.12), skin);
+    door.position.set(L / 2 - 0.04, H / 2, sz * (Wd / 4 - 0.02));
+    group.add(door);
+    for (const off of [0.28, 0.72]) {
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, H - 0.2, 8), steel);
+      rod.position.set(L / 2 + 0.01, H / 2, sz * (Wd / 2 - 0.1) * off * 1.3);
+      group.add(rod);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 0.42), steel);
+      handle.position.set(L / 2 + 0.03, H * 0.42 + off * 0.2, sz * (Wd / 2 - 0.1) * off * 1.3 - sz * 0.15);
+      group.add(handle);
+    }
+  }
+  // frame: posts, rails, corner castings
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, H, 0.16), steel);
+    post.position.set(sx * (L / 2 - 0.08), H / 2, sz * (Wd / 2 - 0.08));
+    group.add(post);
+    for (const y of [0.06, H - 0.06]) {
+      const cast = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.13, 0.19), rusty);
+      cast.position.set(sx * (L / 2 - 0.09), y, sz * (Wd / 2 - 0.09));
+      group.add(cast);
+    }
+  }
+  for (const sz of [-1, 1]) for (const y of [0.08, H - 0.08]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(L - 0.2, 0.16, 0.1), steel);
+    rail.position.set(0, y, sz * (Wd / 2 - 0.05));
+    group.add(rail);
+  }
+  for (const sx of [-1, 1]) for (const y of [0.08, H - 0.08]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, Wd - 0.2), steel);
+    rail.position.set(sx * (L / 2 - 0.05), y, 0);
+    group.add(rail);
+  }
+  // it lies on its roof, so the floor and its cross members face up
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(L - 0.1, 0.04, Wd - 0.1), lit({ color: 0x4a4238, roughness: 0.9, metalness: 0.2 }));
+  floor.position.set(0, H - 0.16, 0);
+  group.add(floor);
+  const beams = [];
+  for (let i = 0; i < 38; i++) beams.push(_m.clone().compose(_p.set(-L / 2 + 0.3 + i * ((L - 0.6) / 37), H - 0.08, 0), _q.identity(), _s.set(1, 1, 1)));
+  group.add(instanced(new THREE.BoxGeometry(0.05, 0.13, Wd - 0.12), rusty, beams));
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(L - 0.1, 0.04, Wd - 0.1), steel);
+  roof.position.set(0, 0.03, 0);
+  group.add(roof);
+  group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return { group, L, Wd, H };
+}
+
+// ------------------------------------------------------------------------- whale ----------
+// A young gray whale, long dead. Returns the merged bones plus points on them where worms grow.
+function buildWhale() {
+  const parts = [], spots = [], r = rng(91);
+  const bone = (g, dark = 0) => parts.push(paint(g, dark ? 0x6f6450 : 0x8f8468, dark ? 0xb8ac8c : 0xd9cfae, -0.05, 0.25));
+  // spine: a lazy S along +X, head at the -X end
+  const spine = [];
+  const N = 54;
+  for (let i = 0; i < N; i++) {
+    const t = i / (N - 1), x = -1.6 + t * 7.4;
+    spine.push(V(x, 0, Math.sin(t * 2.6) * 0.55 - 0.2 * t));
+  }
+  for (let i = 0; i < N; i++) {
+    const t = i / (N - 1), p = spine[i];
+    const size = 0.075 + 0.075 * Math.sin(Math.min(1, t * 1.9) * Math.PI * 0.55) * (1 - Math.pow(t, 3) * 0.86);
+    const yaw = Math.atan2(spine[Math.min(N - 1, i + 1)].z - spine[Math.max(0, i - 1)].z, spine[Math.min(N - 1, i + 1)].x - spine[Math.max(0, i - 1)].x);
+    const tumble = t > 0.55 ? (r() - 0.5) * 1.2 : (r() - 0.5) * 0.25;   // the tail end has fallen about
+    const body = new THREE.CylinderGeometry(size, size * 0.96, size * 1.25, 12);
+    body.rotateZ(Math.PI / 2);
+    const piece = [body];
+    if (t < 0.7) {
+      const spineUp = new THREE.BoxGeometry(size * 0.9, size * (1.6 + 1.4 * Math.sin(t * Math.PI)), size * 0.16);
+      spineUp.translate(0.02, size * 1.5, 0);
+      piece.push(spineUp);
+      for (const sz of [-1, 1]) { const wing = new THREE.BoxGeometry(size * 0.7, size * 0.16, size * 1.7); wing.translate(0, 0, sz * size * 1.5); piece.push(wing); }
+    }
+    for (const g of piece) {
+      place(g, p.x, size * 0.75, p.z, tumble * 0.5, -yaw, tumble);
+      bone(g, i % 3 === 0);
+    }
+    if (r() < 0.75) spots.push([p.x, size * 1.75, p.z]);
+    if (t < 0.7 && r() < 0.6) spots.push([p.x + 0.03, size * 3.2, p.z]);
+    // ribs on the chest vertebrae
+    if (i >= 6 && i <= 19) {
+      const k = (i - 6) / 13, len = 0.75 + 0.55 * Math.sin(k * Math.PI);
+      for (const sz of [-1, 1]) {
+        const fallen = r() < 0.4, pts = [];
+        for (let j = 0; j <= 8; j++) {
+          const u = j / 8, a = u * 2.1;
+          const out = Math.sin(a) * len * 0.62, up = fallen ? 0.04 + 0.03 * Math.sin(u * 3) : (Math.cos(a) * 0.5 + 0.5) * len * 0.5 - (1 - Math.cos(a)) * 0.0;
+          pts.push(V(p.x + u * 0.25 + (fallen ? u * (r() - 0.3) * 0.4 : 0), fallen ? up : size * 1.2 + up * (1 - u * 0.75), p.z + sz * (size + out * (fallen ? 1.25 : 1))));
+        }
+        bone(tubeAlong(pts, (u) => 0.03 - 0.012 * u, 6), r() < 0.3);
+        const mid = pts[4];
+        spots.push([mid.x, mid.y + 0.03, mid.z]);
+        if (r() < 0.5) spots.push([pts[6].x, pts[6].y + 0.03, pts[6].z]);
+      }
+    }
+  }
+  // skull: braincase, long arched rostrum, cheek arches
+  const head = spine[0];
+  const brain = new THREE.SphereGeometry(1, 14, 10);
+  place(brain, head.x - 0.35, 0.28, head.z, 0, 0, 0, [0.42, 0.3, 0.4]);
+  bone(brain);
+  const rostrum = [];
+  for (let j = 0; j <= 10; j++) { const u = j / 10; rostrum.push(V(head.x - 0.6 - u * 1.75, 0.3 + Math.sin(u * 2.6) * 0.16 - u * 0.22, head.z + u * 0.12)); }
+  const beak = tubeAlong(rostrum, (u) => 0.26 - 0.2 * u, 8);
+  beak.scale(1, 0.55, 1);
+  bone(beak);
+  for (const sz of [-1, 1]) {
+    const arch = [];
+    for (let j = 0; j <= 8; j++) { const u = j / 8; arch.push(V(head.x - 0.2 - u * 0.75, 0.12 + Math.sin(u * Math.PI) * 0.1, head.z + sz * (0.34 + Math.sin(u * Math.PI) * 0.2))); }
+    bone(tubeAlong(arch, 0.05, 6), 1);
+    // lower jaws, fallen away to each side
+    const jaw = [];
+    for (let j = 0; j <= 10; j++) { const u = j / 10; jaw.push(V(head.x - 0.15 - u * 2.15, 0.07 + Math.sin(u * Math.PI) * 0.05, head.z + sz * (0.62 + Math.sin(u * Math.PI) * 0.42 + (sz > 0 ? 0.25 : 0)))); }
+    bone(tubeAlong(jaw, (u) => 0.075 - 0.03 * u, 7));
+    spots.push([jaw[5].x, 0.17, jaw[5].z], [jaw[3].x, 0.16, jaw[3].z], [jaw[8].x, 0.14, jaw[8].z]);
+    // shoulder blade and flipper bones
+    const blade = new THREE.CylinderGeometry(0.34, 0.2, 0.05, 12, 1, false, 0, Math.PI);
+    place(blade, spine[8].x, 0.05, spine[8].z + sz * 1.25, 0.1 * sz, sz * 0.8, 0);
+    bone(blade, 1);
+    bone(tubeAlong([V(spine[9].x, 0.07, spine[9].z + sz * 1.5), V(spine[9].x + 0.3, 0.06, spine[9].z + sz * 1.8)], 0.07, 7));
+    for (let f = 0; f < 3; f++) bone(tubeAlong([V(spine[9].x + 0.35 + f * 0.05, 0.04, spine[9].z + sz * (1.85 + f * 0.1)), V(spine[9].x + 0.85 + f * 0.1, 0.04, spine[9].z + sz * (2.1 + f * 0.22))], 0.035, 5));
+  }
+  spots.push([head.x - 0.35, 0.6, head.z], [head.x - 0.9, 0.5, head.z], [head.x - 1.5, 0.36, head.z + 0.05], [head.x - 0.2, 0.55, head.z + 0.2]);
+  return { geo: merge(parts), spots, spine };
+}
+
+// ------------------------------------------------------------------------- class ----------
+export class Targets {
+  constructor(scene, seabed, site) {
+    this.scene = scene; this.seabed = seabed; this.site = site;
+    this.group = new THREE.Group();
+    scene.add(this.group);
+    this.subjects = [];      // { id, x, y, z, r }
+    this.boxes = [];         // solid things: { x, z, yaw, hx, hz, top }
+    this.clear = [];         // keep scattered life out: { x, z, r }
+    this.stains = [];        // patches painted onto the seabed: { x, z, r, rgb, a }
+    this.main = { id: site.id === 'clamfield' ? 'seep' : site.id === 'whalefall' ? 'whale' : site.id, x: 0, y: seabed.height(0, 0) + 1, z: 0, r: 3 };
+    if (site.id === 'container') this.container();
+    else if (site.id === 'whalefall') this.whale();
+    else if (site.id === 'clamfield') this.seep();
+    else this.wall();
+    this.subjects.push(this.main);
+  }
+
+  container() {
+    const sb = this.seabed, { group, L, Wd, H } = buildContainer();
+    const yaw = 0.62, y = sb.height(0, 0) - 0.32;
+    group.position.set(0, y, 0);
+    group.rotation.set(0.035, yaw, -0.06, 'YXZ');
+    this.group.add(group);
+    this.boxes.push({ x: 0, z: 0, yaw, hx: L / 2, hz: Wd / 2, top: y + H });
+    this.clear.push({ x: 0, z: 0, r: 7.2 });
+    this.main = { id: 'container', x: 0, y: y + 1.4, z: 0, r: 6.5 };
+    group.updateMatrixWorld(true);
+    const r = rng(5);
+    const onBox = (list, n, sideBias) => {
+      for (let i = 0; i < n; i++) {
+        const face = r();
+        let lx, ly, lz, rot;
+        if (face < sideBias) { const sz = r() < 0.5 ? -1 : 1; lx = (r() - 0.5) * (L - 0.6); ly = 0.5 + r() * (H - 0.8); lz = sz * (Wd / 2 + 0.01); rot = [sz * Math.PI / 2, 0, 0]; }
+        else if (face < sideBias + 0.1) { lx = L / 2 + 0.03; ly = 0.5 + r() * (H - 0.8); lz = (r() - 0.5) * (Wd - 0.5); rot = [0, 0, -Math.PI / 2]; }
+        else { lx = (r() - 0.5) * (L - 0.5); ly = H - 0.01; lz = (r() - 0.5) * (Wd - 0.4); rot = [0, 0, 0]; }
+        _q.setFromEuler(_e.set(rot[0], r() * 6.28, rot[2], 'XZY'));
+        const sc = 0.7 + r() * 0.9;
+        const m = new THREE.Matrix4().compose(_p.set(lx, ly, lz), _q, _s.set(sc, sc, sc)).premultiply(group.matrixWorld);
+        list.push(m);
+      }
+    };
+    const worms = [], scallops = [], whelks = [];
+    onBox(worms, 420, 0.62); onBox(scallops, 70, 0.3); onBox(whelks, 34, 0.75);
+    const flesh = waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
+    this.group.add(instanced(C.tubeWorm(8), flesh, worms), instanced(C.scallop(), flesh, scallops), instanced(C.whelk(), flesh, whelks));
+    const pick = (list, id, n, rad) => { for (let i = 0; i < n; i++) { const m = list[Math.floor(r() * list.length)]; _p.setFromMatrixPosition(m); this.subjects.push({ id, x: _p.x, y: _p.y, z: _p.z, r: rad }); } };
+    pick(worms, 'tubeworm', 40, 0.25); pick(scallops, 'scallop', 30, 0.15); pick(whelks, 'whelk', 20, 0.15);
+    // dark, scoured mud around the base
+    this.stain(0, 0, 9.5, [0.035, 0.034, 0.03], 0.5, 12);
+  }
+
+  whale() {
+    const sb = this.seabed, { geo, spots } = buildWhale();
+    const yaw = -0.5, y = sb.height(0, 0) - 0.045;
+    const mesh = new THREE.Mesh(geo, waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 })));
+    mesh.position.set(-1.2, y, 0.2);
+    mesh.rotation.y = yaw;
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    this.group.add(mesh);
+    mesh.updateMatrixWorld(true);
+    this.main = { id: 'whale', x: 0, y: y + 0.5, z: 0, r: 5 };
+    this.clear.push({ x: 0, z: 0, r: 5.2 });
+    this.boxes.push({ x: -1.2 - 2.5 * Math.cos(yaw), z: 0.2 + 2.5 * Math.sin(yaw), yaw, hx: 1.2, hz: 0.45, top: y + 0.7 });
+    const r = rng(17), worms = [];
+    for (const s of spots) for (let k = 0; k < 9; k++) {
+      const sc = 0.6 + r() * 1.3;
+      _q.setFromEuler(_e.set((r() - 0.5) * 0.9, r() * 6.28, (r() - 0.5) * 0.9));
+      worms.push(new THREE.Matrix4().compose(_p.set(s[0] + (r() - 0.5) * 0.16, s[1] - 0.012, s[2] + (r() - 0.5) * 0.16), _q, _s.set(sc, sc, sc)).premultiply(mesh.matrixWorld));
+    }
+    this.group.add(instanced(C.osedax(4), waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide })), worms));
+    for (let i = 0; i < worms.length; i += 6) { _p.setFromMatrixPosition(worms[i]); this.subjects.push({ id: 'osedax', x: _p.x, y: _p.y, z: _p.z, r: 0.12 }); }
+    // oil and rot have blackened the mud; white bacteria grow on it
+    this.stain(0, 0, 8.5, [0.02, 0.02, 0.018], 0.72, 3);
+    for (let i = 0; i < 16; i++) {
+      const a = r() * 6.28, d = 1.2 + r() * 4.6, x = Math.cos(a) * d, z = Math.sin(a) * d * 0.7;
+      this.stain(x, z, 0.35 + r() * 0.9, [0.62, 0.6, 0.5], 0.8, 40 + i, 0.02);
+      this.subjects.push({ id: 'mat', x, y: sb.height(x, z) + 0.05, z, r: 0.5 });
+    }
+  }
+
+  seep() {
+    const sb = this.seabed, r = rng(29), clams = [], tints = [];
+    this.main = { id: 'seep', x: 0, y: sb.height(0, 0) + 0.3, z: 0, r: 3 };
+    const col = new THREE.Color();
+    for (let i = 0; i < 22; i++) {
+      const a = r() * 6.28, d = i === 0 ? 0 : 4 + Math.pow(r(), 0.7) * 52;
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (sb.sample(x, z).rock > 0.5) continue;
+      const size = i === 0 ? 1.5 : 0.15 + r() * r() * 1.35;       // patches 0.1 to 3 m across
+      this.stain(x, z, size * 2.1 + 0.6, [0.018, 0.018, 0.017], 0.8, 60 + i);
+      if (r() < 0.75) {
+        // the bacteria grow beside the clams, where the sulphide reaches the surface of the mud
+        const ma = r() * 6.28, mr = size * (0.9 + r() * 0.8), mx = x + Math.cos(ma) * (size + mr * 0.5), mz = z + Math.sin(ma) * (size + mr * 0.5);
+        this.stain(mx, mz, mr, [0.6, 0.58, 0.47], 0.9);
+        this.subjects.push({ id: 'mat', x: mx, y: sb.height(mx, mz) + 0.05, z: mz, r: Math.max(0.4, mr * 0.7) });
+      }
+      const n = Math.round(30 + size * size * 190);
+      for (let k = 0; k < n; k++) {
+        const b = r() * 6.28, rr = Math.sqrt(r()) * size * (0.75 + 0.3 * Math.sin(b * 3 + i));
+        const px = x + Math.cos(b) * rr, pz = z + Math.sin(b) * rr;
+        const sc = 0.7 + r() * 0.8, dead = r() < 0.12;
+        _q.setFromEuler(_e.set(dead ? r() * 3 : 1.35 + (r() - 0.5) * 0.5, r() * 6.28, (r() - 0.5) * 0.5));
+        clams.push(new THREE.Matrix4().compose(_p.set(px, sb.height(px, pz) + (dead ? 0.012 : -0.008) * sc, pz), _q, _s.set(sc, sc, sc)));
+        tints.push(col.setHSL(0.1, 0.25, dead ? 0.92 : 0.6 + r() * 0.3).clone());
+      }
+      this.subjects.push({ id: 'clam', x, y: sb.height(x, z) + 0.05, z, r: Math.max(0.3, size) });
+      this.clear.push({ x, z, r: size + 0.3 });
+    }
+    this.group.add(instanced(C.clam(), waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 })), clams, tints));
+  }
+
+  wall() {
+    const sb = this.seabed;
+    // aim at the steepest rock near the middle of the site
+    let best = null;
+    for (let z = -60; z <= 60; z += 6) for (let x = -60; x <= 60; x += 6) {
+      const s = sb.sample(x, z);
+      const score = s.rock * 2 + s.slope - Math.hypot(x, z) * 0.012;
+      if (!best || score > best.score) best = { x, z, score, h: s.h };
+    }
+    this.main = { id: 'wall', x: best.x, y: best.h + 1.5, z: best.z, r: 8 };
+  }
+
+  stain(x, z, r, rgb, a) { const t = { x, z, r, rgb, a }; if (rgb[0] > 0.3) this.stains.push(t); else this.stains.unshift(t); }
+
+  // Extra height of anything solid sitting on the seabed here (for collisions and sonar).
+  top(x, z, ground) {
+    let h = ground;
+    for (const b of this.boxes) {
+      const dx = x - b.x, dz = z - b.z, c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+      const lx = dx * c - dz * s, lz = dx * s + dz * c;
+      if (Math.abs(lx) < b.hx && Math.abs(lz) < b.hz && b.top > h) h = b.top;
+    }
+    return h;
+  }
+
+  blocked(x, z) {
+    for (const c of this.clear) if ((x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) < c.r * c.r) return true;
+    return false;
+  }
+
+  each(fn) { for (const s of this.subjects) fn(s.id, s.x, s.y, s.z, s.r); }
+
+  dispose() {
+    this.scene.remove(this.group);
+    this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+  }
+}

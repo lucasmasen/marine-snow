@@ -1,0 +1,409 @@
+// Every animal in the game, modelled from code. Sizes are in metres and follow published figures
+// where the species entry gives one. Each builder returns one merged geometry with vertex colours.
+import * as THREE from '../vendor/three.module.js';
+import { paint, place, merge, tubeAlong, lathe, ribbon, roughen, V } from './geo.js';
+import { rng, gnoise } from './noise.js';
+
+const noise3 = (x, y, z) => gnoise(x + z * 0.7, y - z * 0.4, 3);
+
+// Jelly-shader animation weights per vertex: [pulse with the bell, trail and wave, comb-row shimmer].
+function anim(geo, fn) {
+  const p = geo.attributes.position, arr = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) { const a = fn(p.getX(i), p.getY(i), p.getZ(i)); arr[i * 3] = a[0]; arr[i * 3 + 1] = a[1]; arr[i * 3 + 2] = a[2] || 0; }
+  geo.setAttribute('aAnim', new THREE.BufferAttribute(arr, 3));
+  return geo;
+}
+
+// ---------------------------------------------------------------- seafloor animals ----------
+export function seaPig() {
+  const parts = [];
+  const body = new THREE.SphereGeometry(1, 18, 12);
+  place(body, 0, 0.052, 0, 0, 0, 0, [0.036, 0.031, 0.066]);
+  parts.push(paint(body, 0xd9a59a, 0xf4d6cc, 0.03, 0.08));
+  for (let i = 0; i < 6; i++) for (const sx of [-1, 1]) {
+    const z = -0.046 + i * 0.018;
+    parts.push(paint(tubeAlong([V(sx * 0.02, 0.04, z), V(sx * 0.034, 0.016, z), V(sx * 0.037, 0, z)], (t) => 0.0075 - 0.003 * t, 5), 0xedc5bb));
+  }
+  for (const [z, len] of [[-0.032, 0.07], [0.016, 0.05]]) for (const sx of [-1, 1]) {
+    parts.push(paint(tubeAlong([V(sx * 0.014, 0.076, z), V(sx * 0.026, 0.076 + len * 0.6, z - 0.012), V(sx * 0.034, 0.076 + len, z - 0.03)], (t) => 0.0052 - 0.0036 * t, 5), 0xf3d3ca));
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    parts.push(paint(tubeAlong([V(Math.cos(a) * 0.012, 0.03 + Math.sin(a) * 0.01, -0.062), V(Math.cos(a) * 0.022, 0.012 + Math.sin(a) * 0.006, -0.08)], 0.004, 4), 0xc98f84));
+  }
+  return merge(parts);
+}
+
+export function brittleStar(seed = 1) {
+  const r = rng(seed), parts = [];
+  const disc = new THREE.SphereGeometry(1, 12, 8);
+  place(disc, 0, 0.006, 0, 0, 0, 0, [0.014, 0.006, 0.014]);
+  parts.push(paint(disc, 0xb9774a));
+  for (let i = 0; i < 5; i++) {
+    const a0 = (i / 5) * Math.PI * 2 + r() * 0.3, pts = [];
+    let a = a0, x = Math.cos(a) * 0.012, z = Math.sin(a) * 0.012;
+    const bend = (r() - 0.5) * 0.9;
+    for (let k = 0; k <= 9; k++) {
+      pts.push(V(x, 0.004 + Math.sin(k * 0.8) * 0.0015, z));
+      a += bend * 0.22 + Math.sin(k * 1.3 + i) * 0.16;
+      x += Math.cos(a) * 0.011; z += Math.sin(a) * 0.011;
+    }
+    parts.push(paint(tubeAlong(pts, (t) => 0.0034 - 0.0026 * t, 4), 0xc98a58));
+  }
+  return merge(parts);
+}
+
+export function pomPom(seed = 2) {
+  const r = rng(seed), parts = [];
+  const base = new THREE.SphereGeometry(0.075, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  place(base, 0, 0.012, 0, 0, 0, 0, [1, 0.62, 1]);
+  parts.push(paint(base, 0xd9a48f));
+  for (let i = 0; i < 150; i++) {
+    const u = r(), th = r() * Math.PI * 2;
+    const el = Math.acos(1 - u * 0.86);
+    const dx = Math.sin(el) * Math.cos(th), dy = Math.cos(el), dz = Math.sin(el) * Math.sin(th);
+    const L = 0.05 + r() * 0.045, droop = 0.022 * Math.sin(el);
+    const p0 = V(dx * 0.068, 0.012 + dy * 0.044, dz * 0.068);
+    const p1 = V(dx * (0.068 + L * 0.6), 0.012 + dy * 0.044 + dy * L * 0.6, dz * (0.068 + L * 0.6));
+    const p2 = V(dx * (0.068 + L), 0.012 + dy * 0.044 + dy * L - droop, dz * (0.068 + L));
+    parts.push(paint(tubeAlong([p0, p1, p2], (t) => 0.0046 - 0.003 * t, 4, false), 0xe9b9a6, 0xfbeee6, 0.02, 0.13));
+  }
+  return merge(parts);
+}
+
+export function seaPen() {
+  const parts = [];
+  parts.push(paint(tubeAlong([V(0, -0.1, 0), V(0.004, 0.3, 0.002), V(-0.006, 0.6, -0.004), V(0, 0.78, 0)], (t) => 0.0052 - 0.002 * t, 6), 0xc9b79c));
+  const bulb = new THREE.SphereGeometry(0.018, 10, 8);
+  place(bulb, 0, 0.79, 0);
+  parts.push(paint(bulb, 0xb86a52));
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2, out = 0.05 + (i % 3) * 0.012;
+    const c = Math.cos(a), s = Math.sin(a);
+    parts.push(paint(tubeAlong([V(0, 0.79, 0), V(c * out * 0.6, 0.82, s * out * 0.6), V(c * out, 0.80, s * out), V(c * out * 1.25, 0.745, s * out * 1.25)], (t) => 0.007 + 0.004 * Math.sin(t * 3.1), 5), 0xc4664c));
+    for (let k = 0; k < 8; k++) {
+      const b = (k / 8) * Math.PI * 2;
+      const tip = V(c * out * 1.25 + Math.cos(b) * 0.02, 0.715 - Math.abs(Math.sin(b)) * 0.008, s * out * 1.25 + Math.sin(b) * 0.02);
+      parts.push(paint(tubeAlong([V(c * out * 1.25, 0.745, s * out * 1.25), tip], 0.0016, 3, false), 0xf0c7b4));
+    }
+  }
+  return merge(parts);
+}
+
+export function crab() {
+  const parts = [];
+  const shell = new THREE.SphereGeometry(1, 14, 10);
+  place(shell, 0, 0.055, 0, 0, 0, 0, [0.07, 0.03, 0.062]);
+  roughen(shell, 0.07, 3.1, noise3);
+  parts.push(paint(shell, 0xb8421d, 0xd9662f, 0.04, 0.08));
+  for (const sx of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      const a = (-0.5 + i * 0.42), cz = Math.sin(a), cx = Math.cos(a) * sx;
+      parts.push(paint(tubeAlong([V(cx * 0.055, 0.05, cz * 0.045), V(cx * 0.15, 0.115, cz * 0.13), V(cx * 0.25, 0.03, cz * 0.22), V(cx * 0.285, 0, cz * 0.25)], (t) => 0.0085 - 0.005 * t, 5), 0xc24a20));
+    }
+    parts.push(paint(tubeAlong([V(sx * 0.04, 0.05, -0.05), V(sx * 0.085, 0.07, -0.11), V(sx * 0.05, 0.04, -0.15)], (t) => 0.011 - 0.003 * t, 5), 0xcf5a26));
+    const eye = new THREE.SphereGeometry(0.005, 6, 5);
+    place(eye, sx * 0.02, 0.07, -0.058);
+    parts.push(paint(eye, 0x0a0a0a));
+  }
+  return merge(parts);
+}
+
+// A fish facing -Z. spec: len, depth (half height), width (half), profile fn t->radius 0..1, colours.
+function fish(spec) {
+  const { len, hh, hw, prof, back, belly } = spec, parts = [];
+  const pts = [];
+  for (let i = 0; i <= 18; i++) { const t = i / 18; pts.push([Math.max(0.0008, prof(t)), t * len]); }
+  const body = lathe(pts, 12);
+  body.rotateX(Math.PI / 2);
+  body.scale(hw, hh, 1);
+  body.translate(0, 0, -len / 2);
+  parts.push(paint(body, belly, back, -hh * 0.5, hh * 0.6));
+  const fin = (pts3, w, side, col) => { const g = ribbon(pts3, w, side); parts.push(paint(g, col)); };
+  if (spec.tail) {
+    const z = len / 2 - 0.002, h = spec.tail;
+    fin([V(0, 0, z - h * 0.5), V(0, 0, z + h * 0.2), V(0, 0, z + h * 0.7)], (t) => 0.02 + t * h * 1.6, V(0, 1, 0), spec.fin);
+  }
+  if (spec.dorsal) {
+    const [z0, z1, h] = spec.dorsal, d = [];
+    for (let i = 0; i <= 8; i++) { const t = i / 8; d.push(V(0, hh * prof((z0 + (z1 - z0) * t)) + h * (0.5 + 0.5 * (i % 2 ? 1 : 0.55)) * Math.sin(Math.PI * Math.min(1, t * 1.2)), -len / 2 + (z0 + (z1 - z0) * t) * len)); }
+    fin(d, h * 1.1, V(0, 1, 0), spec.fin);
+  }
+  if (spec.pectoral) {
+    const [z, s] = spec.pectoral;
+    for (const sx of [-1, 1]) fin([V(sx * hw * 0.8, -hh * 0.25, -len / 2 + z * len), V(sx * (hw + s * 0.7), -hh * 0.6, -len / 2 + z * len + s * 0.5), V(sx * (hw + s), -hh * 0.75, -len / 2 + z * len + s)], (t) => 0.012 + t * s * 0.9, V(0, 0.5, 0.86), spec.fin);
+  }
+  for (const sx of [-1, 1]) {
+    const e = new THREE.SphereGeometry(spec.eye, 8, 6);
+    place(e, sx * hw * prof(spec.eyeAt) * 0.86, hh * 0.3, -len / 2 + spec.eyeAt * len);
+    parts.push(paint(e, spec.eyeCol || 0x05070a));
+  }
+  return merge(parts);
+}
+
+export const rattail = () => fish({
+  len: 0.62, hh: 0.085, hw: 0.055, eye: 0.017, eyeAt: 0.085, eyeCol: 0x1d3a66,
+  prof: (t) => (t < 0.16 ? Math.sin((t / 0.16) * Math.PI / 2) : Math.pow(1 - (t - 0.16) / 0.84, 1.35) * 0.98 + 0.02),
+  back: 0x51483f, belly: 0x8d857a, fin: 0x3d3731, dorsal: [0.2, 0.34, 0.05], pectoral: [0.2, 0.06],
+});
+export const thornyhead = () => fish({
+  len: 0.36, hh: 0.058, hw: 0.046, eye: 0.013, eyeAt: 0.13, eyeCol: 0x101010,
+  prof: (t) => (t < 0.28 ? 0.25 + 0.75 * Math.sin((t / 0.28) * Math.PI / 2) : 1 - 0.72 * Math.pow((t - 0.28) / 0.72, 1.2)),
+  back: 0xc23a1c, belly: 0xe08a62, fin: 0xd0502a, tail: 0.06, dorsal: [0.24, 0.8, 0.05], pectoral: [0.26, 0.085],
+});
+export const lampfish = () => fish({
+  len: 0.085, hh: 0.012, hw: 0.007, eye: 0.0032, eyeAt: 0.1, eyeCol: 0x0a0c10,
+  prof: (t) => (t < 0.25 ? Math.sin((t / 0.25) * Math.PI / 2) : 1 - 0.8 * Math.pow((t - 0.25) / 0.75, 1.1)),
+  back: 0x1a1d22, belly: 0xb9c2cc, fin: 0x6b727a, tail: 0.016,
+});
+
+export function clam() {
+  const parts = [];
+  for (const sx of [-1, 1]) {
+    const v = new THREE.SphereGeometry(1, 12, 8);
+    place(v, sx * 0.004, 0, 0, 0, 0, sx * 0.16, [0.016, 0.032, 0.05]);
+    parts.push(paint(v, 0xcfc6b0, 0xf1ecdd, -0.02, 0.03));
+  }
+  return merge(parts);
+}
+
+export function osedax(seed = 4) {
+  const r = rng(seed), parts = [];
+  for (let i = 0; i < 7; i++) {
+    const a = r() * Math.PI * 2, o = 0.004 + r() * 0.008, L = 0.022 + r() * 0.022;
+    const x = Math.cos(a) * o, z = Math.sin(a) * o;
+    parts.push(paint(tubeAlong([V(x, 0, z), V(x * 1.4, L * 0.6, z * 1.4), V(x * 2.4, L, z * 2.4)], (t) => 0.0016 + 0.0022 * t, 4, false), 0xe7c9bd, 0xc2241a, 0.004, 0.02));
+  }
+  return merge(parts);
+}
+
+export function sponge(seed = 5) {
+  const r = rng(seed), h = 0.22 + r() * 0.14, w = 0.07 + r() * 0.05;
+  const g = lathe([[0.012, 0], [w * 0.45, h * 0.18], [w * 0.8, h * 0.5], [w, h * 0.85], [w * 0.93, h], [w * 0.72, h * 0.97], [w * 0.6, h * 0.6], [w * 0.3, h * 0.25]], 14);
+  roughen(g, 0.06, 2.3, noise3);
+  return paint(g, 0xb9a880, 0xe9e2c6, 0, h);
+}
+
+export function featherStar(seed = 6) {
+  const r = rng(seed), parts = [];
+  const c = new THREE.SphereGeometry(0.012, 8, 6);
+  place(c, 0, 0.02, 0);
+  parts.push(paint(c, 0x8a5a14));
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + r() * 0.2, cx = Math.cos(a), cz = Math.sin(a), pts = [];
+    const L = 0.13 + r() * 0.05;
+    for (let k = 0; k <= 8; k++) { const t = k / 8; pts.push(V(cx * L * (t * 0.75 + 0.12 * Math.sin(t * 3)), 0.02 + L * (t * 0.95 - 0.35 * t * t * t), cz * L * (t * 0.75 + 0.12 * Math.sin(t * 3)))); }
+    parts.push(paint(ribbon(pts, (t) => 0.03 * (1 - t * 0.75), V(-cz, 0, cx)), 0xb8860f, 0xe6c23c, 0.02, 0.18));
+    parts.push(paint(tubeAlong(pts, 0.0022, 4, false), 0x7a520c));
+  }
+  return merge(parts);
+}
+
+export function boulder(seed = 7) {
+  const g = new THREE.IcosahedronGeometry(1, 3);
+  const s = seed * 3.7;
+  roughen(g, 0.26, 1.4, (x, y, z) => gnoise(x + s, y * 1.3 - s, 5) + 0.5 * gnoise(x * 2.3 + z, y * 2.3 + z * 1.7, 6));
+  g.scale(1, 0.62, 0.85);
+  return paint(g, 0x2e2a26, 0x4a4439, -0.3, 0.6);
+}
+
+export function tubeWorm(seed = 8) {
+  const r = rng(seed), parts = [];
+  for (let i = 0; i < 5; i++) {
+    const x = (r() - 0.5) * 0.05, z = (r() - 0.5) * 0.05, L = 0.03 + r() * 0.04, lean = (r() - 0.5) * 0.03;
+    parts.push(paint(tubeAlong([V(x, 0, z), V(x + lean, L * 0.6, z + lean), V(x + lean * 2.2, L, z - lean)], 0.0035, 5, false), 0xe9e6dc));
+    const crown = new THREE.ConeGeometry(0.009, 0.012, 7, 1, true);
+    place(crown, x + lean * 2.2, L + 0.004, z - lean, Math.PI);
+    parts.push(paint(crown, 0xc4472a));
+  }
+  return merge(parts);
+}
+
+export function scallop() {
+  const g = new THREE.SphereGeometry(1, 12, 6);
+  place(g, 0, 0.004, 0, 0, 0, 0, [0.026, 0.006, 0.024]);
+  return paint(g, 0xd9b8a0, 0xf0d9c8, 0, 0.01);
+}
+
+export function whelk() {
+  const g = lathe([[0.02, 0], [0.027, 0.012], [0.022, 0.028], [0.014, 0.045], [0.008, 0.06], [0.0005, 0.075]], 10);
+  g.rotateZ(1.1);
+  g.translate(0, 0.018, 0);
+  return paint(g, 0x9a8468, 0xd8c9a8, 0, 0.05);
+}
+
+// ---------------------------------------------------------------- midwater animals ----------
+function bell(r, h, segs, pointed, color, rim) {
+  const prof = [], K = 14;
+  for (let i = 0; i <= K; i++) {
+    const t = i / K, a = t * Math.PI / 2;
+    prof.push([Math.sin(a) * r * (1 + 0.06 * Math.sin(t * Math.PI)), Math.cos(a) * h + (pointed ? Math.pow(1 - t, 3) * h * pointed : 0)]);
+  }
+  const g = lathe(prof.reverse(), segs);
+  paint(g, rim, color, 0, h);
+  return anim(g, (x, y) => [Math.min(1, Math.max(0, 1 - y / h)), 0]);
+}
+
+function trail(parts, x, y, z, len, width, color, tip, wob, r, flat = true) {
+  const pts = [];
+  for (let k = 0; k <= 10; k++) { const t = k / 10; pts.push(V(x * (1 + 0.15 * t) + Math.sin(t * 5 + wob) * len * 0.03, y - t * len, z * (1 + 0.15 * t) + Math.cos(t * 4 + wob) * len * 0.03)); }
+  const l = Math.hypot(x, z) || 1;
+  const g = flat ? ribbon(pts, (t) => width * (1 - 0.7 * t), V(-z / l, 0, x / l)) : tubeAlong(pts, (t) => width * (1 - 0.8 * t), 4, false);
+  paint(g, tip, color, y - len, y);
+  parts.push(anim(g, (px, py) => [py > y - len * 0.12 ? 1 : 0, Math.min(1, (y - py) / len)]));
+}
+
+export function seaNettle() {
+  const r = rng(21), parts = [bell(0.14, 0.11, 28, 0, 0xb26a26, 0x6a3a14)];
+  const inner = bell(0.11, 0.07, 20, 0, 0x8a4a1c, 0x5a2c10);
+  parts.push(inner);
+  for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; trail(parts, Math.cos(a) * 0.135, 0.005, Math.sin(a) * 0.135, 0.9 + r() * 0.9, 0.004, 0x9a4a22, 0x6a2a12, i, r, false); }
+  for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.4; trail(parts, Math.cos(a) * 0.03, 0.03, Math.sin(a) * 0.03, 0.8 + r() * 0.4, 0.06, 0xe8cfa8, 0xd9b48a, i * 2.1, r, true); }
+  return merge(parts);
+}
+
+export function helmetJelly() {
+  const r = rng(22), parts = [bell(0.085, 0.09, 24, 0.75, 0x7a1410, 0x4a0c0a)];
+  const core = bell(0.05, 0.1, 16, 0.5, 0x3a0606, 0x2a0404);
+  parts.push(core);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2, x = Math.cos(a) * 0.084, z = Math.sin(a) * 0.084, pts = [];
+    const L = 0.22 + r() * 0.08;
+    // stiff tentacles, held out and up
+    for (let k = 0; k <= 6; k++) { const t = k / 6; pts.push(V(x * (1 + t * 1.2), 0.005 + L * (t * 0.55 - 0.25 * t * t), z * (1 + t * 1.2))); }
+    const g = tubeAlong(pts, (t) => 0.0045 * (1 - 0.75 * t), 4, false);
+    paint(g, 0x6a1a14);
+    parts.push(anim(g, (px, py, pz) => [1, Math.min(0.35, (Math.hypot(px, pz) - 0.084) * 1.2)]));
+  }
+  for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; const lap = new THREE.SphereGeometry(0.013, 6, 4); place(lap, Math.cos(a) * 0.086, -0.004, Math.sin(a) * 0.086, 0, 0, 0, [1, 1.5, 0.6]); paint(lap, 0x5a100c); parts.push(anim(lap, () => [1, 0])); }
+  return merge(parts);
+}
+
+export function atolla() {
+  const r = rng(23), parts = [];
+  const disc = bell(0.075, 0.03, 26, 0, 0x8a1812, 0x4a0a08);
+  parts.push(disc);
+  const groove = new THREE.TorusGeometry(0.052, 0.006, 6, 26);
+  groove.rotateX(Math.PI / 2); groove.translate(0, 0.02, 0);
+  paint(groove, 0x2a0505);
+  parts.push(anim(groove, () => [0.5, 0]));
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * Math.PI * 2;
+    trail(parts, Math.cos(a) * 0.074, 0.002, Math.sin(a) * 0.074, i === 0 ? 0.95 : 0.14 + r() * 0.08, i === 0 ? 0.0032 : 0.0024, 0x8a2018, 0x5a0e0a, i, r, false);
+  }
+  return merge(parts);
+}
+
+export function combJelly() {
+  const parts = [];
+  const K = 16, prof = [];
+  for (let i = 0; i <= K; i++) { const t = i / K; prof.push([0.062 * Math.pow(Math.sin(t * Math.PI), 0.62) * (1 - 0.22 * t), 0.15 * (1 - t)]); }
+  const body = lathe(prof.reverse(), 24);
+  // two lobes make the heart shape seen from the side
+  const p = body.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); p.setXYZ(i, x * 1.22, y - Math.abs(x) * 0.42 * (y < 0.07 ? 1 : 0.2) + 0.012, z * 0.82); }
+  body.computeVertexNormals();
+  paint(body, 0x8a0f12, 0xc23a34, 0, 0.15);
+  parts.push(anim(body, () => [0.12, 0]));
+  const gut = new THREE.SphereGeometry(1, 12, 10);
+  place(gut, 0, 0.07, 0, 0, 0, 0, [0.03, 0.045, 0.024]);
+  paint(gut, 0x3a0204);
+  parts.push(anim(gut, () => [0, 0]));
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8, pts = [];
+    for (let k = 0; k <= 14; k++) {
+      const t = 0.08 + (k / 14) * 0.82, rr = 0.064 * Math.pow(Math.sin(t * Math.PI), 0.62) * (1 - 0.22 * t);
+      const x = Math.cos(a) * rr * 1.22, y = 0.15 * (1 - t);
+      pts.push(V(x, y - Math.abs(x) * 0.42 * (y < 0.07 ? 1 : 0.2) + 0.012, Math.sin(a) * rr * 0.82));
+    }
+    const row = ribbon(pts, 0.009, V(-Math.sin(a), 0, Math.cos(a)));
+    paint(row, 0xf2e6e0);
+    parts.push(anim(row, () => [0.12, 0, 1]));
+  }
+  return merge(parts);
+}
+
+// A colony on a string: swimming bells at the front, then a stem of feeding bodies.
+export function siphonophore(len, bells, bellR, color) {
+  const r = rng(Math.round(len * 100) + bells), parts = [];
+  const float = new THREE.SphereGeometry(bellR * 0.3, 8, 6);
+  place(float, 0, bellR * 0.5, 0);
+  paint(float, 0xd9703a);
+  parts.push(anim(float, () => [0, 0]));
+  const head = bells * bellR * 0.95;
+  for (let i = 0; i < bells; i++) {
+    const b = new THREE.SphereGeometry(bellR, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.72);
+    const sx = i % 2 ? 1 : -1;
+    place(b, sx * bellR * 0.62, -i * bellR * 0.95, 0, 0, 0, sx * 0.9);
+    paint(b, color);
+    parts.push(anim(b, () => [0.8, 0]));
+  }
+  const stem = [];
+  const N = Math.max(12, Math.round(len * 14));
+  for (let k = 0; k <= N; k++) { const t = k / N; stem.push(V(Math.sin(t * 7) * len * 0.012, -head - t * (len - head), Math.cos(t * 5) * len * 0.012)); }
+  const sg = tubeAlong(stem, bellR * 0.07 + 0.0012, 4, false);
+  paint(sg, color);
+  parts.push(anim(sg, (x, y) => [0, Math.min(1, Math.max(0, (-y - head) / (len - head)))]));
+  const groups = Math.round((len - head) / (bellR * 1.6));
+  for (let g = 1; g <= groups; g++) {
+    const t = g / (groups + 1), p = stem[Math.round(t * N)];
+    const body = new THREE.SphereGeometry(bellR * 0.34, 6, 5);
+    place(body, p.x, p.y, p.z, 0, 0, 0, [1, 1.6, 1]);
+    paint(body, 0xe8a070);
+    parts.push(anim(body, () => [0, t]));
+    const L = bellR * (2.2 + r() * 2.6), a = r() * 6.28;
+    const tent = tubeAlong([V(p.x, p.y, p.z), V(p.x + Math.cos(a) * L * 0.5, p.y - L * 0.35, p.z + Math.sin(a) * L * 0.5), V(p.x + Math.cos(a) * L, p.y - L * 0.5, p.z + Math.sin(a) * L)], bellR * 0.035 + 0.0006, 3, false);
+    paint(tent, color);
+    parts.push(anim(tent, () => [0, Math.min(1, t + 0.2)]));
+  }
+  return merge(parts);
+}
+
+export function vampireSquid() {
+  const parts = [];
+  const mantle = lathe([[0.0005, 0.2], [0.03, 0.19], [0.055, 0.15], [0.064, 0.09], [0.06, 0.04], [0.05, 0]], 18);
+  paint(mantle, 0x2e0706, 0x4a0e0a, 0, 0.2);
+  parts.push(anim(mantle, () => [0.05, 0]));
+  const web = lathe([[0.05, 0], [0.085, -0.05], [0.13, -0.11], [0.15, -0.16]], 24);
+  paint(web, 0x220404, 0x3a0a08, -0.16, 0);
+  parts.push(anim(web, (x, y) => [0.9, Math.min(0.6, -y * 3)]));
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+    const arm = tubeAlong([V(c * 0.05, 0, s * 0.05), V(c * 0.088, -0.05, s * 0.088), V(c * 0.133, -0.11, s * 0.133), V(c * 0.156, -0.175, s * 0.156)], (t) => 0.008 - 0.005 * t, 5);
+    paint(arm, 0x3a0a08);
+    parts.push(anim(arm, (x, y) => [0.9, Math.min(0.6, -y * 3)]));
+    const tip = new THREE.SphereGeometry(0.0042, 6, 5);
+    place(tip, c * 0.157, -0.178, s * 0.157);
+    paint(tip, 0x4a90ff);
+    parts.push(anim(tip, () => [0.9, 0.6, 2]));
+  }
+  for (const sx of [-1, 1]) {
+    const finG = new THREE.SphereGeometry(1, 10, 6);
+    place(finG, sx * 0.07, 0.15, 0, 0, 0, sx * 0.5, [0.04, 0.008, 0.026]);
+    paint(finG, 0x3a0a08);
+    parts.push(anim(finG, () => [0, 0.15]));
+    const eye = new THREE.SphereGeometry(0.013, 10, 8);
+    place(eye, sx * 0.052, 0.03, -0.022);
+    paint(eye, 0x5a8fd0);
+    parts.push(anim(eye, () => [0, 0]));
+  }
+  return merge(parts);
+}
+
+export function larvaceanHouse() {
+  const parts = [];
+  const outer = new THREE.IcosahedronGeometry(0.5, 3);
+  roughen(outer, 0.16, 1.2, noise3);
+  paint(outer, 0xa9c4d0);
+  parts.push(anim(outer, () => [0.03, 0.05]));
+  for (const sx of [-1, 1]) {
+    const lobe = new THREE.SphereGeometry(0.16, 14, 10);
+    place(lobe, sx * 0.1, 0, 0, 0, 0, 0, [1, 0.85, 0.7]);
+    paint(lobe, 0xdfeaf0);
+    parts.push(anim(lobe, () => [0.1, 0]));
+  }
+  const body = tubeAlong([V(0, 0.02, 0.02), V(0, -0.01, 0.0), V(0, -0.05, -0.03), V(0, -0.09, -0.02)], (t) => 0.012 - 0.008 * t, 5);
+  paint(body, 0xf4f8ff);
+  parts.push(anim(body, () => [0, 0.2]));
+  return merge(parts);
+}

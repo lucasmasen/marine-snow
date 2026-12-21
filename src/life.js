@@ -1,0 +1,353 @@
+// Where the animals are: seafloor life is scattered chunk by chunk from a fixed random seed,
+// midwater life drifts in around the sub according to depth.
+import * as THREE from '../vendor/three.module.js';
+import { waterize, W, lampUniforms, depthUniforms } from './water.js';
+import { LAMP_GLSL, DEPTH_GLSL } from './shaders.js';
+import * as C from './creatures.js';
+import { hash2, rng } from './noise.js';
+import { CHUNK } from './terrain.js';
+
+// ---- materials -----------------------------------------------------------------------------
+// Lit material for seafloor animals; tall soft ones lean and sway in the current.
+function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide } = {}) {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0, side });
+  const hook = (shader) => {
+    shader.uniforms.uTime = W.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          float lifePh = instanceMatrix[3].x * 1.31 + instanceMatrix[3].z * 1.73;
+        #else
+          float lifePh = modelMatrix[3].x * 1.31 + modelMatrix[3].z * 1.73;
+        #endif
+        ${sway ? `float lifeBend = transformed.y * transformed.y * ${sway.toFixed(4)};
+        transformed.x += sin(uTime * 0.7 + lifePh) * lifeBend;
+        transformed.z += cos(uTime * 0.55 + lifePh * 1.3) * lifeBend;` : ''}
+        ${fish ? `float lifeTail = max(0.0, transformed.z + ${(fish * 0.2).toFixed(4)}) / ${fish.toFixed(4)};
+        transformed.x += sin(uTime * 3.2 + lifePh - transformed.z * ${(5 / fish).toFixed(3)}) * lifeTail * lifeTail * ${(fish * 0.16).toFixed(4)};` : ''}`);
+  };
+  hook.cacheKey = `flesh-${sway}-${fish}`;
+  return waterize(mat, hook);
+}
+
+const JELLY_VERT = /* glsl */ `
+attribute vec3 aAnim;
+uniform float uTime, uPhase, uPulse, uSway;
+varying vec3 vWorld, vNrm, vCol;
+varying float vViewZ, vKind, vBeat;
+void main() {
+  vec3 p = position;
+  float beat = sin(uTime * uPulse + uPhase);
+  float sq = 1.0 - aAnim.x * (0.15 * beat + 0.05);
+  p.xz *= sq;
+  p.y += aAnim.x * 0.06 * beat * length(position.xz);
+  float s = aAnim.y * aAnim.y;
+  p.x += s * sin(uTime * 0.9 + uPhase + position.y * 5.0) * uSway;
+  p.z += s * cos(uTime * 0.7 + uPhase * 1.7 + position.y * 4.0) * uSway;
+  p.y += s * beat * uSway * 0.4;
+  vec4 w = modelMatrix * vec4(p, 1.0);
+  vWorld = w.xyz;
+  vNrm = normalize(mat3(modelMatrix) * normal);
+  vCol = color;
+  vKind = aAnim.z;
+  vBeat = beat;
+  vec4 mv = viewMatrix * w;
+  vViewZ = mv.z;
+  gl_Position = projectionMatrix * mv;
+}`;
+const JELLY_FRAG = /* glsl */ `
+precision highp float;
+uniform float uTime, uOpacity, uGlow, uPhase;
+uniform vec3 uGlowCol;
+varying vec3 vWorld, vNrm, vCol;
+varying float vViewZ, vKind, vBeat;
+${LAMP_GLSL}
+${DEPTH_GLSL}
+vec3 rainbow(float t) { return 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67))); }
+void main() {
+  if (vViewZ < sceneViewZ()) discard;
+  vec3 v = cameraPosition - vWorld;
+  float dist = length(v);
+  v /= dist;
+  vec3 n = normalize(vNrm);
+  float ndv = abs(dot(n, v));
+  float fres = pow(1.0 - ndv, 2.2);
+  vec3 e = lampE(vWorld) + uAmbE * 0.3;
+  vec3 col = vCol * e * (0.07 + 0.5 * fres);
+  float a = uOpacity * (0.22 + 0.78 * fres);
+  if (vKind > 0.5 && vKind < 1.5) {
+    // comb rows split the lamp light into running colours
+    col = rainbow(vWorld.y * 30.0 - uTime * 2.5 + uPhase) * e * 0.5;
+    a = 0.9;
+  }
+  float own = uGlow * (0.25 + fres);
+  if (vKind > 1.5) own += 0.5 * (0.6 + 0.4 * vBeat);      // light organs that are always lit
+  col += uGlowCol * own;
+  col *= exp(-uExt * dist);
+  gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+}`;
+
+function jellyMaterial(opts) {
+  return new THREE.ShaderMaterial({
+    vertexShader: JELLY_VERT, fragmentShader: JELLY_FRAG, vertexColors: true,
+    uniforms: {
+      ...lampUniforms(), ...depthUniforms(), uTime: W.uTime,
+      uPhase: { value: opts.phase || 0 }, uPulse: { value: opts.pulse ?? 2 }, uSway: { value: opts.sway ?? 0.05 },
+      uOpacity: { value: opts.opacity ?? 0.5 }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Vector3(0.05, 0.35, 1.0).multiplyScalar(opts.glow ?? 0.02) },
+    },
+    transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  });
+}
+
+// ---- seafloor scatter ----------------------------------------------------------------------
+// count: expected number in one 32 m chunk given ctx { site, depth, near (m to the dive target) }.
+const BENTHIC = [
+  { id: 'brittle', see: 13, shadow: false, make: () => C.brittleStar(3), cap: 2500, scale: [0.8, 1.7], ground: 'mud', radius: 0.12, count: (c) => (c.depth > 300 ? 70 : 20) },
+  { id: 'seapig', see: 24, make: C.seaPig, cap: 2500, scale: [0.8, 1.35], ground: 'mud', radius: 0.1, count: (c) => (c.depth > 1000 ? 26 + (c.site === 'whalefall' ? 380 * Math.exp(-c.near / 26) : 0) : 0) },
+  { id: 'pompom', see: 28, make: () => C.pomPom(2), cap: 300, scale: [0.6, 1.6], ground: 'mud', radius: 0.18, tint: [0xffffff, 0xf2d0ff, 0xffe2c8], count: (c) => 5 + (c.site === 'container' ? 16 * Math.exp(-c.near / 14) : 0) + (c.site === 'whalefall' ? 14 * Math.exp(-c.near / 22) : 0) },
+  { id: 'seapen', see: 30, make: C.seaPen, cap: 300, scale: [0.7, 1.5], ground: 'mud', radius: 0.5, sway: 0.11, sink: 0.02, upright: true, count: (c) => (c.depth > 200 ? 11 * (c.site === 'container' ? 1 - 0.8 * Math.exp(-c.near / 12) : 1) : 0) },
+  { id: 'crab', see: 28, make: C.crab, cap: 200, scale: [0.8, 1.3], ground: 'any', radius: 0.3, count: (c) => (c.depth < 1950 && c.depth > 300 ? 2.2 + (c.site === 'clamfield' ? 4 * Math.exp(-c.near / 30) : 0) : 0) },
+  { id: 'thorny', see: 28, make: C.thornyhead, cap: 200, scale: [0.7, 1.6], ground: 'any', radius: 0.25, side: THREE.DoubleSide, lift: 0.045, count: (c) => (c.depth < 1500 && c.depth > 200 ? 2.5 + (c.site === 'container' ? 9 * Math.exp(-c.near / 12) : 0) : 0) },
+  { id: 'sponge', see: 32, make: () => C.sponge(5), cap: 800, scale: [0.6, 1.9], ground: 'rock', radius: 0.25, tint: [0xffffff, 0xffe9a8, 0xffc9a0], count: (c) => (c.depth < 1400 ? 60 : 12) },
+  { id: 'featherstar', see: 22, shadow: false, make: () => C.featherStar(6), cap: 400, scale: [0.7, 1.4], ground: 'rock', radius: 0.2, sway: 0.5, side: THREE.DoubleSide, count: (c) => (c.depth < 1400 ? 26 : 4) },
+  { id: 'boulder', see: 60, make: () => C.boulder(7), cap: 2500, scale: [0.1, 0.75], ground: 'rock', radius: 0, sink: 0.3, rough: 0.9, count: () => 90, extra: (c) => 5 },
+];
+
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _n = new THREE.Vector3(), _q2 = new THREE.Quaternion(), _col = new THREE.Color();
+const _nrm = [0, 1, 0];
+
+export class Life {
+  constructor(scene, postScene, seabed, site, targets) {
+    this.scene = scene; this.postScene = postScene; this.seabed = seabed; this.site = site; this.targets = targets;
+    this.group = new THREE.Group();
+    scene.add(this.group);
+    this.benthic = BENTHIC.map((def) => {
+      const mat = fleshMaterial({ sway: def.sway || 0, rough: def.rough || 0.62, side: def.side || THREE.FrontSide });
+      const mesh = new THREE.InstancedMesh(def.make(), mat, def.cap);
+      mesh.count = 0; mesh.frustumCulled = false;
+      mesh.castShadow = def.shadow !== false; mesh.receiveShadow = true;
+      this.group.add(mesh);
+      return { def, mesh, dirty: false };
+    });
+    this.chunks = new Map();       // chunk key -> [{ id, x, y, z, r, m: Matrix4, tint }]
+    this.swimmers = [];
+    this.jellyGeo = {};
+    this.roamers = [];
+    this.roamMat = fleshMaterial({ fish: 0.62, side: THREE.DoubleSide });
+    this.roamGeo = C.rattail();
+    this.school = null;
+    this.spawnT = 0;
+    this._r = rng(site.lon * 1000 | 0);
+  }
+
+  addChunk(chunk) {
+    const list = [], sb = this.seabed, site = this.site.id;
+    const cx0 = chunk.cx * CHUNK, cz0 = chunk.cz * CHUNK;
+    const mid = sb.sample(cx0 + CHUNK / 2, cz0 + CHUNK / 2);
+    const ctx = { site, depth: -mid.h, near: Math.hypot(cx0 + CHUNK / 2, cz0 + CHUNK / 2) };
+    BENTHIC.forEach((def, di) => {
+      let want = def.count(ctx);
+      if (def.id === 'boulder') want = want * mid.rock + (def.extra ? def.extra(ctx) : 0);
+      const seed = di * 7919 + 13;
+      const n = Math.floor(want) + (hash2(chunk.cx, chunk.cz, seed) < want % 1 ? 1 : 0);
+      for (let i = 0; i < n; i++) {
+        const x = cx0 + hash2(chunk.cx * 131 + i, chunk.cz, seed + 1) * CHUNK;
+        const z = cz0 + hash2(chunk.cx, chunk.cz * 131 + i, seed + 2) * CHUNK;
+        const s = sb.sample(x, z);
+        if (def.ground === 'mud' && s.rock > 0.42) continue;
+        if (def.ground === 'rock' && s.rock < 0.5 && !(def.id === 'boulder' && i < 5)) continue;
+        if (this.targets && this.targets.blocked(x, z)) continue;
+        const h = s.h;
+        const k = hash2(i, chunk.cx + chunk.cz * 57, seed + 3);
+        const sc = def.scale[0] + (def.scale[1] - def.scale[0]) * k * k;
+        sb.normal(x, z, _nrm);
+        _n.set(_nrm[0], _nrm[1], _nrm[2]);
+        if (def.upright) _n.lerp(_up, 0.75).normalize();
+        _q.setFromUnitVectors(_up, _n);
+        _q2.setFromAxisAngle(_up, hash2(i, chunk.cz, seed + 4) * Math.PI * 2);
+        _q.multiply(_q2);
+        if (def.id === 'boulder') { _q2.setFromAxisAngle(_s.set(1, 0, 0), hash2(i, chunk.cx, seed + 5) * 6.28); _q.multiply(_q2); }
+        const y = h + (def.lift || 0) * sc - (def.sink || 0) * sc;
+        _m.compose(_p.set(x, y, z), _q, _s.set(sc, sc, sc));
+        list.push({ id: def.id, di, x, y: y + 0.05, z, r: (def.radius || 0) * sc, m: _m.clone(), tint: def.tint ? def.tint[Math.floor(hash2(i, chunk.cx, seed + 6) * def.tint.length)] : 0xffffff });
+      }
+    });
+    this.chunks.set(chunk.key, list);
+    this.dirty = true;
+  }
+
+  removeChunk(chunk) { if (this.chunks.delete(chunk.key)) this.dirty = true; }
+
+  // Only animals close enough to be seen through the water are drawn.
+  rebuild(px, pz) {
+    this._bx = px; this._bz = pz; this.dirty = false;
+    const counts = this.benthic.map(() => 0);
+    for (const list of this.chunks.values()) for (const it of list) {
+      const b = this.benthic[it.di];
+      const dx = it.x - px, dz = it.z - pz, see = b.def.see + 3;
+      if (dx * dx + dz * dz > see * see) continue;
+      const i = counts[it.di];
+      if (i >= b.def.cap) continue;
+      b.mesh.setMatrixAt(i, it.m);
+      b.mesh.setColorAt(i, _col.set(it.tint));
+      counts[it.di] = i + 1;
+    }
+    this.benthic.forEach((b, i) => {
+      b.mesh.count = counts[i];
+      b.mesh.instanceMatrix.needsUpdate = true;
+      if (b.mesh.instanceColor) b.mesh.instanceColor.needsUpdate = true;
+    });
+  }
+
+  // ---- midwater ----
+  jelly(id) {
+    const defs = {
+      nettle: { make: C.seaNettle, pulse: 2.2, sway: 0.09, opacity: 0.55, scale: [0.8, 1.5], glow: 0, speed: 0.05, r: 0.5 },
+      larvacean: { make: C.larvaceanHouse, pulse: 0.5, sway: 0.03, opacity: 0.11, scale: [0.7, 1.3], glow: 0, speed: 0.01, r: 0.6 },
+      nanomia: { make: () => C.siphonophore(0.28, 8, 0.011, 0xcfe6f2), pulse: 5, sway: 0.03, opacity: 0.5, scale: [0.8, 1.2], glow: 0.03, speed: 0.08, r: 0.3 },
+      praya: { make: () => C.siphonophore(9, 2, 0.07, 0xbfe0f5), pulse: 1.2, sway: 0.5, opacity: 0.45, scale: [0.8, 1.4], glow: 0.06, speed: 0.03, r: 3 },
+      comb: { make: C.combJelly, pulse: 0.8, sway: 0, opacity: 0.6, scale: [0.6, 1.05], glow: 0, speed: 0.02, r: 0.2 },
+      helmet: { make: C.helmetJelly, pulse: 1.5, sway: 0.03, opacity: 0.75, scale: [0.7, 1.4], glow: 0.08, speed: 0.04, r: 0.3 },
+      atolla: { make: C.atolla, pulse: 2.4, sway: 0.06, opacity: 0.8, scale: [0.8, 1.1], glow: 0.1, speed: 0.04, r: 0.25 },
+      vampire: { make: C.vampireSquid, pulse: 0.9, sway: 0.03, opacity: 0.94, scale: [0.9, 1.5], glow: 0.05, speed: 0.03, r: 0.3 },
+    };
+    const d = defs[id];
+    if (!this.jellyGeo[id]) this.jellyGeo[id] = d.make();
+    return { d, geo: this.jellyGeo[id] };
+  }
+
+  // What should be around at this depth: [id, relative weight].
+  mix(depth) {
+    const w = [];
+    const band = (id, lo, hi, weight) => { if (depth >= lo && depth <= hi) w.push([id, weight]); };
+    band('nettle', 2, 90, 3); band('larvacean', 100, 400, 1.2); band('nanomia', 30, 700, 2.2); band('praya', 200, 600, 0.45);
+    band('comb', 250, 1500, 2.0); band('vampire', 600, 900, 0.5); band('atolla', 500, 3300, 1.2); band('helmet', 350, 3300, 1.0);
+    return w;
+  }
+
+  spawn(cam, vel) {
+    const depth = -cam.y;
+    const w = this.mix(depth);
+    if (!w.length) return;
+    const r = this._r;
+    let total = 0; for (const x of w) total += x[1];
+    let pick = r() * total, id = w[0][0];
+    for (const x of w) { pick -= x[1]; if (pick <= 0) { id = x[0]; break; } }
+    const { d, geo } = this.jelly(id);
+    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: r() * 6.28, pulse: d.pulse * (0.8 + r() * 0.4), sway: d.sway, opacity: d.opacity, glow: d.glow }));
+    const sc = d.scale[0] + (d.scale[1] - d.scale[0]) * r();
+    mesh.scale.setScalar(sc);
+    // appear ahead of where the sub is going, far enough out to be unseen
+    const a = r() * Math.PI * 2, dist = 14 + r() * 12;
+    const lead = 22;
+    mesh.position.set(cam.x + Math.cos(a) * dist + vel.x * lead, cam.y + (r() - 0.5) * 14 + vel.y * lead, cam.z + Math.sin(a) * dist + vel.z * lead);
+    const floor = this.seabed.height(mesh.position.x, mesh.position.z) + 1.5 + d.r;
+    if (mesh.position.y < floor) mesh.position.y = floor + r() * 4;
+    if (mesh.position.y > -1) mesh.position.y = -1 - r() * 3;
+    mesh.rotation.set((r() - 0.5) * 0.9, r() * 6.28, (r() - 0.5) * 0.9);
+    mesh.frustumCulled = false;
+    this.postScene.add(mesh);
+    const dir = new THREE.Vector3(0, 1, 0).applyEuler(mesh.rotation);
+    this.swimmers.push({ id, mesh, dir, speed: d.speed, r: d.r * sc, flash: 0, def: d });
+  }
+
+  update(dt, cam, subVel, lampLevel) {
+    const mx = cam.x - this._bx, mz = cam.z - this._bz;
+    if (this.dirty || !(mx * mx + mz * mz < 6)) this.rebuild(cam.x, cam.z);
+    // midwater population
+    this.spawnT -= dt;
+    const depth = -cam.y;
+    const want = depth < 2 ? 0 : 9;
+    if (this.spawnT <= 0 && this.swimmers.length < want) { this.spawn(cam, subVel); this.spawnT = 0.35; }
+    for (let i = this.swimmers.length - 1; i >= 0; i--) {
+      const s = this.swimmers[i], m = s.mesh;
+      const pulse = 0.5 + 0.5 * Math.sin(W.uTime.value * m.material.uniforms.uPulse.value + m.material.uniforms.uPhase.value);
+      m.position.addScaledVector(s.dir, s.speed * pulse * dt);
+      const d = m.position.distanceTo(cam);
+      // startled animals flash when the sub comes close in the dark
+      if (d < 4.5 && lampLevel < 0.05 && s.def.glow > 0 && s.flash <= 0 && this._r() < dt * 0.9) s.flash = 1;
+      s.flash = Math.max(0, s.flash - dt * 0.7);
+      m.material.uniforms.uGlow.value = s.flash > 0 ? Math.pow(Math.sin(s.flash * 9) * 0.5 + 0.5, 2) * s.flash * 14 : 0;
+      if (d > 48) { this.postScene.remove(m); m.material.dispose(); this.swimmers.splice(i, 1); }
+    }
+    this.updateRoamers(dt, cam);
+    this.updateSchool(dt, cam);
+  }
+
+  // Rattails cruise just over the bottom, nose down, hunting by smell.
+  updateRoamers(dt, cam) {
+    const alt = cam.y - this.seabed.height(cam.x, cam.z);
+    const depth = -cam.y;
+    const want = alt < 30 && depth > 200 ? 4 : 0;
+    const r = this._r;
+    while (this.roamers.length < want) {
+      const mesh = new THREE.Mesh(this.roamGeo, this.roamMat);
+      mesh.castShadow = true;
+      const a = r() * 6.28, d = 9 + r() * 14;
+      mesh.position.set(cam.x + Math.cos(a) * d, 0, cam.z + Math.sin(a) * d);
+      mesh.scale.setScalar(0.7 + r() * 0.9);
+      this.scene.add(mesh);
+      this.roamers.push({ mesh, heading: r() * 6.28, turn: 0, speed: 0.09 + r() * 0.12, hover: 0.25 + r() * 0.5, t: r() * 10 });
+    }
+    for (let i = this.roamers.length - 1; i >= 0; i--) {
+      const f = this.roamers[i], m = f.mesh;
+      f.t += dt;
+      f.turn += (Math.sin(f.t * 0.23) * 0.25 - f.turn) * dt;
+      f.heading += f.turn * dt;
+      m.position.x += Math.sin(f.heading) * f.speed * dt;
+      m.position.z -= Math.cos(f.heading) * f.speed * dt;
+      const h = this.seabed.height(m.position.x, m.position.z);
+      m.position.y += (h + f.hover - m.position.y) * Math.min(1, dt * 2);
+      m.rotation.set(-0.12, -f.heading, 0, 'YXZ');
+      const d = Math.hypot(m.position.x - cam.x, m.position.z - cam.z);
+      if (d > 34 || want === 0) { this.scene.remove(m); this.roamers.splice(i, 1); }
+    }
+  }
+
+  // A shoal of lampfish in their daytime layer.
+  updateSchool(dt, cam) {
+    const depth = -cam.y;
+    const inLayer = depth > 700 && depth < 1000;
+    if (!this.school && inLayer) {
+      const n = 46, mesh = new THREE.InstancedMesh(C.lampfish(), fleshMaterial({ fish: 0.085, rough: 0.35, side: THREE.DoubleSide }), n);
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      const r = this._r, a = r() * 6.28;
+      this.school = { mesh, n, c: new THREE.Vector3(cam.x + Math.cos(a) * 20, cam.y - 2 + r() * 4, cam.z + Math.sin(a) * 20), heading: a + Math.PI + (r() - 0.5), off: Array.from({ length: n }, () => [(r() - 0.5) * 5, (r() - 0.5) * 2, (r() - 0.5) * 5, r() * 6.28]), t: 0 };
+    }
+    const s = this.school;
+    if (!s) return;
+    s.t += dt;
+    s.heading += Math.sin(s.t * 0.21) * 0.12 * dt;
+    s.c.x += Math.sin(s.heading) * 0.35 * dt; s.c.z -= Math.cos(s.heading) * 0.35 * dt;
+    for (let i = 0; i < s.n; i++) {
+      const o = s.off[i];
+      _p.set(s.c.x + o[0] + Math.sin(s.t * 0.7 + o[3]) * 0.3, s.c.y + o[1] + Math.sin(s.t * 0.5 + o[3] * 2) * 0.15, s.c.z + o[2] + Math.cos(s.t * 0.6 + o[3]) * 0.3);
+      _q.setFromAxisAngle(_up, -s.heading + Math.sin(s.t * 0.9 + o[3]) * 0.25);
+      _m.compose(_p, _q, _s.set(1, 1, 1));
+      s.mesh.setMatrixAt(i, _m);
+    }
+    s.mesh.instanceMatrix.needsUpdate = true;
+    if (s.c.distanceTo(cam) > 60 || !inLayer) { this.scene.remove(s.mesh); s.mesh.dispose(); this.school = null; }
+  }
+
+  // Everything that could be the subject of a photograph: fn(id, x, y, z, radius).
+  each(fn) {
+    for (const list of this.chunks.values()) for (const it of list) if (it.r > 0) fn(it.id, it.x, it.y, it.z, it.r);
+    for (const s of this.swimmers) fn(s.id, s.mesh.position.x, s.mesh.position.y, s.mesh.position.z, s.r);
+    for (const f of this.roamers) fn('rattail', f.mesh.position.x, f.mesh.position.y, f.mesh.position.z, 0.3);
+    if (this.school) fn('lampfish', this.school.c.x, this.school.c.y, this.school.c.z, 2.5);
+  }
+
+  dispose() {
+    this.scene.remove(this.group);
+    for (const b of this.benthic) { b.mesh.geometry.dispose(); b.mesh.dispose(); }
+    for (const s of this.swimmers) this.postScene.remove(s.mesh);
+    for (const f of this.roamers) this.scene.remove(f.mesh);
+    if (this.school) this.scene.remove(this.school.mesh);
+    for (const k in this.jellyGeo) this.jellyGeo[k].dispose();
+    this.swimmers.length = 0; this.roamers.length = 0; this.school = null;
+  }
+}

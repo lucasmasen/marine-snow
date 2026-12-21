@@ -1,0 +1,199 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+import * as ocean from '../src/ocean.js';
+import { gnoise, hash2, vnoiseTile } from '../src/noise.js';
+import { Grid, Seabed } from '../src/bathy.js';
+import {
+  SUB, createSub, stepSub, netBuoyancyKg, depthOf, ventBallast, blowBallast,
+  dropDescentWeight, dropAscentWeight, terminalVerticalSpeed, toggleHover,
+} from '../src/subphysics.js';
+
+const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
+const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
+const flat = { heightAt: () => -5000 };
+
+function run(s, seconds, input = {}, env = flat, dt = 1 / 30) {
+  for (let t = 0; t < seconds; t += dt) stepSub(s, input, dt, env);
+  return s;
+}
+function submerged(depth) {
+  const s = createSub();
+  s.mbt = 0; s.mbtTarget = 0; s.y = -depth;
+  return s;
+}
+
+test('seawater density matches the UNESCO 1983 check values', () => {
+  near(ocean.seawaterDensity(0, 5, 0), 999.96675, 2e-4);
+  near(ocean.seawaterDensity(35, 5, 0), 1027.67547, 2e-4);
+  near(ocean.seawaterDensity(35, 25, 0), 1023.34306, 2e-4);
+  near(ocean.seawaterDensity(35, 5, 1000), 1069.48914, 2e-4);
+  near(ocean.seawaterDensity(35, 25, 1000), 1062.53817, 2e-4);
+});
+
+test('pressure grows about one bar every ten metres', () => {
+  near(ocean.gaugePressureDbar(0), 0, 1e-9);
+  near(ocean.gaugePressureDbar(1000), 1010, 3);
+  near(ocean.gaugePressureBar(2891), 293.6, 2.5);
+  assert.ok(ocean.absolutePressureBar(10) > 2.0 && ocean.absolutePressureBar(10) < 2.03);
+});
+
+test('sound speed matches the Mackenzie check value', () => {
+  near(ocean.soundSpeed(25, 35, 1000), 1550.744, 0.01);
+  const c = ocean.soundSpeedAt(1000);
+  assert.ok(c > 1470 && c < 1495, `sound speed at 1000 m was ${c}`);
+});
+
+test('water gets colder, denser and darker with depth', () => {
+  let lastT = Infinity, lastRho = 0, lastE = Infinity;
+  for (const d of [0, 50, 200, 600, 1000, 2000, 3000]) {
+    const T = ocean.temperatureAt(d), rho = ocean.densityAt(d), e = ocean.downwellingAt(d)[2];
+    assert.ok(T <= lastT, 'temperature'); assert.ok(rho > lastRho, 'density'); assert.ok(e < lastE, 'light');
+    lastT = T; lastRho = rho; lastE = e;
+  }
+  near(ocean.densityAt(0), 1025.1, 0.6);
+  assert.ok(ocean.lightFractionAt(200) < 1e-4, 'under 0.01% of sunlight at 200 m');
+  assert.equal(ocean.zoneAt(150).name, 'Sunlight zone');
+  assert.equal(ocean.zoneAt(700).name, 'Twilight zone');
+  assert.equal(ocean.zoneAt(2891).name, 'Midnight zone');
+  const o = ocean.waterOptics(1000);
+  assert.ok(o.a[0] > o.a[1] && o.a[1] > o.a[2], 'red is absorbed first, blue last');
+});
+
+test('noise is deterministic and bounded', () => {
+  assert.equal(hash2(12, -7, 3), hash2(12, -7, 3));
+  assert.notEqual(hash2(12, -7, 3), hash2(13, -7, 3));
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < 4000; i++) { const n = gnoise(i * 0.137, i * 0.091, 4); lo = Math.min(lo, n); hi = Math.max(hi, n); }
+  assert.ok(lo >= -1.05 && hi <= 1.05 && hi - lo > 1.0, `range ${lo}..${hi}`);
+  near(vnoiseTile(0.3, 0.7, 8, 2), vnoiseTile(8.3, 16.7, 8, 2), 1e-12, 'tiles');
+});
+
+test('grid interpolation reproduces a tilted plane exactly', () => {
+  const nx = 20, ny = 16;
+  const meta = { lonW: -122, latN: 37, dLon: 0.001, dLat: 0.001, nx, ny, elevOffset: 5000, elevScale: 10 };
+  const data = new Uint16Array(nx * ny);
+  const plane = (ix, iy) => -1000 - 3 * ix + 2 * iy;
+  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) data[y * nx + x] = Math.round((plane(x, y) + 5000) * 10);
+  const g = new Grid(meta, data);
+  for (const [u, v] of [[5.5, 6.5], [7.25, 4.1], [11.9, 9.33]]) {
+    const lon = meta.lonW + u * meta.dLon, lat = meta.latN - v * meta.dLat;
+    near(g.sample(lon, lat), plane(u - 0.5, v - 0.5), 1e-6, 'bicubic');
+    near(g.sampleLinear(lon, lat), plane(u - 0.5, v - 0.5), 1e-6, 'bilinear');
+  }
+  const sb = new Seabed(g, null, -121.99, 36.992);
+  near(sb.toX(sb.toLon(123.4)), 123.4, 1e-6); near(sb.toZ(sb.toLat(-77)), -77, 1e-6);
+  const n = sb.normal(0, 0);
+  near(Math.hypot(n[0], n[1], n[2]), 1, 1e-9, 'unit normal');
+});
+
+test('the real canyon grid has the canyon in it', { skip: !existsSync(path.join(DATA, 'canyon.bin')) }, () => {
+  const meta = JSON.parse(readFileSync(path.join(DATA, 'canyon.json'), 'utf8'));
+  const raw = readFileSync(path.join(DATA, 'canyon.bin'));
+  const g = new Grid(meta, new Uint16Array(raw.buffer, raw.byteOffset, raw.length / 2));
+  assert.ok(g.sample(-121.89, 36.60) > -5, 'Monterey is on land');
+  assert.ok(g.sample(-122.0, 36.78) < -500, 'canyon axis is deep');
+  assert.ok(g.sample(-122.434, 36.613) < -2700, 'lower canyon is very deep');
+  assert.ok(g.slope(-122.0, 36.78) >= 0);
+});
+
+test('the sub is neutral at its trim point and gains lift going deeper', () => {
+  const s = submerged(SUB.trimDepth); s.descentWeights = 0;
+  near(netBuoyancyKg(s), 0, 0.01, 'trim');
+  const deep = submerged(3000); deep.descentWeights = 0;
+  const gain = netBuoyancyKg(deep);
+  assert.ok(gain > 25 && gain < 220, `lift gained by 3000 m was ${gain} kg`);
+  run(s, 120);
+  assert.ok(Math.abs(s.vy) < 0.01 && Math.abs(depthOf(s) - SUB.trimDepth) < 2, 'stays put when trimmed');
+});
+
+test('it floats at the surface, sinks when vented, and descends at a realistic rate', () => {
+  const s = createSub();
+  run(s, 60);
+  assert.ok(s.y > -2.2 && s.y < 0.2, `floating at y=${s.y}`);
+  assert.ok(ventBallast(s));
+  run(s, 240);
+  assert.ok(depthOf(s) > 60, `depth after 4 min was ${depthOf(s)}`);
+  const rate = -s.vy * 60;
+  assert.ok(rate > 22 && rate < 50, `descent rate ${rate} m/min`);
+  near(s.vy, terminalVerticalSpeed(s), 0.03, 'terminal speed');
+});
+
+test('dropping descent weights stops the fall, ascent weights bring it home', () => {
+  const s = submerged(590);
+  run(s, 60);
+  assert.ok(s.vy < -0.3);
+  dropDescentWeight(s); dropDescentWeight(s);
+  assert.equal(s.descentWeights, 0);
+  run(s, 240);
+  assert.ok(Math.abs(s.vy) < 0.12, `nearly neutral, vy=${s.vy}`);
+  dropAscentWeight(s); dropAscentWeight(s);
+  run(s, 120);
+  assert.ok(s.vy > 0.3, `rising at ${s.vy}`);
+  assert.equal(dropAscentWeight(s), false, 'no weights left');
+});
+
+test('ballast air cannot be blown at depth but works near the surface', () => {
+  const deep = submerged(500);
+  assert.equal(blowBallast(deep), false);
+  const shallow = submerged(20);
+  assert.equal(blowBallast(shallow), true);
+  run(shallow, 60);
+  assert.ok(shallow.mbt > 0.99);
+});
+
+test('thrusters: top speed about two knots, and it turns', () => {
+  const s = submerged(SUB.trimDepth); s.descentWeights = 0;
+  run(s, 60, { fwd: 1 });
+  const v = Math.hypot(s.vx, s.vz);
+  assert.ok(v > 0.9 && v < 1.5, `top speed ${v} m/s`);
+  assert.ok(s.z < -30 && Math.abs(s.x) < 1, 'heading 0 moves north (-z)');
+  const t = submerged(SUB.trimDepth); t.descentWeights = 0;
+  run(t, 3, { yaw: 1 });
+  assert.ok(t.yaw > 0.2 && t.yaw < 1.2, `positive yaw command turns clockwise, to the east (yaw=${t.yaw})`);
+  assert.ok(Math.abs(t.yawRate) < 0.6, `yaw rate ${t.yawRate} rad/s`);
+});
+
+test('hover holds depth and trims the ballast', () => {
+  const s = submerged(1200); s.descentWeights = 0;
+  toggleHover(s);
+  run(s, 600);
+  near(depthOf(s), 1200, 1.5, 'depth held');
+  assert.ok(Math.abs(s.thrV) < 0.2, `thrusters relaxed after trimming (${s.thrV})`);
+  assert.ok(s.vb > SUB.trimVb, 'took on water to cancel the extra lift at depth');
+});
+
+test('the seabed stops the sub and hard landings hurt', () => {
+  const env = { heightAt: () => -300 };
+  const soft = submerged(290); soft.descentWeights = 0; soft.vb = 175;
+  run(soft, 400, {}, env);
+  assert.ok(soft.grounded && soft.y >= -300 + SUB.skid - 1e-6);
+  assert.equal(soft.hull, 100, 'gentle touchdown does no damage');
+  const hard = submerged(250);
+  run(hard, 200, {}, env);
+  assert.ok(hard.hull < 100 && hard.impacts > 0, 'full-speed landing damages the hull');
+  assert.ok(hard.y >= -300 + SUB.skid - 1e-6);
+});
+
+test('the battery drains and fails safe', () => {
+  const s = submerged(800); s.descentWeights = 0;
+  run(s, 600, { fwd: 1 });
+  assert.ok(s.battery < SUB.batteryKWh - 0.8 && s.battery > SUB.batteryKWh - 2.5, `used ${SUB.batteryKWh - s.battery} kWh in 10 min`);
+  s.battery = 0.0001;
+  run(s, 5, { fwd: 1 });
+  assert.equal(s.ascentWeights, 0, 'weights release when power is lost');
+  run(s, 200);
+  assert.ok(s.vy > 0.2, 'and the sub floats up on its own');
+});
+
+test('a full descent to the whale fall takes a believable time', () => {
+  const s = createSub(); ventBallast(s);
+  let t = 0;
+  while (depthOf(s) < 2800 && t < 4 * 3600) { stepSub(s, {}, 0.1, flat); t += 0.1; }
+  const minutes = t / 60;
+  assert.ok(minutes > 60 && minutes < 150, `descent took ${minutes.toFixed(0)} minutes`);
+  assert.ok(s.log.length > 100, 'dive profile is being logged');
+});

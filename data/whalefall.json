@@ -1,0 +1,16 @@
+{
+  "name": "whalefall",
+  "lonW": -122.45344454108076,
+  "latN": 36.62957869119323,
+  "dLon": 0.00009259259259259259,
+  "dLat": 0.00009259259259259259,
+  "nx": 435,
+  "ny": 352,
+  "elevOffset": 5000,
+  "elevScale": 10,
+  "minElev": -2932.5,
+  "maxElev": -2274.6,
+  "holes": 0,
+  "source": "NOAA NCEI DEM_all mosaic (public domain)",
+  "fetched": "2026-12-21"
+}

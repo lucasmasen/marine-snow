@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marine Snow: a dive into Monterey Canyon</title>
+<meta name="description" content="Pilot a research submersible into Monterey Canyon. Real seafloor soundings, real water physics, real animals.">
+<meta name="theme-color" content="#02080a">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=B612:ital,wght@0,400;0,700;1,400&family=B612+Mono:wght@400;700&family=Libre+Caslon+Text:ital,wght@0,400;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="view" aria-label="View from the submersible"></canvas>
+<div id="ui"></div>
+<div id="chart" hidden></div>
+<div id="overlay" hidden></div>
+<div id="veil"><p id="veil-text">Loading the survey</p></div>
+<pre id="debug"></pre>
+<noscript><p class="noscript">Marine Snow needs JavaScript and WebGL 2.</p></noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

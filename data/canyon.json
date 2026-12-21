@@ -1,0 +1,16 @@
+{
+  "name": "canyon",
+  "lonW": -122.6,
+  "latN": 37,
+  "dLon": 0.0008333333333333334,
+  "dLat": 0.0008333333333333334,
+  "nx": 1020,
+  "ny": 660,
+  "elevOffset": 5000,
+  "elevScale": 10,
+  "minElev": -3193.9,
+  "maxElev": 856.9,
+  "holes": 0,
+  "source": "NOAA NCEI DEM_all mosaic (public domain)",
+  "fetched": "2026-12-21"
+}

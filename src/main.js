@@ -1,0 +1,447 @@
+// Marine Snow: a research-submersible dive in Monterey Canyon.
+import * as THREE from '../vendor/three.module.js';
+import { Renderer } from './render.js';
+import { W, installWaterLighting } from './water.js';
+import { buildSeabedTextures } from './textures.js';
+import { Terrain, terrainMaterial, setStains } from './terrain.js';
+import { createSnow } from './snow.js';
+import { buildSub } from './submodel.js';
+import { loadGrid, Seabed } from './bathy.js';
+import * as ocean from './ocean.js';
+import * as phys from './subphysics.js';
+import { SITES, siteById } from './sites.js';
+import { SURFACE_VERT, SURFACE_FRAG } from './shaders.js';
+import { Life } from './life.js';
+import { Targets } from './targets.js';
+import { Hud } from './hud.js';
+import { Mission, loadLogbook } from './mission.js';
+import { Chart } from './chart.js';
+import { Screens } from './screens.js';
+import { Audio } from './audio.js';
+
+const params = new URLSearchParams(location.search);
+const canvas = document.getElementById('view');
+const debugEl = document.getElementById('debug');
+const veil = document.getElementById('veil'), veilText = document.getElementById('veil-text');
+const hud = new Hud(document.getElementById('ui'));
+const screens = new Screens(document.getElementById('overlay'));
+const audio = new Audio();
+const book = loadLogbook();
+const settings = { quality: 'auto', muted: false };
+let chart = null;
+hud.show(false);
+
+installWaterLighting();
+const renderer = new Renderer(canvas);
+const scene = new THREE.Scene();
+const postScene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 3000);
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
+const sun = new THREE.DirectionalLight(0xffffff, 1);
+const SUN_DIR = new THREE.Vector3(0.28, 0.9, 0.33).normalize();
+sun.position.copy(SUN_DIR);
+scene.add(hemi, sun, sun.target);
+
+const surface = new THREE.Mesh(
+  new THREE.PlaneGeometry(6000, 6000),
+  new THREE.ShaderMaterial({
+    vertexShader: SURFACE_VERT, fragmentShader: SURFACE_FRAG,
+    uniforms: {
+      uTime: W.uTime, uSunDir: { value: SUN_DIR },
+      uSkyZenith: { value: new THREE.Vector3(1.6, 3.4, 7.5) }, uSkyHorizon: { value: new THREE.Vector3(7, 9, 11) },
+      uDeep: { value: new THREE.Vector3() },
+    },
+  }));
+surface.rotation.x = Math.PI / 2;
+surface.frustumCulled = false;
+scene.add(surface);
+
+const snow = createSnow();
+postScene.add(snow);
+
+const G = {
+  state: 'loading', site: null, seabed: null, terrain: null, sub: null, model: null,
+  view: 'pilot', lookYaw: 0, lookPitch: 0, orbitAz: 0.6, orbitEl: 0.18, orbitDist: 9,
+  warp: 1, time: 0, paused: false, regional: null, textures: null, terrainMat: null,
+  flow: new THREE.Vector3(), flash: 0, fade: 0,
+};
+window.__game = G;
+Object.assign(G, { renderer, camera, W, hud, screens, audio, book, settings });
+
+const keys = new Set();
+G.keys = keys;
+const input = { fwd: 0, side: 0, vert: 0, yaw: 0, pump: 0 };
+
+function current(depth, out) {
+  // canyon water sloshes up and down the axis with the tide; weaker and steadier at depth
+  const sp = 0.03 + 0.10 * Math.exp(-depth / 260);
+  const dir = 1.1 + depth * 0.0021 + Math.sin(G.time * 0.0007) * 0.5;
+  out[0] = Math.cos(dir) * sp; out[1] = Math.sin(dir) * sp;
+  return out;
+}
+const env = { heightAt: (x, z) => { const h = G.seabed.height(x, z); return G.targets ? G.targets.top(x, z, h) : h; }, current };
+
+async function boot() {
+  resize();
+  G.regional = await loadGrid('data', 'canyon');
+  G.textures = buildSeabedTextures(512);
+  G.terrainMat = terrainMaterial(G.textures);
+  chart = new Chart(document.getElementById('chart'), G.regional, {
+    sites: SITES, book,
+    onDive: (site, atBottom) => { audio.start(); startDive(site, { atBottom }).catch(fail); },
+    onLogbook: () => screens.logbook(book, { onClose: () => screens.close() }),
+  });
+  G.chart = chart;
+  requestAnimationFrame(frame);
+  const id = params.get('site');
+  if (id) await startDive(siteById(id), { atBottom: params.get('start') !== 'surface' });
+  else toChart();
+}
+
+function toChart() {
+  G.state = 'chart';
+  screens.close();
+  hud.show(false);
+  audio.suspend(true);
+  chart.show();
+  veil.classList.add('clear');
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (G.state === 'chart') chart.draw(); });
+}
+
+async function startDive(site, opts = {}) {
+  G.state = 'loading';
+  veilText.textContent = 'Sealing the hatch';
+  veil.classList.remove('clear');
+  screens.close();
+  await new Promise((r) => setTimeout(r, 60));
+  const local = await loadGrid('data', site.grid);
+  if (G.terrain) G.terrain.dispose();
+  if (G.life) G.life.dispose();
+  if (G.targets) G.targets.dispose();
+  if (G.model) scene.remove(G.model.root);
+  G.site = site; G.atBottom = !!opts.atBottom;
+  G.seabed = new Seabed(G.regional, local, site.lon, site.lat, 11 + SITES.indexOf(site) * 7);
+  G.terrain = new Terrain(scene, G.seabed, G.terrainMat);
+  G.targets = new Targets(scene, G.seabed, site);
+  setStains(G.targets.stains);
+  G.life = new Life(scene, postScene, G.seabed, site, G.targets);
+  G.terrain.onAdd = (c) => G.life.addChunk(c);
+  G.terrain.onRemove = (c) => G.life.removeChunk(c);
+  const sx = site.start.dx, sz = site.start.dz;
+  const heading = Math.atan2(-sx, sz);       // face the target
+  const s = G.sub = phys.createSub(sx, sz, heading);
+  if (opts.atBottom) {
+    s.mbt = 0; s.mbtTarget = 0; s.descentWeights = 0;
+    s.y = G.seabed.height(sx, sz) + phys.SUB.skid + 6;
+    s.vb = phys.SUB.trimVb;
+    // trim to neutral at this depth
+    for (let i = 0; i < 40; i++) s.vb = Math.min(phys.SUB.vbCapacity, Math.max(0, s.vb + phys.netBuoyancyKg(s)));
+    s.hover = true; s.hoverY = s.y;
+  } else {
+    // Ballasted before launch for this dive: with the descent weights gone at the bottom, the sub
+    // should be a few kilograms heavy, so it settles instead of floating back up.
+    const probe = { ...s, y: -site.targetDepth, descentWeights: 0, mbt: 0 };
+    for (let i = 0; i < 40; i++) probe.vb = Math.min(phys.SUB.vbCapacity, Math.max(0, probe.vb + phys.netBuoyancyKg(probe)));
+    s.vb = Math.min(phys.SUB.vbCapacity, probe.vb + 26);
+    s.lights = 0;
+  }
+  G.model = buildSub();
+  scene.add(G.model.root);
+  G.terrain.prime(s.x, s.z);
+  G.warp = 1; G.paused = false; G.view = 'pilot'; G.lookYaw = 0; G.lookPitch = opts.atBottom ? -0.12 : 0; G.endT = 0; G.shot = false;
+  hud.setSite(site, -G.seabed.height(0, 0));
+  G.mission = new Mission({ site, hud, sub: s, targets: G.targets, life: G.life, seabed: G.seabed, atBottom: !!opts.atBottom, book, audio });
+  chart.hide();
+  hud.show(true);
+  hud.drawStrip();
+  audio.suspend(false);
+  G.state = 'dive';
+  renderer.exposure = opts.atBottom ? 6 : 0.02;
+  requestAnimationFrame(() => veil.classList.add('clear'));
+}
+
+function setPaused(p) {
+  if (G.state !== 'dive') return;
+  G.paused = p;
+  audio.suspend(p);
+  if (!p) { screens.close(); return; }
+  screens.pause({
+    site: G.site, depth: phys.depthOf(G.sub), settings,
+    onResume: () => setPaused(false),
+    onEnd: () => showReport(true),
+    onChart: () => toChart(),
+    onSetting: (k, v) => {
+      settings[k] = v;
+      if (k === 'muted') audio.setMuted(v);
+      if (k === 'quality') { renderer.scale = v === 'half' ? 0.6 : 1; resize(); }
+    },
+  });
+}
+
+function showReport(early) {
+  if (G.state !== 'dive') return;
+  const r = G.mission.report(early);
+  G.state = 'report'; G.paused = false;
+  hud.show(false);
+  audio.suspend(true);
+  screens.report(r, { onChart: () => toChart(), onAgain: () => startDive(G.site, { atBottom: G.atBottom }).catch(fail) });
+}
+
+function fail(err) {
+  console.error(err);
+  veilText.textContent = `Could not start: ${err.message}`;
+  veil.classList.remove('clear');
+}
+
+function readInput() {
+  const k = (c) => (keys.has(c) ? 1 : 0);
+  input.fwd = k('KeyW') - k('KeyS');
+  input.yaw = k('KeyD') - k('KeyA');
+  input.side = k('KeyE') - k('KeyQ');
+  input.vert = (k('Space') || k('KeyR')) - (k('ShiftLeft') || k('KeyF'));
+  input.pump = k('BracketRight') - k('BracketLeft');
+}
+
+const _q = new THREE.Quaternion(), _ql = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3();
+const _cur = [0, 0];
+const _vel = new THREE.Vector3();
+
+function onSubEvent(e) {
+  G.mission.onEvent(e);
+  if (e.type === 'weight') audio.clunk();
+  else if (e.type === 'vent' || e.type === 'blow') audio.vent();
+  else if (e.type === 'impact') audio.thud(1 + e.damage / 10);
+  else if (e.type === 'touchdown') audio.thud(0.6);
+  else if (e.type === 'hover') audio.switch();
+}
+
+// A photograph: the middle of the window, as a small picture for the logbook.
+const thumbCanvas = document.createElement('canvas');
+thumbCanvas.width = 384; thumbCanvas.height = 216;
+function grabThumb() {
+  try {
+    const g = thumbCanvas.getContext('2d'), w = canvas.width, h = canvas.height, k = 0.56;
+    g.drawImage(canvas, (w * (1 - k)) / 2, (h * (1 - k)) / 2, w * k, h * k, 0, 0, 384, 216);
+    return thumbCanvas.toDataURL('image/jpeg', 0.82);
+  } catch (err) { return null; }
+}
+
+function placeCamera() {
+  const m = G.model, s = G.sub;
+  m.root.position.set(s.x, s.y, s.z);
+  m.root.rotation.set(s.pitch, -s.yaw, s.roll, 'YXZ');
+  m.root.updateMatrixWorld(true);
+  if (G.view === 'pilot') {
+    camera.position.copy(m.eye).applyMatrix4(m.root.matrixWorld);
+    m.root.getWorldQuaternion(_q);
+    _ql.setFromEuler(_e.set(G.lookPitch, -G.lookYaw, 0, 'YXZ'));
+    camera.quaternion.copy(_q).multiply(_ql);
+  } else {
+    const az = G.orbitAz - s.yaw, el = G.orbitEl, d = G.orbitDist;
+    _v.set(Math.sin(az) * Math.cos(el) * d, Math.sin(el) * d + 0.3, Math.cos(az) * Math.cos(el) * d);
+    camera.position.set(s.x + _v.x, s.y + _v.y, s.z + _v.z);
+    const floor = G.seabed.height(camera.position.x, camera.position.z) + 0.6;
+    if (camera.position.y < floor) camera.position.y = floor;
+    if (camera.position.y > -0.5) camera.position.y = -0.5;
+    camera.lookAt(s.x, s.y + 0.2, s.z);
+  }
+  camera.updateMatrixWorld(true);
+  m.setInterior(G.view === 'pilot');
+}
+
+let last = performance.now(), fpsT = 0, fpsN = 0, fps = 0;
+const _Ed = [0, 0, 0], _Kd = [0, 0, 0];
+
+let perfT = 0, perfN = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const real = (now - last) / 1000;
+  last = now;
+  fpsT += real; fpsN++;
+  if (fpsT > 0.5) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; }
+  // keep the picture smooth: trade a little sharpness when the machine cannot keep up
+  if (settings.quality === 'auto' && real < 0.1 && G.state === 'dive' && !G.paused) {
+    perfT += real; perfN++;
+    if (perfT >= 2) {
+      const avg = perfT / perfN;
+      perfT = 0; perfN = 0;
+      let sc = renderer.scale;
+      if (avg > 1 / 42) sc = Math.max(0.5, sc - 0.12); else if (avg < 1 / 57 && sc < 1) sc = Math.min(1, sc + 0.06);
+      if (sc !== renderer.scale) { renderer.scale = sc; resize(); }
+    }
+  }
+  tick(Math.min(0.05, real));
+}
+// Run game time forward without waiting for the display (used by the automated checks).
+G.advance = (seconds, step = 1 / 30) => { for (let t = 0; t < seconds; t += step) tick(step); return G.time; };
+
+const _wb = [1, 1, 1];
+function tick(dt) {
+  if (G.state !== 'dive') return;
+  const s = G.sub;
+
+  if (G.paused) { input.fwd = input.side = input.vert = input.yaw = input.pump = 0; } else readInput();
+  if (!G.paused) {
+    G.warp = Math.min(G.warp, G.mission.maxWarp());
+    const steps = G.warp;
+    for (let i = 0; i < steps; i++) {
+      phys.stepSub(s, input, dt, env);
+      if (s.events.length) { for (const e of s.events) onSubEvent(e); s.events.length = 0; }
+    }
+    G.time += dt * steps;
+    current(phys.depthOf(s), _cur);
+    G.flow.x += _cur[0] * dt * steps; G.flow.z += _cur[1] * dt * steps;
+  }
+  W.uTime.value = G.time;
+
+  placeCamera();
+  G.terrain.update(s.x, s.z, 4);
+  _vel.set(s.vx, s.vy, s.vz);
+  if (!G.paused) G.life.update(dt * Math.min(G.warp, 4), camera.position, _vel, G.model._level);
+
+  // water and light at the camera
+  const depth = Math.max(0, -camera.position.y);
+  const alt = camera.position.y - G.seabed.height(camera.position.x, camera.position.z);
+  const opt = ocean.waterOptics(depth, alt);
+  W.uExt.value.fromArray(opt.c); W.uAbs.value.fromArray(opt.a); W.uScat.value = opt.b;
+  ocean.downwellingAt(depth, _Ed);
+  const t = Math.min(1, Math.max(0, (depth - 30) / 20));
+  for (let i = 0; i < 3; i++) _Kd[i] = ocean.KD_SURFACE[i] * (1 - t) + ocean.KD_DEEP[i] * t;
+  W.uAmbE.value.fromArray(_Ed);
+  // light that reaches the hull second-hand: off the lit seabed and out of the lit water
+  const lampOn = G.model._level;
+  const bounce = lampOn * 0.11 * Math.max(0, 1 - s.altitude / 14), haze = lampOn * 0.02;
+  hemi.color.setRGB(_Ed[0] * 0.75 + haze * 0.4, _Ed[1] * 0.75 + haze * 0.9, _Ed[2] * 0.75 + haze);
+  hemi.groundColor.setRGB(_Ed[0] * 0.06 + (bounce + haze) * 0.5, _Ed[1] * 0.07 + (bounce + haze) * 0.85, _Ed[2] * 0.08 + (bounce + haze) * 0.8);
+  sun.color.setRGB(_Ed[0] * 0.55, _Ed[1] * 0.55, _Ed[2] * 0.55);
+  sun.position.copy(camera.position).addScaledVector(SUN_DIR, 50);
+  sun.target.position.copy(camera.position);
+  surface.visible = depth < 160;
+  surface.position.set(camera.position.x, 0, camera.position.z);
+  const up = surface.material.uniforms.uDeep.value;
+  up.set(opt.b * _Ed[0] * 0.08 / opt.c[0], opt.b * _Ed[1] * 0.08 / opt.c[1], opt.b * _Ed[2] * 0.08 / opt.c[2]);
+
+  G.model.updateLamps(s.lights, dt, s.battery > 0);
+  renderer.maxExposure = G.model._level > 0.02 ? Math.min(9000, 30 / G.model._level) : 9000;
+  G.model.spinProps({ fwd: s.thrF, yaw: s.thrY, vert: s.thrV, side: s.thrS }, dt);
+  G.model.setWeights(s.descentWeights, s.ascentWeights);
+
+  const su = snow.material.uniforms;
+  su.uCamPos.value.copy(camera.position);
+  su.uPx.value = renderer.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+  su.uFlow.value.copy(G.flow);
+  su.uDensity.value = 0.45 + 0.55 * Math.max(Math.max(0, 1 - depth / 120), Math.max(0, 1 - alt / 25));
+
+  G.flash = Math.max(0, G.flash - dt * 6);
+  // colour adaptation: under the lamps the eye pulls back some of the red the water took
+  const ambLum = _Ed[1] * 0.02, lampLum = lampOn * 0.05;
+  const k = lampLum / (lampLum + ambLum + 1e-6);
+  _wb[0] = 1 + 1.25 * k; _wb[1] = 1; _wb[2] = 1 - 0.2 * k;
+  renderer.render(scene, postScene, camera, {
+    Ed: _Ed, Kd: _Kd, rays: Math.max(0, 1 - depth / 90), port: G.view === 'pilot' ? 1 : 0,
+    flash: G.flash, fade: G.fade, march: 34, wb: _wb,
+  }, dt);
+
+  if (!G.paused) {
+    const ctx = { camera, lampLevel: G.model._level, warp: G.warp, view: G.view };
+    if (G.shot) {
+      G.shot = false;
+      const hit = G.mission.shoot(ctx);
+      if (hit !== undefined) { G.mission.record(hit, grabThumb()); G.flash = 1; audio.shutter(); }
+    }
+    G.mission.update(dt, ctx);
+    hud.update(dt, { sub: s, heightAt: env.heightAt, waypoint: G.mission.waypoint(), warp: G.warp });
+    audio.update({
+      thrF: s.thrF, thrV: s.thrV, thrS: s.thrS, thrY: s.thrY, speed: Math.hypot(s.vx, s.vz), vy: s.vy, depth: phys.depthOf(s),
+      sonarOn: s.sonarOn, sonarNearest: hud.sonar.nearest, powered: s.battery > 0, dt,
+    });
+    if (G.mission.ended) { G.endT += dt; if (G.endT > 3.5) showReport(false); }
+  }
+
+  if (debugEl && params.has('debug')) {
+    debugEl.textContent = `${fps.toFixed(0)} fps  ${renderer.width}x${renderer.height}\n`
+      + `depth ${phys.depthOf(s).toFixed(1)} m  alt ${s.altitude.toFixed(1)} m  hdg ${(((s.yaw * 180) / Math.PI + 360) % 360).toFixed(0)}\n`
+      + `vy ${s.vy.toFixed(2)}  spd ${Math.hypot(s.vx, s.vz).toFixed(2)}  vb ${s.vb.toFixed(0)}  net ${phys.netBuoyancyKg(s).toFixed(0)} kg\n`
+      + `exposure ${renderer.exposure.toFixed(3)}  lum ${renderer.meterLum.toExponential(2)}  chunks ${G.terrain.chunks.size}`;
+  }
+}
+
+function resize() {
+  renderer.resize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+const WARPS = [1, 4, 16, 64];
+// One key press. Also what the automated checks call.
+function press(code) {
+  const s = G.sub;
+  if (G.state !== 'dive' || !s) return;
+  if (code === 'Escape') { setPaused(!G.paused); return; }
+  if (G.paused) return;
+  audio.start();
+  if (code === 'KeyL') { s.lights = (s.lights + 1) % 3; audio.switch(); }
+  else if (code === 'KeyC') G.view = G.view === 'pilot' ? 'chase' : 'pilot';
+  else if (code === 'KeyH') phys.toggleHover(s);
+  else if (code === 'KeyV') phys.ventBallast(s);
+  else if (code === 'KeyB') phys.blowBallast(s);
+  else if (code === 'KeyG') { if (s.descentWeights > 0) phys.dropDescentWeight(s); else phys.dropAscentWeight(s); }
+  else if (code === 'KeyN') { hud.sonar.cycleRange(); audio.switch(); }
+  else if (code === 'KeyO') { s.sonarOn = !s.sonarOn; audio.switch(); }
+  else if (code === 'KeyP') G.shot = true;
+  else if (code === 'KeyM') { settings.muted = !settings.muted; audio.setMuted(settings.muted); }
+  else if (code === 'KeyT') {
+    const max = G.mission.maxWarp(), i = WARPS.indexOf(G.warp);
+    G.warp = max === 1 ? 1 : WARPS[(i + 1) % WARPS.length];
+    if (max === 1) hud.say(null, 'The clock only runs fast in open water, well clear of the bottom and the surface.');
+  }
+}
+G.press = press;
+G.setStains = setStains;
+// Put the sub somewhere, hovering `alt` metres up and facing the point `face` = [x, z] (for checks).
+G.teleport = (x, z, alt = 1.5, face = null) => {
+  const s = G.sub;
+  s.x = x; s.z = z; s.y = env.heightAt(x, z) + phys.SUB.skid + alt;
+  s.vx = s.vy = s.vz = 0; s.yawRate = 0; s.hover = true; s.hoverY = s.y;
+  if (face) s.yaw = Math.atan2(face[0] - x, -(face[1] - z));
+};
+// Look closely at part of the frame (for checking detail): fx, fy = centre 0..1, k = magnification.
+G.zoom = (fx = 0.5, fy = 0.5, k = 1) => {
+  if (k <= 1) camera.clearViewOffset(); else { const w = renderer.width, h = renderer.height; camera.setViewOffset(w, h, Math.max(0, Math.min(w - w / k, fx * w - w / k / 2)), Math.max(0, Math.min(h - h / k, fy * h - h / k / 2)), w / k, h / k); }
+  camera.updateProjectionMatrix();
+};
+
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (G.state === 'dive' && !G.paused && ['Space', 'Tab', 'BracketLeft', 'BracketRight'].includes(e.code)) e.preventDefault();
+  if (screens.open && screens.open !== 'pause') { if (e.code === 'Escape' && screens.open === 'logbook') screens.close(); return; }
+  keys.add(e.code);
+  press(e.code);
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('blur', () => keys.clear());
+
+let drag = null;
+canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; canvas.setPointerCapture(e.pointerId); audio.start(); });
+canvas.addEventListener('pointerup', () => { if (drag && drag.moved < 5 && G.state === 'dive' && !G.paused) G.shot = true; drag = null; });
+canvas.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
+  if (G.view === 'pilot') {
+    G.lookYaw = Math.max(-2.0, Math.min(2.0, G.lookYaw + dx * 0.004));
+    G.lookPitch = Math.max(-1.1, Math.min(1.1, G.lookPitch - dy * 0.004));
+  } else {
+    G.orbitAz -= dx * 0.006;
+    G.orbitEl = Math.max(-1.2, Math.min(1.3, G.orbitEl + dy * 0.005));
+  }
+});
+canvas.addEventListener('wheel', (e) => {
+  if (G.view !== 'pilot') G.orbitDist = Math.max(4, Math.min(30, G.orbitDist * (1 + Math.sign(e.deltaY) * 0.1)));
+  e.preventDefault();
+}, { passive: false });
+
+document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'dive' && !G.paused && !params.has('debug')) setPaused(true); });
+boot().catch(fail);

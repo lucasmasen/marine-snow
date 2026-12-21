@@ -1,0 +1,205 @@
+// Frame pipeline: lit scene -> water (absorption, haze, beams) -> particles and jellies ->
+// glow -> exposure and film response. Everything is linear light until the last step.
+import * as THREE from '../vendor/three.module.js';
+import { W, lampUniforms } from './water.js';
+import * as SH from './shaders.js';
+
+const TRI = new THREE.BufferGeometry();
+TRI.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+const FLAT_CAM = new THREE.Camera();
+
+class Pass {
+  constructor(frag, uniforms, opts = {}) {
+    this.uniforms = uniforms;
+    this.material = new THREE.ShaderMaterial({
+      vertexShader: SH.FULLSCREEN_VERT, fragmentShader: frag, uniforms,
+      depthTest: false, depthWrite: false, ...opts,
+    });
+    const mesh = new THREE.Mesh(TRI, this.material);
+    mesh.frustumCulled = false;
+    this.scene = new THREE.Scene();
+    this.scene.add(mesh);
+  }
+  render(gl, target) { gl.setRenderTarget(target); gl.render(this.scene, FLAT_CAM); }
+}
+
+const METER_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D tSrc;
+varying vec2 vUv;
+void main() {
+  vec3 c = texture2D(tSrc, vUv).rgb;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float e = clamp((log2(max(l, 1e-9)) + 24.0) / 40.0, 0.0, 1.0) * 255.0;
+  gl_FragColor = vec4(floor(e) / 255.0, fract(e), 0.0, 1.0);
+}`;
+
+const METER_W = 32, METER_H = 18, BLOOM_LEVELS = 6;
+
+// How bright the eye should find a scene of a given luminance: daylight water looks bright,
+// twilight looks dim even after the eye has adapted.
+function keyFor(lum) {
+  const x = Math.log10(Math.max(lum, 1e-9));
+  const pts = [[-6.5, 0.03], [-5, 0.06], [-4, 0.13], [-3, 0.22], [-2, 0.30], [0.5, 0.42]];
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (x <= pts[i][0]) {
+      const t = (x - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]);
+      return pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t;
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+export class Renderer {
+  constructor(canvas) {
+    const gl = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: false, powerPreference: 'high-performance' });
+    this.gl = gl;
+    gl.outputColorSpace = THREE.LinearSRGBColorSpace;
+    gl.toneMapping = THREE.NoToneMapping;
+    gl.shadowMap.enabled = true;
+    gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    gl.setClearColor(0x000000, 1);
+    gl.debug.checkShaderErrors = true;
+
+    this.maxPixelRatio = 1.5;
+    this.scale = 1;
+    this.width = 0; this.height = 0;
+    this.exposure = 0.05;
+    this.exposureBias = 1;
+    this.maxExposure = 9000;      // eyes used to lamp light do not open all the way up
+    this.meterLum = 1;
+    this.frame = 0;
+    this.steps = 8;
+    this.sceneRT = null; this.fogRT = null; this.bloomRT = [];
+    this.meterRT = new THREE.WebGLRenderTarget(METER_W, METER_H, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.meterBuf = new Uint8Array(METER_W * METER_H * 4);
+    this.meterVals = new Float32Array(METER_W * METER_H);
+
+    this.water = new Pass(SH.WATER_FRAG, {
+      ...lampUniforms(),
+      tColor: { value: null }, tDepth: W.tDepth,
+      uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
+      uCamPos: { value: new THREE.Vector3() },
+      uEd: { value: new THREE.Vector3() }, uKd: { value: new THREE.Vector3() },
+      uSunDir: { value: new THREE.Vector3(0.3, 0.9, 0.2).normalize() },
+      uTime: W.uTime, uFrame: { value: 0 }, uRays: { value: 0 }, uMarch: { value: 30 }, uSteps: { value: 10 },
+    });
+    this.down = new Pass(SH.BLOOM_DOWN_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: 0 } });
+    this.up = new Pass(SH.BLOOM_UP_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } },
+      { blending: THREE.AdditiveBlending, transparent: true });
+    this.meter = new Pass(METER_FRAG, { tSrc: { value: null } });
+    this.composite = new Pass(SH.COMPOSITE_FRAG, {
+      tColor: { value: null }, tBloom: { value: null },
+      uExposure: { value: 1 }, uBloom: { value: 0.05 }, uTime: W.uTime, uAspect: { value: 1 },
+      uPort: { value: 1 }, uFlash: { value: 0 }, uFade: { value: 0 }, uGrain: { value: 1 },
+      uWB: { value: new THREE.Vector3(1, 1, 1) },
+    });
+  }
+
+  resize(cssW, cssH) {
+    const pr = Math.min(window.devicePixelRatio || 1, this.maxPixelRatio) * this.scale;
+    const w = Math.max(64, Math.round(cssW * pr)), h = Math.max(64, Math.round(cssH * pr));
+    if (w === this.width && h === this.height) return;
+    this.width = w; this.height = h;
+    this.gl.setPixelRatio(1);
+    this.gl.setSize(w, h, false);
+    for (const rt of [this.sceneRT, this.fogRT, ...this.bloomRT]) if (rt) rt.dispose();
+    const depth = new THREE.DepthTexture(w, h);
+    depth.type = THREE.UnsignedIntType;
+    depth.minFilter = depth.magFilter = THREE.NearestFilter;
+    const hdr = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false };
+    this.sceneRT = new THREE.WebGLRenderTarget(w, h, { ...hdr, depthBuffer: true, depthTexture: depth });
+    this.fogRT = new THREE.WebGLRenderTarget(w, h, { ...hdr, depthBuffer: false });
+    this.bloomRT = [];
+    let bw = w, bh = h;
+    for (let i = 0; i < BLOOM_LEVELS; i++) {
+      bw = Math.max(2, bw >> 1); bh = Math.max(2, bh >> 1);
+      this.bloomRT.push(new THREE.WebGLRenderTarget(bw, bh, { ...hdr, depthBuffer: false }));
+    }
+    W.uRes.value.set(w, h);
+    W.tDepth.value = depth;
+  }
+
+  // view: { Ed:[3], Kd:[3], rays, port, flash, fade, march }
+  render(scene, postScene, camera, view, dt) {
+    const gl = this.gl;
+    if (!this.sceneRT) return;
+    this.frame++;
+    W.uNearFar.value.set(camera.near, camera.far);
+
+    gl.setRenderTarget(this.sceneRT);
+    gl.clear();
+    gl.render(scene, camera);
+
+    const wu = this.water.uniforms;
+    wu.tColor.value = this.sceneRT.texture;
+    wu.uProjInv.value.copy(camera.projectionMatrixInverse);
+    wu.uCamWorld.value.copy(camera.matrixWorld);
+    wu.uCamPos.value.setFromMatrixPosition(camera.matrixWorld);
+    wu.uEd.value.fromArray(view.Ed);
+    wu.uKd.value.fromArray(view.Kd);
+    wu.uRays.value = view.rays || 0;
+    wu.uMarch.value = view.march || 30;
+    wu.uSteps.value = this.steps;
+    wu.uFrame.value = this.frame % 64;
+    this.water.render(gl, this.fogRT);
+
+    if (postScene) {
+      gl.autoClear = false;
+      gl.setRenderTarget(this.fogRT);
+      gl.render(postScene, camera);
+      gl.autoClear = true;
+    }
+
+    // glow: light spreading in the eye, the lens and the dome
+    let src = this.fogRT;
+    for (let i = 0; i < BLOOM_LEVELS; i++) {
+      const dst = this.bloomRT[i];
+      this.down.uniforms.tSrc.value = src.texture;
+      this.down.uniforms.uTexel.value.set(1 / src.width, 1 / src.height);
+      this.down.render(gl, dst);
+      src = dst;
+    }
+    if (this.frame % 4 === 0) this.measure(dt * 4);
+    gl.autoClear = false;
+    for (let i = BLOOM_LEVELS - 1; i > 0; i--) {
+      const s = this.bloomRT[i], d = this.bloomRT[i - 1];
+      this.up.uniforms.tSrc.value = s.texture;
+      this.up.uniforms.uTexel.value.set(1 / s.width, 1 / s.height);
+      this.up.render(gl, d);
+    }
+    gl.autoClear = true;
+
+    const cu = this.composite.uniforms;
+    cu.tColor.value = this.fogRT.texture;
+    cu.tBloom.value = this.bloomRT[0].texture;
+    cu.uExposure.value = this.exposure * this.exposureBias;
+    cu.uBloom.value = 0.011;
+    cu.uAspect.value = this.width / this.height;
+    cu.uPort.value = view.port ?? 1;
+    cu.uFlash.value = view.flash || 0;
+    cu.uFade.value = view.fade || 0;
+    if (view.wb) cu.uWB.value.fromArray(view.wb);
+    this.composite.render(gl, null);
+  }
+
+  // Read a tiny copy of the frame and move the exposure toward what the eye would settle on.
+  measure(dt) {
+    const gl = this.gl;
+    this.meter.uniforms.tSrc.value = this.bloomRT[2].texture;
+    this.meter.render(gl, this.meterRT);
+    gl.readRenderTargetPixels(this.meterRT, 0, 0, METER_W, METER_H, this.meterBuf);
+    const v = this.meterVals, b = this.meterBuf;
+    for (let i = 0; i < v.length; i++) v[i] = (b[i * 4] + b[i * 4 + 1] / 255) / 255 * 40 - 24;
+    v.sort();
+    const p50 = Math.pow(2, v[Math.floor(v.length * 0.5)]);
+    const p95 = Math.pow(2, v[Math.floor(v.length * 0.95)]);
+    const ref = p50 * 0.25 + p95 * 0.75;
+    this.meterLum = ref;
+    const target = Math.min(this.maxExposure, Math.max(0.004, keyFor(ref) / Math.max(ref, 1e-8)));
+    const rate = target < this.exposure ? 3.2 : 1.7;
+    const k = 1 - Math.exp(-dt * rate);
+    this.exposure = Math.exp(Math.log(this.exposure) + (Math.log(target) - Math.log(this.exposure)) * k);
+  }
+}

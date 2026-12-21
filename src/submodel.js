@@ -1,0 +1,318 @@
+// DSV Otter: a fictional three-person research submersible with an acrylic pressure sphere,
+// loosely in the family of modern deep-diving bubble subs. Built from primitives, no model files.
+// Local frame: forward is -Z, up is +Y, starboard is +X. Origin at the vehicle centre.
+import * as THREE from '../vendor/three.module.js';
+import { lit, waterize, W } from './water.js';
+
+const DEG = Math.PI / 180;
+
+// Lamp fit: where each lamp sits, where it points, how wide it throws, how bright (kilocandela).
+export const LAMPS = [
+  { name: 'port flood', pos: [-1.28, 1.2, -1.5], yaw: 5, pitch: -30, angle: 58, penumbra: 0.7, kcd: 14, shadow: true },
+  { name: 'starboard flood', pos: [1.28, 1.2, -1.5], yaw: -5, pitch: -30, angle: 58, penumbra: 0.7, kcd: 14, shadow: true },
+  { name: 'spot', pos: [0, 1.5, -1.5], yaw: 0, pitch: -9, angle: 15, penumbra: 0.6, kcd: 34, shadow: false },
+];
+const LAMP_COLOR = new THREE.Color(1.0, 0.965, 0.90);
+const LEVELS = [0, 0.3, 1];
+
+function tube(a, b, r, mat, seg = 10) {
+  const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b);
+  const len = va.distanceTo(vb);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg, 1), mat);
+  m.position.copy(va).add(vb).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize());
+  return m;
+}
+
+// A box with rounded edges, long axis along Z.
+function roundedBlock(w, h, d, r, mat) {
+  const s = new THREE.Shape();
+  const x = w / 2, y = h / 2;
+  s.moveTo(-x + r, -y); s.lineTo(x - r, -y); s.quadraticCurveTo(x, -y, x, -y + r);
+  s.lineTo(x, y - r); s.quadraticCurveTo(x, y, x - r, y);
+  s.lineTo(-x + r, y); s.quadraticCurveTo(-x, y, -x, y - r);
+  s.lineTo(-x, -y + r); s.quadraticCurveTo(-x, -y, -x + r, -y);
+  const g = new THREE.ExtrudeGeometry(s, { depth: d - 2 * r, bevelEnabled: true, bevelThickness: r, bevelSize: r * 0.9, bevelSegments: 4, curveSegments: 8 });
+  g.translate(0, 0, -(d - 2 * r) / 2);
+  return new THREE.Mesh(g, mat);
+}
+
+export function buildSub() {
+  const root = new THREE.Group();
+  const ext = new THREE.Group();      // everything outside the sphere
+  const cabin = new THREE.Group();    // sphere and what is inside it (hidden from the pilot's seat)
+  root.add(ext, cabin);
+
+  const foam = waterize(new THREE.MeshPhysicalMaterial({ color: 0xe9e4d2, roughness: 0.42, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.35 }));
+  const yellow = waterize(new THREE.MeshPhysicalMaterial({ color: 0xe2a312, roughness: 0.45, metalness: 0, clearcoat: 0.4, clearcoatRoughness: 0.4 }));
+  const frame = lit({ color: 0x8f959b, roughness: 0.38, metalness: 0.85 });
+  const dark = lit({ color: 0x16181b, roughness: 0.6, metalness: 0.3 });
+  const shroudMat = lit({ color: 0x16181b, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide });
+  const titanium = lit({ color: 0xa9adb0, roughness: 0.3, metalness: 0.9 });
+  const orange = lit({ color: 0xd9541a, roughness: 0.55, metalness: 0 });
+
+  // --- upper hull: syntactic foam fairing wrapped behind and over the sphere ---
+  const top = roundedBlock(2.5, 0.72, 3.5, 0.3, foam);
+  top.position.set(0, 1.12, 0.45);
+  ext.add(top);
+  const brow = roundedBlock(2.9, 0.34, 1.5, 0.15, yellow);
+  brow.position.set(0, 1.22, -0.75);
+  ext.add(brow);
+  const tail = roundedBlock(1.5, 1.25, 1.5, 0.36, foam);
+  tail.position.set(0, 0.25, 1.55);
+  ext.add(tail);
+  const sail = roundedBlock(0.5, 0.42, 1.1, 0.14, yellow);
+  sail.position.set(0, 1.62, 0.6);
+  ext.add(sail);
+  // hatch trunk
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.4, 0.3, 24), titanium);
+  trunk.position.set(0, 1.5, -0.42);
+  ext.add(trunk);
+
+  // --- side pods: batteries and ballast ---
+  for (const sx of [-1, 1]) {
+    const pod = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 2.9, 10, 20), yellow);
+    pod.rotation.x = Math.PI / 2;
+    pod.position.set(sx * 1.38, -0.5, 0.35);
+    ext.add(pod);
+    const batt = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.9, 6, 14), titanium);
+    batt.rotation.x = Math.PI / 2;
+    batt.position.set(sx * 0.98, -0.92, 0.5);
+    ext.add(batt);
+    // skids
+    ext.add(tube([sx * 1.3, -1.32, -1.7], [sx * 1.3, -1.32, 1.9], 0.055, frame));
+    ext.add(tube([sx * 1.3, -1.32, -1.7], [sx * 1.3, -1.02, -2.02], 0.055, frame));
+    for (const z of [-1.1, 0.1, 1.3]) ext.add(tube([sx * 1.3, -1.32, z], [sx * 1.36, -0.86, z], 0.04, frame));
+    // struts from pod to hull
+    for (const z of [-0.5, 1.0]) ext.add(tube([sx * 1.38, -0.12, z], [sx * 1.12, 0.8, z], 0.045, frame));
+    // vertical thruster in a duct
+    const duct = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.3, 24, 1, true), shroudMat);
+    duct.position.set(sx * 1.78, 0.3, 0.55);
+    ext.add(duct);
+    ext.add(tube([sx * 1.42, 0.3, 0.55], [sx * 1.6, 0.3, 0.55], 0.05, frame));
+    const hubV = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.24, 12), titanium);
+    hubV.position.copy(duct.position);
+    ext.add(hubV);
+    // main thruster
+    const main = new THREE.Group();
+    main.position.set(sx * 0.95, 0.25, 2.28);
+    const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.26, 0.36, 28, 1, true), shroudMat);
+    shroud.rotation.x = Math.PI / 2;
+    const hub = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.3, 6, 12), titanium);
+    hub.rotation.x = Math.PI / 2;
+    main.add(shroud, hub);
+    ext.add(main);
+    ext.add(tube([sx * 0.7, 0.25, 2.1], [sx * 0.95, 0.25, 2.2], 0.05, frame));
+    // light boom
+  }
+  // lateral thruster tunnel through the tail
+  const tunnel = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 1.52, 20, 1, true), shroudMat);
+  tunnel.rotation.z = Math.PI / 2;
+  tunnel.position.set(0, 0.55, 1.75);
+  ext.add(tunnel);
+
+  // --- propellers (spin with thrust) ---
+  const props = [];
+  const bladeGeo = new THREE.BoxGeometry(0.2, 0.012, 0.07);
+  function prop(x, y, z, axis, key, sign) {
+    const mount = new THREE.Group();
+    mount.position.set(x, y, z);
+    if (axis === 'z') mount.rotation.x = Math.PI / 2;
+    if (axis === 'x') mount.rotation.z = Math.PI / 2;
+    const g = new THREE.Group();
+    for (let i = 0; i < 5; i++) {
+      const b = new THREE.Mesh(bladeGeo, dark);
+      const hold = new THREE.Group();
+      b.position.x = 0.14; b.rotation.x = 0.5;
+      hold.rotation.y = (i / 5) * Math.PI * 2;
+      hold.add(b); g.add(hold);
+    }
+    mount.add(g);
+    ext.add(mount);
+    props.push({ g, key, sign, spin: 0 });
+  }
+  prop(-0.95, 0.25, 2.3, 'z', 'port', 1); prop(0.95, 0.25, 2.3, 'z', 'stbd', -1);
+  prop(-1.78, 0.3, 0.55, 'y', 'vert', 1); prop(1.78, 0.3, 0.55, 'y', 'vert', -1);
+  prop(0, 0.55, 1.75, 'x', 'side', 1);
+
+  // --- frame around the sphere ---
+  ext.add(tube([-1.0, -0.95, -1.55], [1.0, -0.95, -1.55], 0.05, frame));
+  ext.add(tube([-1.0, -0.95, -1.55], [-1.3, -0.9, -0.8], 0.05, frame));
+  ext.add(tube([1.0, -0.95, -1.55], [1.3, -0.9, -0.8], 0.05, frame));
+  // sphere seat ring
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.07, 10, 40), titanium);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(0, -0.82, -0.55);
+  ext.add(ring);
+
+  // --- sample basket ---
+  const basket = new THREE.Group();
+  basket.position.set(0.15, -1.08, -1.95);
+  const bw = 1.1, bd = 0.6;
+  for (const [a, b] of [[[-bw / 2, 0, -bd / 2], [bw / 2, 0, -bd / 2]], [[-bw / 2, 0, bd / 2], [bw / 2, 0, bd / 2]], [[-bw / 2, 0, -bd / 2], [-bw / 2, 0, bd / 2]], [[bw / 2, 0, -bd / 2], [bw / 2, 0, bd / 2]],
+    [[-bw / 2, 0.16, -bd / 2], [bw / 2, 0.16, -bd / 2]], [[-bw / 2, 0.16, -bd / 2], [-bw / 2, 0.16, bd / 2]], [[bw / 2, 0.16, -bd / 2], [bw / 2, 0.16, bd / 2]]]) basket.add(tube(a, b, 0.018, frame, 6));
+  for (let i = 0; i <= 8; i++) basket.add(tube([-bw / 2 + (i / 8) * bw, 0, -bd / 2], [-bw / 2 + (i / 8) * bw, 0, bd / 2], 0.008, frame, 5));
+  for (let i = 0; i < 4; i++) {
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.3, 10), i % 2 ? orange : lit({ color: 0xd8d8d0, roughness: 0.5 }));
+    core.position.set(-0.36 + i * 0.13, 0.15, 0.12);
+    basket.add(core);
+  }
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.3), lit({ color: 0x23435e, roughness: 0.6 }));
+  box.position.set(0.3, 0.1, 0.05);
+  basket.add(box);
+  ext.add(basket);
+  ext.add(tube([0.15, -1.08, -1.65], [0.15, -0.95, -1.55], 0.03, frame));
+
+  // --- manipulator arm, folded on the port side ---
+  const arm = new THREE.Group();
+  arm.position.set(-0.95, -0.72, -1.5);
+  const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.2, 14), dark);
+  arm.add(shoulder);
+  arm.add(tube([0, 0.05, 0], [0.12, 0.32, -0.55], 0.055, titanium));
+  const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 10), dark);
+  elbow.position.set(0.12, 0.32, -0.55);
+  arm.add(elbow);
+  arm.add(tube([0.12, 0.32, -0.55], [0.42, 0.02, -0.82], 0.045, titanium));
+  const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.14, 10), dark);
+  wrist.position.set(0.44, 0.0, -0.84); wrist.rotation.z = 0.8;
+  arm.add(wrist);
+  arm.add(tube([0.44, 0.0, -0.84], [0.5, -0.05, -1.0], 0.016, frame, 6));
+  arm.add(tube([0.44, 0.0, -0.84], [0.56, 0.02, -0.98], 0.016, frame, 6));
+  ext.add(arm);
+
+  // --- cameras and sonar head on the brow ---
+  const cam = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.3, 16), dark);
+  cam.rotation.x = Math.PI / 2; cam.position.set(0.55, 1.5, -1.3);
+  ext.add(cam);
+  const lens = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), lit({ color: 0x0a1418, roughness: 0.05, metalness: 0.6 }));
+  lens.rotation.x = -Math.PI / 2; lens.position.set(0.55, 1.5, -1.45);
+  ext.add(lens);
+  const sonarHead = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.1, 20), orange);
+  sonarHead.position.set(-0.55, 1.48, -1.25);
+  ext.add(sonarHead);
+  // strobe and antenna on the sail
+  ext.add(tube([0, 1.8, 0.95], [0, 2.3, 0.95], 0.012, frame, 6));
+  const strobe = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  strobe.position.set(0, 1.9, 0.3);
+  ext.add(strobe);
+
+  // --- descent and ascent weights (plates that vanish when dropped) ---
+  const weights = { descent: [], ascent: [] };
+  const plateGeo = new THREE.BoxGeometry(0.34, 0.1, 0.5);
+  const steel = lit({ color: 0x3d3f41, roughness: 0.55, metalness: 0.8 });
+  for (const sx of [-1, 1]) {
+    const d = new THREE.Mesh(plateGeo, steel); d.position.set(sx * 0.62, -1.02, 0.2); ext.add(d); weights.descent.push(d);
+    const a = new THREE.Mesh(plateGeo, steel); a.position.set(sx * 0.62, -1.02, 1.0); ext.add(a); weights.ascent.push(a);
+  }
+
+  // --- lamps ---
+  const lamps = [];
+  const lensGeo = new THREE.CircleGeometry(0.075, 20);
+  const headGeo = new THREE.CylinderGeometry(0.095, 0.085, 0.16, 18);
+  LAMPS.forEach((L, i) => {
+    const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(L.pitch * DEG, -L.yaw * DEG, 0, 'YXZ'));
+    const pos = new THREE.Vector3(...L.pos);
+    const light = new THREE.SpotLight(LAMP_COLOR, 0, 0, L.angle * DEG, L.penumbra, 2);
+    light.position.copy(pos);
+    light.target.position.copy(pos).add(dir);
+    if (L.shadow) {
+      light.castShadow = true;
+      light.shadow.mapSize.set(1024, 1024);
+      light.shadow.camera.near = 0.6; light.shadow.camera.far = 45;
+      light.shadow.bias = -0.002; light.shadow.normalBias = 0.07;
+    }
+    root.add(light, light.target);
+    const head = new THREE.Mesh(headGeo, dark);
+    head.position.copy(pos).addScaledVector(dir, -0.09);
+    head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    ext.add(head);
+    const glass = new THREE.Mesh(lensGeo, new THREE.MeshBasicMaterial({ color: 0x000000 }));
+    glass.position.copy(pos).addScaledVector(dir, 0.002);
+    glass.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    ext.add(glass);
+    lamps.push({ def: L, light, glass, pos, dir, level: 0 });
+  });
+
+  // --- pressure sphere and crew ---
+  const sphereC = new THREE.Vector3(0, 0.1, -0.62);
+  const acrylic = waterize(new THREE.MeshPhysicalMaterial({
+    color: 0xcfe9ee, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.16,
+    clearcoat: 1, clearcoatRoughness: 0.03, depthWrite: false, side: THREE.FrontSide,
+  }));
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(1.08, 48, 32), acrylic);
+  sphere.position.copy(sphereC);
+  sphere.renderOrder = 5;
+  cabin.add(sphere);
+  const seatMat = lit({ color: 0x1b1d20, roughness: 0.8 });
+  const suit = lit({ color: 0x1d3552, roughness: 0.85 });
+  const skin = lit({ color: 0xb98c6f, roughness: 0.7 });
+  const floor = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.7, 0.08, 28), seatMat);
+  floor.position.set(sphereC.x, sphereC.y - 0.62, sphereC.z);
+  cabin.add(floor);
+  for (const [x, z] of [[0, 0.22], [-0.46, -0.12], [0.46, -0.12]]) {
+    const seat = roundedBlock(0.4, 0.5, 0.14, 0.05, seatMat);
+    seat.position.set(sphereC.x + x, sphereC.y - 0.2, sphereC.z + z + 0.2);
+    cabin.add(seat);
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.3, 6, 12), suit);
+    torso.position.set(sphereC.x + x, sphereC.y - 0.12, sphereC.z + z);
+    cabin.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 16, 12), skin);
+    head.position.set(sphereC.x + x, sphereC.y + 0.3, sphereC.z + z - 0.02);
+    cabin.add(head);
+  }
+  const consoleMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.2, 0.06), seatMat);
+  panel.position.set(sphereC.x, sphereC.y - 0.32, sphereC.z - 0.55); panel.rotation.x = -0.6;
+  cabin.add(panel);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.14), consoleMat);
+  screen.position.set(sphereC.x, sphereC.y - 0.3, sphereC.z - 0.515); screen.rotation.x = -0.6 + Math.PI; screen.rotation.z = Math.PI;
+  cabin.add(screen);
+
+  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  sphere.castShadow = false; sphere.receiveShadow = false;
+
+  const api = {
+    root, ext, cabin, lamps, props, weights, strobe, screen,
+    eye: new THREE.Vector3(0, 0.26, -0.72),        // pilot's eye point
+    lampLevel: 0, _level: 0,
+
+    // Push lamp state to the lights and the shared shader uniforms. level 0..2.
+    updateLamps(level, dt, powered = true) {
+      const want = powered ? LEVELS[level] : 0;
+      api._level += (want - api._level) * Math.min(1, dt * 9);
+      if (Math.abs(want - api._level) < 0.002) api._level = want;
+      root.updateWorldMatrix(true, false);
+      const q = new THREE.Quaternion();
+      root.getWorldQuaternion(q);
+      lamps.forEach((l, i) => {
+        const I = l.def.kcd * api._level;
+        l.light.intensity = I;
+        l.light.visible = I > 0.001;
+        W.uLampPos.value[i].copy(l.pos).applyMatrix4(root.matrixWorld);
+        W.uLampDir.value[i].copy(l.dir).applyQuaternion(q).normalize();
+        W.uLampCol.value[i].set(LAMP_COLOR.r, LAMP_COLOR.g, LAMP_COLOR.b).multiplyScalar(I);
+        const a = l.def.angle * DEG;
+        W.uLampCone.value[i].set(Math.cos(a), Math.cos(a * (1 - l.def.penumbra)));
+        const glow = Math.min(60, I * 2.2);
+        l.glass.material.color.setRGB(LAMP_COLOR.r * glow, LAMP_COLOR.g * glow, LAMP_COLOR.b * glow);
+      });
+      screen.material.color.setRGB(0.012, 0.03, 0.035);
+    },
+
+    spinProps(thr, dt) {
+      const v = { port: thr.fwd + thr.yaw * 0.6, stbd: thr.fwd - thr.yaw * 0.6, vert: thr.vert, side: thr.side };
+      for (const p of props) {
+        p.spin += v[p.key] * p.sign * dt * 38;
+        p.g.rotation.y = p.spin;
+      }
+    },
+
+    setWeights(descent, ascent) {
+      weights.descent.forEach((m, i) => { m.visible = i < descent; });
+      weights.ascent.forEach((m, i) => { m.visible = i < ascent; });
+    },
+
+    setInterior(firstPerson) { cabin.visible = !firstPerson; },
+  };
+  return api;
+}
