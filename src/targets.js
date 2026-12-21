@@ -1,6 +1,6 @@
 // What each dive goes to find: the container, the whale, the seep, the wall.
 import * as THREE from '../vendor/three.module.js';
-import { lit, waterize } from './water.js';
+import { waterize } from './water.js';
 import { paint, place, merge, tubeAlong, V } from './geo.js';
 import * as C from './creatures.js';
 import { hash2, rng, gnoise, smoothstep } from './noise.js';
@@ -16,57 +16,110 @@ function instanced(geo, mat, matrices, tints) {
 }
 
 // ---------------------------------------------------------------------- container ----------
-function containerTexture() {
+// Paint for one face of the box, `wide` by `tall` metres, at about 340 pixels a metre so the
+// markings stay sharp from a metre away. Only the broad colour and the lettering are painted here.
+// The rust, grain and silt come from rustLook below, which has no pixels to run out of. (The first
+// version drew its wear as thousands of little rectangles, and up close the wall was a bar code.)
+function containerTexture(wide, tall, markings) {
   const c = document.createElement('canvas');
-  c.width = 2048; c.height = 512;
+  c.width = Math.round(wide * 344); c.height = Math.round(tall * 335);
   const g = c.getContext('2d');
   // oxide-red paint, the commonest colour for a steel box. (The real one's colour is not on record.)
   g.fillStyle = '#7d4330'; g.fillRect(0, 0, c.width, c.height);
-  const r = rng(77);
-  for (let i = 0; i < 5000; i++) {
-    const x = r() * c.width, y = r() * c.height, s = 2 + r() * 26;
-    const chalk = r() < 0.4;      // paint gone chalky and pale in places, darker and stained in others
-    g.fillStyle = chalk ? `rgba(${165 + r() * 40 | 0},${118 + r() * 30 | 0},${100 + r() * 30 | 0},${0.03 + r() * 0.06})`
-      : `rgba(${50 + r() * 40 | 0},${24 + r() * 20 | 0},${14 + r() * 14 | 0},${0.04 + r() * 0.08})`;
-    g.fillRect(x, y, s, s * (0.4 + r()));
-  }
-  // rust creeping from the edges and in runs
-  for (let i = 0; i < 260; i++) {
-    const x = r() * c.width, y = r() < 0.6 ? r() * 60 : r() * c.height, len = 40 + r() * 320, w = 3 + r() * 16;
-    const grad = g.createLinearGradient(0, y, 0, y + len);
-    const hot = r() < 0.5;
-    grad.addColorStop(0, hot ? `rgba(${150 + r() * 40 | 0},${78 + r() * 24 | 0},22,${0.4 + r() * 0.3})` : `rgba(${46 + r() * 20 | 0},${24 + r() * 10 | 0},12,${0.45 + r() * 0.3})`);
-    grad.addColorStop(1, hot ? 'rgba(150,80,24,0)' : 'rgba(46,24,12,0)');
-    g.fillStyle = grad; g.fillRect(x, y, w, len);
-  }
-  for (let i = 0; i < 90; i++) {
-    const x = r() * c.width, y = r() * c.height, s = 8 + r() * 50;
-    const grad = g.createRadialGradient(x, y, 0, x, y, s);
-    grad.addColorStop(0, `rgba(${42 + r() * 30 | 0},20,10,0.8)`); grad.addColorStop(0.6, 'rgba(140,72,22,0.35)'); grad.addColorStop(1, 'rgba(140,72,22,0)');
-    g.fillStyle = grad; g.beginPath(); g.arc(x, y, s, 0, 6.3); g.fill();
+  const r = rng(77 + c.width);
+  for (let i = 0; i < Math.round(wide * tall * 40); i++) {
+    const x = r() * c.width, y = r() * c.height, rad = 30 + r() * 220;
+    const chalk = r() < 0.45;      // paint gone chalky and pale in places, darker and stained in others
+    const tone = chalk ? `${170 + r() * 40 | 0},${124 + r() * 30 | 0},${104 + r() * 30 | 0}` : `${46 + r() * 30 | 0},${22 + r() * 16 | 0},${12 + r() * 12 | 0}`;
+    const grad = g.createRadialGradient(x, y, 0, x, y, rad);
+    grad.addColorStop(0, `rgba(${tone},${0.05 + r() * 0.1})`); grad.addColorStop(1, `rgba(${tone},0)`);
+    g.fillStyle = grad; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
   // markings (upside down on the wreck, because the box is)
   g.save();
-  g.translate(c.width - 120, 250); g.rotate(Math.PI);
-  g.fillStyle = 'rgba(226,220,204,0.78)';
-  g.font = '700 64px Helvetica, Arial, sans-serif';
-  g.fillText('MSNU 310482 6', 0, 0);
-  g.font = '700 44px Helvetica, Arial, sans-serif';
-  g.fillText('42G1', 0, 62);
-  g.font = '500 24px Helvetica, Arial, sans-serif';
-  g.fillText('MAX GROSS  30480 KG', 0, 110);
-  g.fillText('TARE  3750 KG', 0, 142);
+  g.translate(c.width - 150, c.height - 250); g.rotate(Math.PI);
+  g.fillStyle = 'rgba(226,220,204,0.8)';
+  if (markings === 'side') {
+    g.font = '700 74px Helvetica, Arial, sans-serif';
+    g.fillText('MSNU 310482 6', 0, 0);
+    g.font = '700 58px Helvetica, Arial, sans-serif';
+    g.fillText('42G1', 0, 74);
+    g.font = '500 30px Helvetica, Arial, sans-serif';
+    g.fillText('MAX GROSS  30480 KG', 0, 132);
+    g.fillText('TARE  3750 KG', 0, 172);
+  } else {
+    g.font = '700 46px Helvetica, Arial, sans-serif';
+    g.fillText('MSNU 310482 6', 0, 0);
+    g.font = '700 38px Helvetica, Arial, sans-serif';
+    g.fillText('42G1', 0, 50);
+  }
   g.restore();
-  // silt settling into every groove
-  for (let x = 0; x < c.width; x += 47) { g.fillStyle = 'rgba(84,80,62,0.22)'; g.fillRect(x, 0, 8, c.height); }
-  // and lying thick along the bottom, where the wall meets the mud
-  const silt = g.createLinearGradient(0, c.height - 90, 0, c.height);
-  silt.addColorStop(0, 'rgba(96,90,70,0)'); silt.addColorStop(1, 'rgba(96,90,70,0.85)');
-  g.fillStyle = silt; g.fillRect(0, c.height - 90, c.width, 90);
+  // silt lying thick along the bottom, where the wall meets the mud
+  const silt = g.createLinearGradient(0, c.height - 150, 0, c.height);
+  silt.addColorStop(0, 'rgba(118,112,92,0)'); silt.addColorStop(1, 'rgba(118,112,92,0.9)');
+  g.fillStyle = silt; g.fillRect(0, c.height - 150, c.width, 150);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
+
+// Smooth 3D noise for the surface looks below, shared so each look need not carry its own copy.
+const NOISE3_GLSL = `
+  float mHash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float mNoise3(vec3 x) {
+    vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(mHash3(i), mHash3(i + vec3(1.0, 0.0, 0.0)), f.x), mix(mHash3(i + vec3(0.0, 1.0, 0.0)), mHash3(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+               mix(mix(mHash3(i + vec3(0.0, 0.0, 1.0)), mHash3(i + vec3(1.0, 0.0, 1.0)), f.x), mix(mHash3(i + vec3(0.0, 1.0, 1.0)), mHash3(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+  }`;
+
+// Steel that has spent years on the seabed: paint faded unevenly, rust where it has failed (pulled
+// into runs down the walls), fine pitting, and silt on everything that faces up. All of it is worked
+// out from where each point is on the wreck, so it is as sharp at arm's length as from across the
+// site, and the frame, doors and walls wear the same weather. Each layer fades out once its detail
+// is finer than a pixel, so the wall does not sparkle from a distance.
+const RUST = { origin: { value: new THREE.Vector3() } };
+function rustLook(shader) {
+  shader.uniforms.uRustOrigin = RUST.origin;
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nuniform vec3 uRustOrigin;\nvarying vec3 vRustP;\nvarying float vRustUp;')
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec4 rustAt = vec4(transformed, 1.0);
+      vec3 rustNormal = objectNormal;
+      #ifdef USE_INSTANCING
+        rustAt = instanceMatrix * rustAt;
+        rustNormal = mat3(instanceMatrix) * rustNormal;
+      #endif
+      mat4 rustFrame = modelMatrix;
+      rustFrame[3].xyz -= uRustOrigin;
+      vRustP = (rustFrame * rustAt).xyz;
+      vRustUp = normalize(mat3(modelMatrix) * rustNormal).y;`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+      varying vec3 vRustP;
+      varying float vRustUp;
+      ${NOISE3_GLSL}
+      float rustLayer(vec3 p, float fw, float freq) { return mix(0.5, mNoise3(p), clamp(1.5 - fw * freq * 1.2, 0.0, 1.0)); }`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      float rustFw = length(fwidth(vRustP));
+      float rustBig = mNoise3(vRustP * 0.9 + 7.3);
+      float rustMid = rustLayer(vRustP * 4.5, rustFw, 4.5);
+      float rustSmall = rustLayer(vRustP * 17.0, rustFw, 17.0);
+      float rustRun = rustLayer(vec3(vRustP.x * 26.0, vRustP.y * 1.3, vRustP.z * 26.0), rustFw, 26.0);
+      float rustFine = rustLayer(vRustP * 70.0, rustFw, 70.0);
+      float rustGrain = rustLayer(vRustP * 240.0, rustFw, 240.0);
+      diffuseColor.rgb *= 0.72 + 0.44 * (rustBig * 0.55 + rustMid * 0.45);
+      float rustFail = rustBig * 0.3 + rustMid * 0.3 + rustSmall * 0.15 + rustRun * 0.25 + (rustFine - 0.5) * 0.1
+        + 0.05 * (1.0 - smoothstep(0.0, 1.3, vRustP.y));                     // worst low down, by the mud
+      float rusted = smoothstep(0.56, 0.635, rustFail);
+      // Kept well to the red side: water takes the red out of lamp light within a couple of metres,
+      // and a true rust orange came out looking like moss.
+      vec3 rustColor = mix(vec3(0.085, 0.03, 0.016), vec3(0.3, 0.095, 0.03), rustFine * 0.6 + rustSmall * 0.4);
+      diffuseColor.rgb = mix(diffuseColor.rgb, rustColor, rusted * 0.92);
+      diffuseColor.rgb *= (0.86 + 0.14 * rustGrain) * (1.0 - 0.4 * rusted * smoothstep(0.58, 0.85, rustFine));
+      float silted = max(smoothstep(0.3, 0.85, vRustUp) * (0.55 + 0.45 * rustSmall), 0.16 * rustMid);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.29, 0.23), silted * 0.85);`);
+}
+rustLook.cacheKey = 'rust-look';
 
 // One corrugated wall, length along X, height along Y, ribs standing out in Z.
 function corrugated(len, height, period = 0.277, depth = 0.036) {
@@ -93,23 +146,25 @@ function corrugated(len, height, period = 0.277, depth = 0.036) {
 function buildContainer() {
   const L = 12.19, Wd = 2.44, H = 2.59;
   const group = new THREE.Group();
-  const tex = containerTexture();
-  const skin = waterize(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.86, metalness: 0.15, side: THREE.DoubleSide }));
-  const steel = lit({ color: 0x6a3a2b, roughness: 0.8, metalness: 0.35 });
-  const rusty = lit({ color: 0x4a2c1a, roughness: 0.9, metalness: 0.3 });
+  const weathered = (params) => waterize(new THREE.MeshStandardMaterial(params), rustLook);
+  const skin = weathered({ map: containerTexture(L - 0.3, H - 0.3, 'side'), roughness: 0.86, metalness: 0.15, side: THREE.DoubleSide });
+  // the end wall gets paint of its own: sharing the side wall's squeezed 12 m of it into 2 m
+  const endSkin = weathered({ map: containerTexture(Wd - 0.3, H - 0.3, 'end'), roughness: 0.86, metalness: 0.15, side: THREE.DoubleSide });
+  const steel = weathered({ color: 0x7d4330, roughness: 0.84, metalness: 0.25 });        // frame and doors: the same paint as the walls
+  const rusty = weathered({ color: 0x5a3220, roughness: 0.9, metalness: 0.3 });
   for (const sz of [-1, 1]) {
     const wall = new THREE.Mesh(corrugated(L - 0.3, H - 0.3), skin);
     wall.position.set(0, 0.15, sz * (Wd / 2 - 0.03));
     if (sz < 0) wall.rotation.y = Math.PI;
     group.add(wall);
   }
-  const end = new THREE.Mesh(corrugated(Wd - 0.3, H - 0.3), skin);
+  const end = new THREE.Mesh(corrugated(Wd - 0.3, H - 0.3), endSkin);
   end.rotation.y = -Math.PI / 2; end.position.set(-L / 2 + 0.03, 0.15, 0);
   group.add(end);
   // doors
   for (const sz of [-1, 1]) {
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.05, H - 0.34, Wd / 2 - 0.12), skin);
-    door.position.set(L / 2 - 0.04, H / 2, sz * (Wd / 4 - 0.02));
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.05, H - 0.34, Wd / 2 - 0.17), steel);       // the pair meet at a 1 cm seam
+    door.position.set(L / 2 - 0.04, H / 2, sz * (Wd / 4 - 0.08));
     group.add(door);
     for (const off of [0.28, 0.72]) {
       const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, H - 0.2, 8), steel);
@@ -142,7 +197,7 @@ function buildContainer() {
     group.add(rail);
   }
   // it lies on its roof, so the floor and its cross members face up
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(L - 0.1, 0.04, Wd - 0.1), lit({ color: 0x4a4238, roughness: 0.9, metalness: 0.2 }));
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(L - 0.1, 0.04, Wd - 0.1), weathered({ color: 0x4a4238, roughness: 0.9, metalness: 0.2 }));
   floor.position.set(0, H - 0.16, 0);
   group.add(floor);
   const beams = [];
@@ -266,16 +321,11 @@ function boneLook(shader) {
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
       varying vec3 vBoneP;
-      float boneHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-      float boneNoise(vec3 x) {
-        vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(mix(boneHash(i), boneHash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(boneHash(i + vec3(0.0, 1.0, 0.0)), boneHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
-                   mix(mix(boneHash(i + vec3(0.0, 0.0, 1.0)), boneHash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(boneHash(i + vec3(0.0, 1.0, 1.0)), boneHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
-      }`)
+      ${NOISE3_GLSL}`)
     .replace('#include <color_fragment>', `#include <color_fragment>
-      float blotch = boneNoise(vBoneP * 7.0) * 0.6 + boneNoise(vBoneP * 23.0) * 0.4;
-      float grain = boneNoise(vBoneP * vec3(160.0, 60.0, 60.0));
-      float pits = smoothstep(0.62, 0.9, boneNoise(vBoneP * 120.0));
+      float blotch = mNoise3(vBoneP * 7.0) * 0.6 + mNoise3(vBoneP * 23.0) * 0.4;
+      float grain = mNoise3(vBoneP * vec3(160.0, 60.0, 60.0));
+      float pits = smoothstep(0.62, 0.9, mNoise3(vBoneP * 120.0));
       diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.3, 0.72, blotch)) * (0.86 + 0.14 * grain) * (1.0 - 0.45 * pits);
       diffuseColor.rgb *= vec3(1.0, 0.95, 0.84);`);
 }
@@ -303,12 +353,22 @@ export class Targets {
     const sb = this.seabed, { group, L, Wd, H } = buildContainer();
     const yaw = 0.62, y = sb.height(0, 0) - 0.32;
     group.position.set(0, y, 0);
-    group.rotation.set(0.035, yaw, -0.06, 'YXZ');
+    group.rotation.set(0.035, yaw, -0.045, 'YXZ');
     this.group.add(group);
-    this.boxes.push({ x: 0, z: 0, yaw, hx: L / 2, hz: Wd / 2, top: y + H });
-    this.clear.push({ x: 0, z: 0, r: 7.2 });
-    this.main = { id: 'container', x: 0, y: y + 1.4, z: 0, r: 6.5 };
     group.updateMatrixWorld(true);
+    // Tipped as it is, one end stood 5 cm clear of the mud. Lower it until the whole base is bedded in.
+    let proud = -Infinity;
+    for (let i = 0; i <= 8; i++) for (const sz of [-1, 1]) {
+      _p.set((i / 8 - 0.5) * L, 0, sz * Wd / 2).applyMatrix4(group.matrixWorld);
+      proud = Math.max(proud, _p.y - sb.height(_p.x, _p.z));
+    }
+    const y1 = y - Math.max(0, proud + 0.08);
+    group.position.y = y1;
+    group.updateMatrixWorld(true);
+    RUST.origin.value.copy(group.position);
+    this.boxes.push({ x: 0, z: 0, yaw, hx: L / 2, hz: Wd / 2, top: y1 + H });
+    this.clear.push({ x: 0, z: 0, r: 7.2 });
+    this.main = { id: 'container', x: 0, y: y1 + 1.4, z: 0, r: 6.5 };
     const r = rng(5);
     const onBox = (list, n, sideBias) => {
       for (let i = 0; i < n; i++) {
