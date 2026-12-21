@@ -309,6 +309,8 @@ uniform float uBox;
 uniform float uTime;
 uniform float uPx;
 uniform float uDensity;
+uniform float uSpark;
+uniform float uExpose;
 uniform vec3 uFlow;
 varying vec3 vCol;
 varying float vViewZ;
@@ -330,9 +332,18 @@ void main() {
   float fadeEdge = smoothstep(uBox * 0.5, uBox * 0.38, d);
   float on = step(fract(w * 7.31 + aSeed.x * 3.1), uDensity);
   vCol = e * 0.19 * energy * exp(-uExt * d) * fadeEdge * on;
+  // Lamps off in the dark: a few of the specks are living plankton, and the ones the sub's passing
+  // disturbs answer with a blink of blue light. Brightness is set against the camera's exposure,
+  // the way a dark-adapted eye would see it.
+  float pick = step(fract(w * 53.7 + aSeed.y * 19.3), 0.12 * uSpark);       // the faster the sub, the more of them
+  float ph = fract(uTime * (0.2 + 0.3 * aSeed.x) + aSeed.z * 23.0);
+  float blink = pick * smoothstep(0.0, 0.015, ph) * smoothstep(0.16, 0.03, ph);
+  float nearSub = smoothstep(6.0, 0.8, d);
+  float spark = blink * nearSub;
+  vCol += vec3(0.05, 0.4, 1.0) * spark * (3.0 / max(uExpose, 1.0)) / (1.0 + blur * 4.0);
   vViewZ = mv.z;
   vBlur = blur;
-  gl_PointSize = drawPx;
+  gl_PointSize = max(drawPx, uPx * (0.005 + 0.009 * nearSub) * step(0.001, spark));
   gl_Position = projectionMatrix * mv;
   if (-mv.z < 0.05) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }

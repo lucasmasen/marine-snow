@@ -339,6 +339,10 @@ function tick(dt) {
   su.uPx.value = renderer.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
   su.uFlow.value.copy(G.flow);
   su.uDensity.value = 0.45 + 0.55 * Math.max(Math.max(0, 1 - depth / 120), Math.max(0, 1 - alt / 25));
+  // lamps off where the sun does not reach: the faster the sub moves, the more plankton it sets blinking
+  const sparkAim = (G.model._level < 0.02 ? 1 : 0) * Math.min(1, Math.max(0, (depth - 120) / 150))
+    * (0.15 + 0.85 * Math.min(1, Math.hypot(s.vx, s.vy, s.vz) / 0.5));
+  su.uSpark.value += (sparkAim - su.uSpark.value) * Math.min(1, dt * 1.5);
 
   G.flash = Math.max(0, G.flash - dt * 6);
   // colour adaptation: under the lamps the eye pulls back some of the red the water took
