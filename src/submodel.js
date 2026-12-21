@@ -27,6 +27,21 @@ function tube(a, b, r, mat, seg = 10) {
   return m;
 }
 
+// The same tube as bare geometry already in place, for parts that are merged into one mesh.
+function tubeGeo(a, b, r, seg = 10) {
+  const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b);
+  const g = new THREE.CylinderGeometry(r, r, va.distanceTo(vb), seg, 1);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize()));
+  return g.translate((va.x + vb.x) / 2, (va.y + vb.y) / 2, (va.z + vb.z) / 2);
+}
+// One flat colour over a whole part, so parts of many colours can share a material.
+function tint(geo, hex) {
+  const c = new THREE.Color(hex), n = geo.attributes.position.count, arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return geo;
+}
+
 // Round off the shading where faces meet at a shallow angle, keep it crisp where they meet sharply.
 // (Extruded shapes come with one flat normal per triangle, which shows as stripes on every curve.)
 function soften(geo, creaseDeg = 44) {
@@ -354,20 +369,74 @@ export function buildSub() {
   ext.add(ring);
 
   // --- sample basket ---
+  // What the science party loads before a dive: a tray of moulded grating in a tube frame, four push
+  // cores standing in their quivers, and a lidded box for whatever the arm picks up. Five meshes in all.
   const basket = new THREE.Group();
   basket.position.set(0.15, -1.08, -1.95);
-  const bw = 1.1, bd = 0.6;
-  for (const [a, b] of [[[-bw / 2, 0, -bd / 2], [bw / 2, 0, -bd / 2]], [[-bw / 2, 0, bd / 2], [bw / 2, 0, bd / 2]], [[-bw / 2, 0, -bd / 2], [-bw / 2, 0, bd / 2]], [[bw / 2, 0, -bd / 2], [bw / 2, 0, bd / 2]],
-    [[-bw / 2, 0.16, -bd / 2], [bw / 2, 0.16, -bd / 2]], [[-bw / 2, 0.16, -bd / 2], [-bw / 2, 0.16, bd / 2]], [[bw / 2, 0.16, -bd / 2], [bw / 2, 0.16, bd / 2]]]) basket.add(tube(a, b, 0.018, frame, 6));
-  for (let i = 0; i <= 8; i++) basket.add(tube([-bw / 2 + (i / 8) * bw, 0, -bd / 2], [-bw / 2 + (i / 8) * bw, 0, bd / 2], 0.008, frame, 5));
+  const bw = 1.1, bd = 0.6, hx = bw / 2, hz = bd / 2, rimY = 0.16, deck = 0.011;
+  const metal = [], plastic = [], glass = [];
+  // frame: rails round the tray, a rim on the three sides away from the sphere, posts to carry it
+  for (const [a, b] of [[[-hx, 0, -hz], [hx, 0, -hz]], [[-hx, 0, hz], [hx, 0, hz]], [[-hx, 0, -hz], [-hx, 0, hz]], [[hx, 0, -hz], [hx, 0, hz]],
+    [[-hx, rimY, -hz], [hx, rimY, -hz]], [[-hx, rimY, -hz], [-hx, rimY, hz]], [[hx, rimY, -hz], [hx, rimY, hz]]]) metal.push(tubeGeo(a, b, 0.018, 12));
+  for (const [x, z] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz], [0, -hz]]) metal.push(tubeGeo([x, 0, z], [x, rimY, z], 0.014, 10));
+  for (const y of [0, rimY]) for (const x of [-hx, hx]) for (const z of [-hz, hz]) metal.push(new THREE.SphereGeometry(0.0185, 12, 8).translate(x, y, z));
+  // floor: moulded fibreglass grating, the kind used for walkways, so mud and water fall straight through
+  const bars = [], nGx = 28, nGz = 15;
+  for (let i = 1; i < nGx; i++) bars.push(new THREE.BoxGeometry(0.008, deck * 2, bd).translate(-hx + (i / nGx) * bw, 0, 0));
+  for (let i = 1; i < nGz; i++) bars.push(new THREE.BoxGeometry(bw, deck * 2, 0.008).translate(0, 0, -hz + (i / nGz) * bd));
+  const grating = new THREE.Mesh(merge(bars), lit({ color: 0xa9a27c, roughness: 0.75 }));
+  basket.add(grating);
+  // push cores: a clear tube with a rubber head and a taped T-handle the claw can grip, each in a quiver
+  const PVC = 0xc9cac4, RUBBER = 0x15171a, TAPE = [0xc5281c, 0xe0b21a, 0x2466b0, 0x2f9a4a], TURN = [0.35, -0.2, 0.15, -0.4];
+  const cz = 0.14, qTop = deck + 0.19, tubeTop = qTop + 0.14;
   for (let i = 0; i < 4; i++) {
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.3, 10), i % 2 ? orange : lit({ color: 0xd8d8d0, roughness: 0.5 }));
-    core.position.set(-0.36 + i * 0.13, 0.15, 0.12);
-    basket.add(core);
+    const cx = -0.41 + i * 0.125;
+    plastic.push(tint(new THREE.CylinderGeometry(0.048, 0.048, 0.19, 20, 1, true).translate(cx, deck + 0.095, cz), PVC));
+    plastic.push(tint(new THREE.RingGeometry(0.040, 0.048, 20).rotateX(-Math.PI / 2).translate(cx, qTop, cz), PVC));
+    for (const y of [0.06, 0.15]) metal.push(new THREE.CylinderGeometry(0.0495, 0.0495, 0.012, 20, 1, true).translate(cx, deck + y, cz));
+    glass.push(new THREE.CylinderGeometry(0.036, 0.036, 0.15, 18, 1, true).translate(cx, tubeTop - 0.075, cz));
+    plastic.push(tint(new THREE.CylinderGeometry(0.041, 0.041, 0.034, 18).translate(cx, tubeTop + 0.017, cz), RUBBER));
+    metal.push(tubeGeo([cx, tubeTop + 0.034, cz], [cx, tubeTop + 0.11, cz], 0.006, 8));
+    const c = Math.cos(TURN[i]) * 0.052, sn = Math.sin(TURN[i]) * 0.052;
+    plastic.push(tint(tubeGeo([cx - c, tubeTop + 0.11, cz - sn], [cx + c, tubeTop + 0.11, cz + sn], 0.010, 10), TAPE[i]));
   }
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.3), lit({ color: 0x23435e, roughness: 0.6 }));
-  box.position.set(0.3, 0.1, 0.05);
+  plastic.push(tint(new THREE.BoxGeometry(0.46, 0.035, 0.012).translate(-0.41 + 1.5 * 0.125, deck + 0.11, cz + 0.054), 0xd4d2c6));
+  // sample box: welded white plastic sheet, a yellow lid on hinges with a T-handle, a shock cord to hold it shut
+  const bx = 0.3, bz = 0.0, bh = 0.2, lidY = deck + bh + 0.008;
+  const boxMap = canvasTexture(256, 256, (g, w, h) => {
+    const r = rnd(77);
+    g.fillStyle = '#d6d3c6'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 90; i++) {       // scuffs from years of being loaded and unloaded
+      const x = r() * w, y = r() * h, l = 6 + r() * 40, a = (r() - 0.5) * 0.6;
+      g.strokeStyle = r() < 0.5 ? 'rgba(90,86,76,0.16)' : 'rgba(255,255,250,0.22)';
+      g.lineWidth = 0.6 + r() * 1.4;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+    }
+    const grime = g.createLinearGradient(0, h * 0.7, 0, h);
+    grime.addColorStop(0, 'rgba(70,66,52,0)'); grime.addColorStop(1, 'rgba(70,66,52,0.35)');
+    g.fillStyle = grime; g.fillRect(0, h * 0.7, w, h * 0.3);
+    g.fillStyle = '#1a1b1c';              // drain holes
+    for (let i = 0; i < 5; i++) { g.beginPath(); g.arc(w * (0.18 + i * 0.16), h * 0.86, 5, 0, 7); g.fill(); }
+    g.fillStyle = 'rgba(30,34,40,0.82)'; g.font = 'bold 64px Helvetica, Arial, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('B2', w / 2, h * 0.42);
+  });
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, bh, 0.3), lit({ color: 0xffffff, map: boxMap, roughness: 0.6 }));
+  box.position.set(bx, deck + bh / 2, bz);
   basket.add(box);
+  plastic.push(tint(new THREE.BoxGeometry(0.37, 0.016, 0.33).translate(bx, lidY, bz), 0xd9a514));
+  metal.push(tubeGeo([bx, lidY, bz], [bx, lidY + 0.07, bz], 0.007, 8));
+  plastic.push(tint(tubeGeo([bx - 0.06, lidY + 0.07, bz], [bx + 0.06, lidY + 0.07, bz], 0.012, 10), RUBBER));
+  for (const x of [-0.11, 0.05]) metal.push(tubeGeo([bx + x, lidY - 0.004, bz + 0.168], [bx + x + 0.06, lidY - 0.004, bz + 0.168], 0.009, 8));
+  const cordZ = bz - 0.08, cordX = 0.192;
+  for (const [a, b] of [[[bx - 0.172, deck + 0.09, cordZ], [bx - cordX, lidY + 0.012, cordZ]], [[bx - cordX, lidY + 0.012, cordZ], [bx + cordX, lidY + 0.012, cordZ]],
+    [[bx + cordX, lidY + 0.012, cordZ], [bx + 0.172, deck + 0.09, cordZ]]]) plastic.push(tint(tubeGeo(a, b, 0.005, 6), RUBBER));
+  basket.add(new THREE.Mesh(merge(metal), frame));
+  basket.add(new THREE.Mesh(merge(plastic), lit({ color: 0xffffff, vertexColors: true, roughness: 0.55, side: THREE.DoubleSide })));
+  const coreGlass = new THREE.Mesh(merge(glass), waterize(new THREE.MeshPhysicalMaterial({
+    color: 0xdcecee, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.4,
+    clearcoat: 1, clearcoatRoughness: 0.04, depthWrite: false, side: THREE.DoubleSide,
+  })));
+  basket.add(coreGlass);
   ext.add(basket);
   ext.add(tube([0.15, -1.08, -1.65], [0.15, -0.95, -1.55], 0.03, frame));
 
@@ -504,6 +573,8 @@ export function buildSub() {
 
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   sphere.castShadow = false; sphere.receiveShadow = false;
+  // the grating's bars are finer than the shadow map can hold, and clear tubes throw no shadow to speak of
+  grating.castShadow = false; coreGlass.castShadow = false;
 
   const api = {
     root, ext, cabin, lamps, props, weights, strobe, screen,
