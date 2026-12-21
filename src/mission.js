@@ -221,7 +221,7 @@ export class Mission {
     else if (this.phase === 'ascent' && s.ascentWeights === 1 && this.workDone() && d > 60 && !s.hover) hud.setHint('G', 'drop the second ascent weight to come up twice as fast');
     else if ((this.phase === 'descent' || this.phase === 'ascent') && ctx.warp === 1 && this.maxWarp() > 1 && s.t > 14) hud.setHint('T', 'run the clock faster');
     else if (this.phase === 'bottom' && this.workDone() && s.ascentWeights === 2) hud.setHint('G', 'drop an ascent weight and head for the surface');
-    else if (this.phase === 'bottom' && !this.flags.flown && s.t < 40) hud.setHint('W', 'A S D to fly, R and F for up and down, drag to look around');
+    else if (this.phase === 'bottom' && !this.flags.flown && s.t < 40) hud.setHint('W A S D', 'to fly, R and F for up and down, drag to look around');
     else if (this.phase === 'ascent' && d < 38 && s.mbtTarget !== 1) hud.setHint('B', 'blow the ballast tanks');
     else hud.setHint(null);
     if (Math.hypot(s.vx, s.vz) > 0.25) this.flags.flown = 1;

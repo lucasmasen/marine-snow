@@ -180,6 +180,11 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
 .opts { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0 0 24px; font: 13px/1.4 var(--inst); color: var(--foam); }
 .opts label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .opts select { background: #06161a; color: var(--foam); border: 1px solid var(--foam-dim); font: 13px/1.2 var(--inst); padding: 4px 6px; }
+/* the tick box is drawn like the rest of the panel, not in the browser's own blue */
+.opts input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; display: grid; place-items: center; width: 15px; height: 15px; margin: 0; border: 1px solid var(--amber); border-radius: 2px; background: transparent; cursor: pointer; }
+.opts input[type="checkbox"]::after { content: ""; width: 9px; height: 9px; background: var(--amber); clip-path: polygon(12% 50%, 0 64%, 38% 100%, 100% 22%, 87% 9%, 37% 70%); opacity: 0; }
+.opts input[type="checkbox"]:checked::after { opacity: 1; }
+.opts select:focus-visible, .opts input:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0 0 20px; border-top: 1px solid #23323a; border-bottom: 1px solid #23323a; padding: 14px 0; }
 .stats div { font: 11px/1.3 var(--mono); color: #4b5f67; }

@@ -182,6 +182,7 @@ function setPaused(p) {
   if (G.state !== 'dive') return;
   G.paused = p;
   audio.suspend(p);
+  hud.show(!p);      // left up, the instruments show through the pause sheet and tangle with its text
   if (!p) { screens.close(); return; }
   screens.pause({
     site: G.site, depth: phys.depthOf(G.sub), settings,
