@@ -155,10 +155,11 @@ export class Life {
     const list = [], sb = this.seabed, site = this.site.id;
     const cx0 = chunk.cx * CHUNK, cz0 = chunk.cz * CHUNK;
     const mid = sb.sample(cx0 + CHUNK / 2, cz0 + CHUNK / 2);
+    const midRock = mid.rock;          // sample() hands back one shared object: copy what is needed before the next call
     const ctx = { site, depth: -mid.h, near: Math.hypot(cx0 + CHUNK / 2, cz0 + CHUNK / 2) };
     BENTHIC.forEach((def, di) => {
       let want = def.count(ctx);
-      if (def.id === 'boulder') want = want * mid.rock + (def.extra ? def.extra(ctx) : 0);
+      if (def.id === 'boulder') want = want * midRock + (def.extra ? def.extra(ctx) : 0);
       const seed = di * 7919 + 13;
       const n = Math.floor(want) + (hash2(chunk.cx, chunk.cz, seed) < want % 1 ? 1 : 0);
       for (let i = 0; i < n; i++) {

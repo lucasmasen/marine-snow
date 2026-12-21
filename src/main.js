@@ -33,7 +33,12 @@ let chart = null;
 hud.show(false);
 
 installWaterLighting();
-const renderer = new Renderer(canvas);
+// Without a 3D drawing surface nothing below can run: say so instead of leaving "Loading" up for ever.
+let renderer;
+try { renderer = new Renderer(canvas); } catch (err) {
+  fail(new Error('this browser would not give the game a 3D drawing surface (WebGL 2). Try another browser, or switch hardware acceleration on.'));
+  throw err;
+}
 const scene = new THREE.Scene();
 const postScene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 3000);
@@ -113,13 +118,16 @@ function toChart() {
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (G.state === 'chart') chart.draw(); });
 }
 
+const gridCache = new Map();
 async function startDive(site, opts = {}) {
   G.state = 'loading';
   veilText.textContent = 'Sealing the hatch';
   veil.classList.remove('clear');
   screens.close();
   await new Promise((r) => setTimeout(r, 60));
-  const local = await loadGrid('data', site.grid);
+  // a site's survey is loaded once: diving it again must not depend on the network still being there
+  const local = gridCache.get(site.grid) || await loadGrid('data', site.grid);
+  gridCache.set(site.grid, local);
   if (G.terrain) G.terrain.dispose();
   if (G.life) G.life.dispose();
   if (G.targets) G.targets.dispose();
@@ -150,9 +158,11 @@ async function startDive(site, opts = {}) {
     s.vb = Math.min(phys.SUB.vbCapacity, probe.vb + 26);
     s.lights = 0;
   }
-  G.model = buildSub();
+  if (!G.model) G.model = buildSub();          // the same sub every dive: built once, so nothing piles up in memory
+  G.model._level = 0; G.model.lampLevel = 0;
   scene.add(G.model.root);
   G.terrain.prime(s.x, s.z);
+  G.weightT = null;
   G.warp = 1; G.paused = false; G.view = 'pilot'; G.lookYaw = 0; G.lookPitch = opts.atBottom ? -0.2 : 0; G.endT = 0; G.shot = false;
   hud.setSite(site, -G.seabed.height(0, 0));
   G.mission = new Mission({ site, hud, sub: s, targets: G.targets, life: G.life, seabed: G.seabed, atBottom: !!opts.atBottom, book, audio });
@@ -194,8 +204,11 @@ function showReport(early) {
 
 function fail(err) {
   console.error(err);
-  veilText.textContent = `Could not start: ${err.message}`;
+  const net = /fetch|network|load failed/i.test(String(err && err.message));
+  veilText.textContent = net ? 'The dive data would not load. Check your connection and try again.' : `Could not start: ${err.message}`;
   veil.classList.remove('clear');
+  // once the chart exists, a dive that fails to load must not leave a dead screen over it
+  if (chart && G.regional) setTimeout(() => { if (G.state === 'loading') toChart(); }, 3500);
 }
 
 function readInput() {
@@ -203,7 +216,7 @@ function readInput() {
   input.fwd = k('KeyW') - k('KeyS');
   input.yaw = k('KeyD') - k('KeyA');
   input.side = k('KeyE') - k('KeyQ');
-  input.vert = (k('Space') || k('KeyR')) - (k('ShiftLeft') || k('KeyF'));
+  input.vert = (k('Space') || k('KeyR')) - (k('ShiftLeft') || k('ShiftRight') || k('KeyF'));
   input.pump = k('BracketRight') - k('BracketLeft');
 }
 
@@ -225,8 +238,11 @@ const thumbCanvas = document.createElement('canvas');
 thumbCanvas.width = 384; thumbCanvas.height = 216;
 function grabThumb() {
   try {
-    const g = thumbCanvas.getContext('2d'), w = canvas.width, h = canvas.height, k = 0.56;
-    g.drawImage(canvas, (w * (1 - k)) / 2, (h * (1 - k)) / 2, w * k, h * k, 0, 0, 384, 216);
+    // the middle of the window, cut to the picture's own shape so nothing is squeezed in a tall or wide window
+    const g = thumbCanvas.getContext('2d'), w = canvas.width, h = canvas.height;
+    let sh = h * 0.56, sw = (sh * 16) / 9;
+    if (sw > w) { sw = w; sh = (sw * 9) / 16; }
+    g.drawImage(canvas, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, 384, 216);
     return thumbCanvas.toDataURL('image/jpeg', 0.82);
   } catch (err) { return null; }
 }
@@ -257,7 +273,7 @@ function placeCamera() {
 let last = performance.now(), fpsT = 0, fpsN = 0, fps = 0;
 const _Ed = [0, 0, 0], _Kd = [0, 0, 0];
 
-let perfT = 0, perfN = 0;
+let perfT = 0, perfN = 0, perfBase = null, perfLocked = false;
 function frame(now) {
   requestAnimationFrame(frame);
   const real = (now - last) / 1000;
@@ -271,7 +287,18 @@ function frame(now) {
       const avg = perfT / perfN;
       perfT = 0; perfN = 0;
       let sc = renderer.scale;
-      if (avg > 1 / 42) sc = Math.max(0.5, sc - 0.12); else if (avg < 1 / 57 && sc < 1) sc = Math.min(1, sc + 0.06);
+      if (!perfLocked) {
+        if (avg > 1 / 42) {
+          if (!perfBase) perfBase = { avg, from: sc };
+          if (sc > 0.5) sc = Math.max(0.5, sc - 0.12);
+          // At the floor and no faster than before: it is the display that is slow (a 30-frame cap, a
+          // power-saving mode), not the drawing. Give the sharpness back and leave it alone.
+          else if (avg > perfBase.avg * 0.9) { sc = perfBase.from; perfLocked = true; }
+        } else {
+          perfBase = null;
+          if (avg < 1 / 57 && sc < 1) sc = Math.min(1, sc + 0.06);
+        }
+      }
       if (sc !== renderer.scale) { renderer.scale = sc; resize(); }
     }
   }
@@ -399,7 +426,11 @@ function press(code) {
   else if (code === 'KeyH') phys.toggleHover(s);
   else if (code === 'KeyV') phys.ventBallast(s);
   else if (code === 'KeyB') phys.blowBallast(s);
-  else if (code === 'KeyG') { if (s.descentWeights > 0) phys.dropDescentWeight(s); else phys.dropAscentWeight(s); }
+  else if (code === 'KeyG') {
+    // one press too many while dropping the descent weights must not start the ascent
+    if (s.descentWeights > 0) { phys.dropDescentWeight(s); G.weightT = s.t; }
+    else if (s.t - (G.weightT ?? -99) > 3) phys.dropAscentWeight(s);
+  }
   else if (code === 'KeyN') { hud.sonar.cycleRange(); audio.switch(); }
   else if (code === 'KeyO') { s.sonarOn = !s.sonarOn; audio.switch(); }
   else if (code === 'KeyP') G.shot = true;
@@ -430,7 +461,9 @@ G.zoom = (fx = 0.5, fy = 0.5, k = 1) => {
 };
 
 window.addEventListener('keydown', (e) => {
-  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  // a held Space must not go on to press whichever button a screen has just put the focus on
+  if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (G.state === 'dive' && !G.paused && ['Space', 'Tab', 'BracketLeft', 'BracketRight'].includes(e.code)) e.preventDefault();
   if (screens.open && screens.open !== 'pause') { if (e.code === 'Escape' && screens.open === 'logbook') screens.close(); return; }
   keys.add(e.code);
@@ -440,10 +473,12 @@ window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => keys.clear());
 
 let drag = null;
-canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: 0 }; canvas.setPointerCapture(e.pointerId); audio.start(); });
-canvas.addEventListener('pointerup', () => { if (drag && drag.moved < 5 && G.state === 'dive' && !G.paused) G.shot = true; drag = null; });
+canvas.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, moved: 0 }; canvas.setPointerCapture(e.pointerId); audio.start(); });
+canvas.addEventListener('pointerup', (e) => { if (e.button === 0 && drag && drag.moved < 5 && G.state === 'dive' && !G.paused) G.shot = true; drag = null; });
+canvas.addEventListener('pointercancel', () => { drag = null; });
 canvas.addEventListener('pointermove', (e) => {
   if (!drag) return;
+  if (e.pointerType === 'mouse' && !(e.buttons & 1)) { drag = null; return; }      // the button came up somewhere we did not see
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
   if (G.view === 'pilot') {

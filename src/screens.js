@@ -8,7 +8,7 @@ const btn = (label, cls, fn) => { const b = el('button', `btn ${cls || ''}`.trim
 const KEYS = [
   ['W S', 'forward and back'], ['A D', 'turn'], ['Q E', 'slide sideways'], ['R F', 'up and down (Space and Shift also work)'],
   ['H', 'hold this depth'], ['[ ]', 'pump the trim tank: lighter, heavier'], ['V', 'vent the ballast tanks to dive'], ['B', 'blow the tanks (above 40 m only)'],
-  ['G', 'drop a weight'], ['L', 'lamps: off, floods, floods and spot'], ['P', 'photograph what is in the brackets'], ['N', 'sonar range'],
+  ['G', 'drop a weight'], ['L', 'lamps: off, floods, floods and spot'], ['P', 'photograph what is in the brackets'], ['N', 'sonar range'], ['O', 'sonar on and off'],
   ['C', 'outside camera'], ['T', 'run the clock faster'], ['M', 'sound on and off'], ['Esc', 'pause'],
 ];
 
@@ -53,10 +53,10 @@ export class Screens {
   report(r, { onChart, onAgain }) {
     const s = this.mount('report', true);
     s.append(el('h1', '', r.site.name));
-    const how = r.entry.surfaced ? 'Back on the surface.' : `You ended the dive ${metres(r.maxDepth > 5 ? r.maxDepth : 0)} metres down.`;
+    const how = r.entry.surfaced ? 'Back on the surface.' : (r.endDepth > 5 ? `You ended the dive ${metres(r.endDepth)} metres down.` : 'You ended the dive at the surface.');
     s.append(el('p', 'lede', `${how} ${r.entry.complete ? 'Every task done.' : `${r.tasks.filter((t) => t.done).length} of ${r.tasks.length} tasks done.`}`));
     const stats = el('div', 'stats');
-    const h = Math.floor(r.duration / 3600), m = Math.round((r.duration % 3600) / 60);
+    const mins = Math.round(r.duration / 60), h = Math.floor(mins / 60), m = mins % 60;      // round first: never '1 h 60 min'
     const stat = (v, label) => { const d = el('div'); d.append(el('b', '', v), document.createTextNode(label)); stats.append(d); };
     stat(`${metres(r.maxDepth)} m`, 'deepest point');
     stat(h ? `${h} h ${m} min` : `${m} min`, 'in the water');

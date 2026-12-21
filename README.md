@@ -45,7 +45,7 @@ Drag the mouse to look around.
   aside, so it changes with depth. You sink on steel weights and drop them to stop, the way real
   research subs do. Ballast tanks cannot be blown at depth. If the battery dies, the weights release.
 - **The places.** The whale was found on 6 February 2002 at 2,891 m. The container fell from the
-  *Med Taipei* on 26 February 2004 and was found at 1,281 m. Clam Field is a seep at 875 to 920 m.
+  *Med Taipei* in February 2004 and was found at 1,281 m. Clam Field is a seep at 875 to 920 m.
 - **The animals.** Every species in the logbook is one recorded in Monterey Bay, and each appears at
   depths its entry gives. The facts in the logbook come from the sources listed below.
 - **The sonar.** Each beam is traced over the real terrain, so slopes that face you echo brightly and

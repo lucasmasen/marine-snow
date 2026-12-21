@@ -178,6 +178,80 @@ test('the seabed stops the sub and hard landings hurt', () => {
   assert.ok(hard.y >= -300 + SUB.skid - 1e-6);
 });
 
+function neutralAt(depth, env) {
+  const s = submerged(depth); s.descentWeights = 0;
+  for (let i = 0; i < 40; i++) s.vb = Math.min(SUB.vbCapacity, Math.max(0, s.vb + netBuoyancyKg(s)));
+  return s;
+}
+
+test('dropping an ascent weight lets go of depth hold, so the sub comes up', () => {
+  const s = neutralAt(1200);
+  toggleHover(s);
+  run(s, 120);
+  near(depthOf(s), 1200, 1.5, 'holding');
+  dropAscentWeight(s);
+  assert.equal(s.hover, false, 'hold released');
+  run(s, 120);
+  assert.ok(s.vy > 0.2 && depthOf(s) < 1185, `rising: vy ${s.vy}, depth ${depthOf(s)}`);
+});
+
+test('a stop on the way up does not strand the sub: releasing the hold clears the water it took on', () => {
+  const s = neutralAt(1200);
+  dropAscentWeight(s);
+  run(s, 60);
+  toggleHover(s);                       // stop to look at something
+  run(s, 300);
+  assert.ok(Math.abs(s.vy) < 0.05, `held, vy ${s.vy}`);
+  toggleHover(s);                       // carry on
+  run(s, 240);
+  assert.ok(s.vy > 0.2, `rising again at ${s.vy}`);
+});
+
+test('depth hold stops a fast ascent, even with both weights gone', () => {
+  const s = neutralAt(1200);
+  dropAscentWeight(s); dropAscentWeight(s);
+  run(s, 60);
+  assert.ok(s.vy > 0.5, `rising fast: ${s.vy}`);
+  toggleHover(s);
+  const want = -s.hoverY;
+  run(s, 200);
+  assert.ok(Math.abs(s.vy) < 0.03, `stopped, vy ${s.vy}`);
+  near(depthOf(s), want, 2, 'back at the hold depth');
+});
+
+test('depth hold does not pin the sub to the seabed', () => {
+  const env = { heightAt: () => -300 };
+  const s = neutralAt(298.5);
+  const vb0 = s.vb;
+  s.hover = true; s.hoverY = -300.5;      // a hold depth below the mud, as after flying into rising ground
+  run(s, 300, {}, env);
+  assert.ok(s.grounded, 'resting on the bottom');
+  assert.ok(s.vb < vb0 + 15, `trim tank did not flood (${vb0.toFixed(0)} -> ${s.vb.toFixed(0)})`);
+  run(s, 30, { vert: 1 }, env);
+  assert.ok(s.altitude > 0.5, `lifts off under thrust, altitude ${s.altitude}`);
+});
+
+test('with every weight gone the sub floats, however full the trim tank', () => {
+  for (const depth of [3, 60, 900, 2891]) {
+    const s = submerged(depth); s.descentWeights = 0; s.ascentWeights = 0; s.vb = SUB.vbCapacity;
+    assert.ok(netBuoyancyKg(s) > 10, `light at ${depth} m: ${netBuoyancyKg(s).toFixed(1)} kg`);
+  }
+});
+
+test('driving down onto the seabed as the pilot is told to is a touchdown, not a crash', () => {
+  const env = { heightAt: () => -300 };
+  const s = neutralAt(285); s.vb += 26;
+  run(s, 120, { vert: -1 }, env);
+  assert.ok(s.grounded, 'landed');
+  assert.equal(s.hull, 100, 'no damage');
+});
+
+test('depth hold cannot be switched on with a flat battery', () => {
+  const s = neutralAt(500); s.battery = 0;
+  assert.equal(toggleHover(s), false);
+  assert.equal(s.hover, false);
+});
+
 test('the battery drains and fails safe', () => {
   const s = submerged(800); s.descentWeights = 0;
   run(s, 600, { fwd: 1 });

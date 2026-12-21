@@ -10,7 +10,8 @@ export const SUB = {
   baseMass: 9000,            // kg. Vehicle, crew and fixed gear, without droppable weights or ballast water
   descentWeightKg: 100,      // each. Two carried; dropped to stop the descent
   ascentWeightKg: 100,       // each. Two carried; dropped to start the ascent
-  vbCapacity: 400,           // kg of seawater the variable ballast tanks hold
+  vbCapacity: 300,           // kg of seawater the variable ballast tanks hold. Less than the lift left with every
+                             // weight gone, so a sub that has lost power still floats home with the tanks full
   vbRate: 5,                 // kg/s pump rate
   mbtLift: 650,              // kg of lift from air in the main ballast tanks (surface freeboard)
   mbtVentTime: 12,           // s to flood
@@ -31,7 +32,8 @@ export const SUB = {
   lightsKW: [0, 0.35, 1.1],
   thrFwdKW: 5.0, thrSideKW: 2.2, thrVertKW: 3.0, thrYawKW: 1.2, pumpKW: 0.7, sonarKW: 0.12,
   lifeSupportHours: 72,
-  safeLanding: 0.42,          // m/s. Touch down faster than this and the frame takes damage
+  safeLanding: 0.5,           // m/s. Touch down faster than this and the frame takes damage. Driving down at full
+                              // thrust, a few kilograms heavy, lands at about 0.44
   // shape, metres from the vehicle origin
   skid: 1.35, top: 1.55, noseReach: 2.3, sideReach: 1.45, height: 3.0,
 };
@@ -53,7 +55,7 @@ export function createSub(x = 0, z = 0, heading = 0) {
     mbt: 1, mbtTarget: 1,
     battery: SUB.batteryKWh, lights: 2, sonarOn: true, powerKW: 0, dead: false,
     hull: 100, grounded: false, altitude: Infinity,
-    hover: false, hoverY: 0,
+    hover: false, hoverY: 0, vbHome: null,
     t: 0, maxDepth: 0, distance: 0, impacts: 0,
     log: [], _logT: 0, events: [],
   };
@@ -91,9 +93,14 @@ export function dropDescentWeight(s) {
 export function dropAscentWeight(s) {
   if (s.ascentWeights <= 0) return false;
   s.ascentWeights--; s.events.push({ type: 'weight', kind: 'ascent', left: s.ascentWeights });
+  // The ascent has begun. Remember how much trim water was aboard, and let go of depth hold: left on,
+  // the autopilot would pump in the weight just dropped and keep the sub exactly where it was.
+  if (s.vbHome === null) s.vbHome = s.vb;
+  if (s.hover) { s.hover = false; s.events.push({ type: 'hover', on: false, auto: true }); }
   return true;
 }
 export function toggleHover(s) {
+  if (!s.hover && (s.battery <= 0 || s.dead)) return false;      // nothing to hold it with
   s.hover = !s.hover; s.hoverY = s.y;
   s.events.push({ type: 'hover', on: s.hover });
   return s.hover;
@@ -122,8 +129,16 @@ export function stepSub(s, input, dt, env) {
       const err = s.hoverY - s.y;
       cV = clamp(err * 0.9 - s.vy * 3.2, -1, 1);
       // trim the ballast so the thrusters do not have to hold the load
-      if (pump === 0 && Math.abs(s.thrV) > 0.12 && Math.abs(err) < 3) pump = s.thrV > 0 ? -1 : 1;
+      // (not while the skids rest on the bottom: the ground is carrying the load, and pumping against it
+      // would fill the tank and pin the sub)
+      // Far from the hold depth it trims too, whenever the thrusters are working and still not closing
+      // on it: a sub much too light or too heavy would otherwise drift away for ever at full thrust.
+      const closing = Math.sign(err) * s.vy;
+      if (pump === 0 && !s.grounded && Math.abs(s.thrV) > 0.12 && (Math.abs(err) < 3 || closing < 0.05)) pump = s.thrV > 0 ? -1 : 1;
     }
+  } else if (powered && pump === 0 && s.vbHome !== null && s.vb > s.vbHome) {
+    // On the way up with the hold released: pump out whatever a stop took on, so the sub goes on rising.
+    pump = -1;
   }
 
   const k = Math.min(1, dt / SUB.thrusterLag);
@@ -186,6 +201,7 @@ export function stepSub(s, input, dt, env) {
     if (s.y < floor) {
       const hit = -s.vy;
       s.y = floor;
+      if (s.hover && s.hoverY < floor) s.hoverY = floor;      // never hold a depth that is under the mud
       if (hit > SUB.safeLanding) {
         const dmg = Math.min(40, (hit - SUB.safeLanding) * 60);
         s.hull = Math.max(0, s.hull - dmg); s.impacts++;

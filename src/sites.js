@@ -3,17 +3,17 @@
 export const SITES = [
   {
     id: 'wall', grid: 'wall', name: 'The canyon wall', lon: -121.9275, lat: 36.7925,
-    targetDepth: 424, region: 'Upper canyon, 8 km off Moss Landing',
+    targetDepth: 424, region: 'Upper canyon, 13 km off Moss Landing',
     kicker: 'Twilight zone',
     brief: 'Near its head the canyon cuts into bedded rock. Find the wall, and photograph what lives on it.',
     start: { dx: -70, dz: 95 }, exact: false,
   },
   {
-    id: 'clamfield', grid: 'clamfield', name: 'Clam Field', lon: -122.0333, lat: 36.7333,
+    id: 'clamfield', grid: 'clamfield', name: 'Clam Field', lon: -122.0333, lat: 36.7327,
     targetDepth: 900, region: 'Western canyon wall',
     kicker: 'Cold seep',
     brief: 'Fluid rich in sulphide and methane leaks from the wall here. Clams that farm bacteria in their gills live on it, in the dark, without the sun.',
-    start: { dx: 110, dz: -80 }, exact: true,
+    start: { dx: -117, dz: -68 }, exact: true,
   },
   {
     id: 'container', grid: 'container', name: 'The lost container', lon: -122.2746, lat: 36.6838,
@@ -24,9 +24,9 @@ export const SITES = [
   },
   {
     id: 'whalefall', grid: 'whalefall', name: 'The whale fall', lon: -122.4333, lat: 36.6133,
-    targetDepth: 2891, region: 'Canyon axis, 31 km offshore',
+    targetDepth: 2891, region: 'Lower canyon axis',
     kicker: 'Midnight zone',
-    brief: 'A young gray whale came to rest on the canyon floor. In 2002 it gave science a new kind of animal: worms with no mouth and no gut that eat bone.',
+    brief: 'A gray whale came to rest on the canyon floor. In 2002 it gave science a new kind of animal: worms with no mouth and no gut that eat bone.',
     start: { dx: 120, dz: 100 }, exact: true,
   },
 ];

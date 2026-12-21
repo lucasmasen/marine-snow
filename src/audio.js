@@ -1,5 +1,7 @@
 // Every sound is synthesised: there are no audio files. What you hear is what a pilot hears
 // inside the sphere: fans, thruster whine carried through the frame, the sonar, the hull settling.
+import { soundSpeedAt } from './ocean.js';
+
 export class Audio {
   constructor() { this.ctx = null; this.muted = false; this.pingT = 0; this.creakT = 6; this.ready = false; }
 
@@ -82,9 +84,9 @@ export class Audio {
   }
 
   // Sonar: a chirp out, and its echo back after the real two-way travel time in sea water.
-  ping(rangeM) {
+  ping(rangeM, c = 1500) {
     this.tone(6200, 0.09, 0.05, { to: 6900, wet: 0.5 });
-    if (rangeM < 400) this.tone(6500, 0.16, 0.022 * Math.max(0.25, 1 - rangeM / 200), { wet: 0.9, when: (2 * rangeM) / 1500 });
+    if (rangeM < 400) this.tone(6500, 0.16, 0.022 * Math.max(0.25, 1 - rangeM / 200), { wet: 0.9, when: (2 * rangeM) / c });
   }
   radio(voice) { if (voice) { this.burst(1900, 5, 0.07, 0.05); this.tone(1320, 0.07, 0.035, { type: 'square', when: 0.07 }); } else this.tone(880, 0.18, 0.018, { wet: 0.4 }); }
   chime() { this.tone(660, 0.5, 0.05, { wet: 0.5 }); this.tone(990, 0.7, 0.04, { wet: 0.6, when: 0.12 }); }
@@ -119,7 +121,7 @@ export class Audio {
 
     if (st.sonarOn && st.powered) {
       this.pingT -= st.dt;
-      if (this.pingT <= 0) { this.pingT = 2.6; this.ping(Math.min(st.sonarNearest, 500)); }
+      if (this.pingT <= 0) { this.pingT = 2.6; this.ping(Math.min(st.sonarNearest, 500), soundSpeedAt(st.depth)); }
     }
     // the hull takes up the load as the pressure changes
     this.creakT -= st.dt * (0.25 + Math.min(4, Math.abs(st.vy) * 6));

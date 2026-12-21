@@ -39,6 +39,8 @@ export class Chart {
     this.logBtn = el('button');
     this.logBtn.type = 'button';
     this.logBtn.addEventListener('click', () => this.onLogbook());
+    // shown only where there is no mouse or keyboard to fly with (see the stylesheet)
+    foot.append(el('p', 'touch-note', 'Otter is flown from a keyboard. On a phone or tablet you can read the chart and the logbook; to dive, open this page on a computer.'));
     foot.append(this.logBtn, el('div', 'credit', 'Soundings in metres, from NOAA National Centers for Environmental Information. Not to be used for navigation.'));
     car.append(foot);
     root.append(car, this.map);
