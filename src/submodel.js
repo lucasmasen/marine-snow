@@ -8,11 +8,11 @@ const DEG = Math.PI / 180;
 
 // Lamp fit: where each lamp sits, where it points, how wide it throws, how bright (kilocandela).
 export const LAMPS = [
-  { name: 'port flood', pos: [-1.28, 1.2, -1.5], yaw: 5, pitch: -30, angle: 58, penumbra: 0.7, kcd: 14, shadow: true },
-  { name: 'starboard flood', pos: [1.28, 1.2, -1.5], yaw: -5, pitch: -30, angle: 58, penumbra: 0.7, kcd: 14, shadow: true },
+  { name: 'port flood', pos: [-1.28, 1.2, -1.5], yaw: 5, pitch: -23, angle: 58, penumbra: 0.7, kcd: 14, shadow: true },
+  { name: 'starboard flood', pos: [1.28, 1.2, -1.5], yaw: -5, pitch: -23, angle: 58, penumbra: 0.7, kcd: 14, shadow: true },
   { name: 'spot', pos: [0, 1.5, -1.5], yaw: 0, pitch: -9, angle: 15, penumbra: 0.6, kcd: 34, shadow: false },
 ];
-const LAMP_COLOR = new THREE.Color(1.0, 0.965, 0.90);
+const LAMP_COLOR = new THREE.Color(1.0, 0.975, 0.94);
 const LEVELS = [0, 0.3, 1];
 
 function tube(a, b, r, mat, seg = 10) {

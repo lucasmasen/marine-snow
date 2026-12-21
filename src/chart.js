@@ -76,7 +76,7 @@ export class Chart {
     full.addEventListener('click', () => this.onDive(s, false));
     const quick = el('button', 'btn quiet', 'Start near the bottom');
     quick.type = 'button';
-    quick.append(el('small', '', 'Skip the descent and begin six metres above the seabed.'));
+    quick.append(el('small', '', 'Skip the descent and begin just above the seabed.'));
     quick.addEventListener('click', () => this.onDive(s, true));
     go.append(full, quick);
     b.append(go);

@@ -24,6 +24,7 @@ const canvas = document.getElementById('view');
 const debugEl = document.getElementById('debug');
 const veil = document.getElementById('veil'), veilText = document.getElementById('veil-text');
 const hud = new Hud(document.getElementById('ui'));
+if (params.has('clean')) document.getElementById('ui').style.opacity = '0';      // screenshots without instruments
 const screens = new Screens(document.getElementById('overlay'));
 const audio = new Audio();
 const book = loadLogbook();
@@ -133,7 +134,7 @@ async function startDive(site, opts = {}) {
   const s = G.sub = phys.createSub(sx, sz, heading);
   if (opts.atBottom) {
     s.mbt = 0; s.mbtTarget = 0; s.descentWeights = 0;
-    s.y = G.seabed.height(sx, sz) + phys.SUB.skid + 6;
+    s.y = G.seabed.height(sx, sz) + phys.SUB.skid + 3.2;
     s.vb = phys.SUB.trimVb;
     // trim to neutral at this depth
     for (let i = 0; i < 40; i++) s.vb = Math.min(phys.SUB.vbCapacity, Math.max(0, s.vb + phys.netBuoyancyKg(s)));
@@ -149,7 +150,7 @@ async function startDive(site, opts = {}) {
   G.model = buildSub();
   scene.add(G.model.root);
   G.terrain.prime(s.x, s.z);
-  G.warp = 1; G.paused = false; G.view = 'pilot'; G.lookYaw = 0; G.lookPitch = opts.atBottom ? -0.12 : 0; G.endT = 0; G.shot = false;
+  G.warp = 1; G.paused = false; G.view = 'pilot'; G.lookYaw = 0; G.lookPitch = opts.atBottom ? -0.2 : 0; G.endT = 0; G.shot = false;
   hud.setSite(site, -G.seabed.height(0, 0));
   G.mission = new Mission({ site, hud, sub: s, targets: G.targets, life: G.life, seabed: G.seabed, atBottom: !!opts.atBottom, book, audio });
   chart.hide();
@@ -337,7 +338,7 @@ function tick(dt) {
   // colour adaptation: under the lamps the eye pulls back some of the red the water took
   const ambLum = _Ed[1] * 0.02, lampLum = lampOn * 0.05;
   const k = lampLum / (lampLum + ambLum + 1e-6);
-  _wb[0] = 1 + 1.25 * k; _wb[1] = 1; _wb[2] = 1 - 0.2 * k;
+  _wb[0] = 1 + 1.25 * k; _wb[1] = 1; _wb[2] = 1 - 0.04 * k;
   renderer.render(scene, postScene, camera, {
     Ed: _Ed, Kd: _Kd, rays: Math.max(0, 1 - depth / 90), port: G.view === 'pilot' ? 1 : 0,
     flash: G.flash, fade: G.fade, march: 34, wb: _wb,

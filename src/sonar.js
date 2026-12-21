@@ -85,7 +85,9 @@ export class Sonar {
 
   // waypoint: { bearing (rad, relative to the bow, + to starboard), range (m) } or null
   draw(waypoint, on = true) {
+    if (!this.canvas.clientWidth || !this.canvas.clientHeight) return;      // panel hidden
     this.layout();
+    if (!(this.rad > 8)) return;
     const { ctx, w, h, lut, img, palette, buf, dpr } = this;
     const d = img.data;
     for (let i = 0; i < lut.length; i++) {
