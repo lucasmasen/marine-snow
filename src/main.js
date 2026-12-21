@@ -287,7 +287,7 @@ function frame(now) {
   fpsT += real; fpsN++;
   if (fpsT > 0.5) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; }
   // keep the picture smooth: trade a little sharpness when the machine cannot keep up
-  if (settings.quality === 'auto' && real < 0.1 && G.state === 'dive' && !G.paused) {
+  if (settings.quality === 'auto' && real < 0.1 && G.state === 'dive' && !G.paused && !params.has('debug')) {
     perfT += real; perfN++;
     if (perfT >= 2) {
       const avg = perfT / perfN;

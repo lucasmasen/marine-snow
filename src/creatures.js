@@ -234,16 +234,60 @@ export function boulder(seed = 7) {
   return g;
 }
 
+// Serpulid tube worms: chalk-white tubes that wander over the steel like dropped string. Each lifts its
+// mouth clear of the surface and holds a small red crown of feeding tentacles into the current.
 export function tubeWorm(seed = 8) {
   const r = rng(seed), parts = [];
   for (let i = 0; i < 5; i++) {
-    const x = (r() - 0.5) * 0.05, z = (r() - 0.5) * 0.05, L = 0.03 + r() * 0.04, lean = (r() - 0.5) * 0.03;
-    parts.push(paint(tubeAlong([V(x, 0, z), V(x + lean, L * 0.6, z + lean), V(x + lean * 2.2, L, z - lean)], 0.0035, 5, false), 0xe9e6dc));
-    const crown = new THREE.ConeGeometry(0.009, 0.012, 7, 1, true);
-    place(crown, x + lean * 2.2, L + 0.004, z - lean, Math.PI);
-    parts.push(paint(crown, 0xc4472a));
+    let x = (r() - 0.5) * 0.05, z = (r() - 0.5) * 0.05, th = r() * 6.28;
+    const steps = 5 + Math.floor(r() * 3), step = 0.0075 + r() * 0.0045, wig = 0.45 + r() * 0.6, ph = r() * 6.28;
+    const pts = [];
+    for (let k = 0; k < steps; k++) {
+      pts.push(V(x, 0.003, z));
+      th += Math.sin(ph + k * 1.3) * wig + (r() - 0.5) * 0.5;
+      x += Math.cos(th) * step; z += Math.sin(th) * step;
+    }
+    // the open end of the tube turns up off the surface
+    const lift = 0.011 + r() * 0.015;
+    pts.push(V(x, 0.003 + lift * 0.4, z));
+    x += Math.cos(th) * step * 0.45; z += Math.sin(th) * step * 0.45;
+    pts.push(V(x, 0.003 + lift, z));
+    // chalk white, greyer with silt along the older end that lies on the steel
+    parts.push(paint(tubeAlong(pts, (t) => 0.002 + 0.0016 * t, 4, false), 0xb9b6a8, 0xf1eee2, 0.002, 0.012));
+    parts.push(crownOfTentacles(x, 0.003 + lift, z, 0.007 + r() * 0.003, r() * 6.28));
   }
   return merge(parts);
+}
+
+// A feeding crown seen as the pilot sees it: a shallow funnel with a toothed rim, dark at the throat.
+function crownOfTentacles(x, y, z, rad, turn) {
+  const N = 12, h = rad * 1.15, pos = [], col = [];
+  const throat = new THREE.Color(0x5e1a12), mid = new THREE.Color(0xb63a22), tip = new THREE.Color(0xf08a5c);
+  const ring = [];
+  for (let k = 0; k < N; k++) {
+    const a = turn + (k / N) * Math.PI * 2, rr = k % 2 ? rad * 0.5 : rad;
+    ring.push([x + Math.cos(a) * rr, y + (k % 2 ? h * 0.75 : h), z + Math.sin(a) * rr]);
+  }
+  const A = [x, y - 0.001, z], T = [x, y + h * 0.35, z];
+  const tri = (p, q, s, cp, cq, cs, outward) => {
+    // keep the face pointing the way it should, whichever way round the points came
+    const ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], vx = s[0] - p[0], vy = s[1] - p[1], vz = s[2] - p[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const mx = (p[0] + q[0] + s[0]) / 3 - x, mz = (p[2] + q[2] + s[2]) / 3 - z;
+    const facing = outward ? nx * mx + nz * mz : ny;        // away from the axis, or upward
+    const order = facing >= 0 ? [[p, cp], [q, cq], [s, cs]] : [[p, cp], [s, cs], [q, cq]];
+    for (const [v, c] of order) { pos.push(v[0], v[1], v[2]); col.push(c.r, c.g, c.b); }
+  };
+  for (let k = 0; k < N; k++) {
+    const p = ring[k], q = ring[(k + 1) % N], cp = k % 2 ? mid : tip, cq = k % 2 ? tip : mid;
+    tri(A, p, q, mid, cp, cq, true);          // the outside of the funnel
+    tri(T, p, q, throat, cp, cq, false);      // looking down into it
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
 }
 
 export function scallop() {
