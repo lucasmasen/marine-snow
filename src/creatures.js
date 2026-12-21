@@ -602,6 +602,84 @@ export function siphonophore(len, bells, bellR, color) {
   return merge(parts);
 }
 
+// Praya dubia, the giant siphonophore: two soft swimming bells pressed side by side (and no float:
+// that is its smaller cousin), then a slack stem many metres long. Every few centimetres along the
+// stem hangs one unit of the colony: a clear helmet, a pale feeding body, and one fine tentacle that
+// reaches out and droops, beaded with stinging batteries. The youngest units are just behind the bells.
+export function praya(len = 9) {
+  const r = rng(907), parts = [];
+  // The water sways the stem by height. A part that hangs from the stem carries, per vertex, how far up
+  // its root is, so it sways with the point it grows from and trails a little behind it.
+  const hang = (geo, rootY = null, lag = 0.12) => {
+    const p = geo.attributes.position, arr = new Float32Array(p.count);
+    if (rootY !== null) for (let i = 0; i < p.count; i++) arr[i] = (rootY - p.getY(i)) * (1 - lag);
+    geo.setAttribute('aHang', new THREE.BufferAttribute(arr, 1));
+    return geo;
+  };
+  for (const [sx, R, H, y, tilt] of [[-1, 0.046, 0.15, -0.075, 0.2], [1, 0.04, 0.125, -0.094, -0.24]]) {
+    // a swimming bell: fuller toward the back, where it is cut off nearly square and the water leaves
+    const outer = new THREE.SphereGeometry(1, 14, 10), p = outer.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const yy = p.getY(i);
+      if (yy < 0) { const w = 1 + 0.26 * Math.sin(-yy * Math.PI); p.setXYZ(i, p.getX(i) * w, yy * 0.8, p.getZ(i) * w); }
+    }
+    outer.computeVertexNormals();
+    place(outer, sx * R * 0.84, y, 0, 0, 0, tilt, [R, H / 2, R * 0.88]);
+    paint(outer, 0xc8e4f4);
+    parts.push(hang(anim(outer, () => [0.7, 0, 4])));
+    // the muscular sac inside it that does the swimming
+    const sac = new THREE.SphereGeometry(1, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.78);
+    place(sac, sx * R * 0.84 + Math.sin(tilt) * H * 0.1, y - H * 0.1, 0, 0, 0, tilt, [R * 0.6, H * 0.3, R * 0.55]);
+    paint(sac, 0x9fcbe6);
+    parts.push(hang(anim(sac, () => [1, 0, 0])));
+  }
+  // the stem hangs in long lazy curves that open out toward the tail
+  const head = 0.1, N = 150, stem = [];
+  for (let k = 0; k <= N; k++) {
+    const t = k / N;
+    const near = Math.min(1, t * 9);      // towed straight just behind the bells
+    stem.push(V(0.62 * Math.sin(t * 2.7 + 0.3) * Math.pow(t, 0.8) + 0.07 * Math.sin(t * 11) * t + 0.035 * Math.sin(t * 27 + 1) * near, -head - t * (len - head),
+      0.5 * Math.sin(t * 2.0 + 1.4) * Math.pow(t, 0.9) * near + 0.06 * Math.cos(t * 8.5) * t + 0.03 * Math.cos(t * 21) * near));
+  }
+  const along = (pts, u, out) => { const f = Math.min(pts.length - 1.001, Math.max(0, u * (pts.length - 1))), i = Math.floor(f); return out.copy(pts[i]).lerp(pts[i + 1], f - i); };
+  const sg = tubeAlong(stem, (t) => 0.0044 - 0.0016 * t, 5, false, true);
+  paint(sg, 0xdfeef6);
+  parts.push(hang(anim(sg, (x, y) => [0, Math.min(1, Math.max(0, (-y - head) / (len - head))), 0])));
+  const UNITS = 190, GOLD = 2.39996, p = new THREE.Vector3(), q = new THREE.Vector3();
+  for (let g = 0; g < UNITS; g++) {
+    const t = 0.012 + 0.98 * (g + 0.6 * r()) / UNITS;
+    along(stem, t, p);
+    const grow = Math.min(1, 0.32 + t * 6);
+    const a = g * GOLD + (r() - 0.5) * 0.9, ox = Math.cos(a), oz = Math.sin(a);
+    const bract = new THREE.SphereGeometry(1, 6, 4);
+    place(bract, p.x - ox * 0.014 * grow, p.y + 0.004, p.z - oz * 0.014 * grow, (r() - 0.5) * 0.8, -a, (r() - 0.5) * 0.8, [0.03 * grow, 0.021 * grow, 0.024 * grow]);
+    paint(bract, 0xcfe8f6);
+    parts.push(hang(anim(bract, () => [0, t, 4]), p.y));
+    const body = new THREE.SphereGeometry(1, 5, 4);
+    place(body, p.x + ox * 0.013 * grow, p.y - 0.018 * grow, p.z + oz * 0.013 * grow, 0, -a, 0.5, [0.009 * grow, 0.024 * grow, 0.009 * grow]);
+    paint(body, 0xf0d27a);
+    parts.push(hang(anim(body, () => [0, t, 3]), p.y));
+    // The tentacle reaches out, then gives up and hangs. About one in three is drawn in short.
+    const fishing = r() > 0.36, reach = 0.2 + 0.65 * r(), bend = 1.3 + 1.2 * r();
+    const L = (fishing ? 0.28 + 0.45 * r() : 0.05 + 0.05 * r()) * grow, droop = 0.75 + 0.5 * r(), pts = [];
+    for (let k = 0; k <= 7; k++) {
+      const u = k / 7, out = L * reach * (1 - Math.pow(1 - u, 2.2)), fall = L * droop * Math.pow(u, bend), curl = Math.sin(u * 6 + g * 1.7) * 0.09 * u * L;
+      pts.push(V(p.x + ox * out - oz * curl, p.y - 0.02 * grow - fall, p.z + oz * out + ox * curl));
+    }
+    const tent = tubeAlong(pts, (u) => 0.0024 - 0.0012 * u, 3, false, true);
+    paint(tent, 0xd7ebf5);
+    parts.push(hang(anim(tent, () => [0, t, 0]), p.y));
+    for (let b = 0; b < (fishing ? 4 : 1); b++) {
+      along(pts, fishing ? 0.32 + 0.2 * b + 0.08 * r() : 0.9, q);
+      const bead = new THREE.OctahedronGeometry(0.0046 * (0.8 + 0.5 * r()));
+      place(bead, q.x, q.y - 0.005, q.z, r() * 3, r() * 3, 0, [1, 1.7, 1]);
+      paint(bead, 0xf0e2b4);
+      parts.push(hang(anim(bead, () => [0, t, 0]), p.y));
+    }
+  }
+  return merge(parts);
+}
+
 export function vampireSquid() {
   const parts = [];
   const mantle = lathe([[0.0005, 0.2], [0.03, 0.19], [0.055, 0.15], [0.064, 0.09], [0.06, 0.04], [0.05, 0]], 18);

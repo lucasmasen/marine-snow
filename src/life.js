@@ -33,6 +33,7 @@ function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide
 
 const JELLY_VERT = /* glsl */ `
 attribute vec3 aAnim;
+attribute float aHang;      // metres up to the point a hanging part grows from; 0 for everything else
 uniform float uTime, uPhase, uPulse, uSway;
 varying vec3 vWorld, vNrm, vCol;
 varying float vViewZ, vKind, vBeat;
@@ -43,8 +44,9 @@ void main() {
   p.xz *= sq;
   p.y += aAnim.x * 0.06 * beat * length(position.xz);
   float s = aAnim.y * aAnim.y;
-  p.x += s * sin(uTime * 0.9 + uPhase + position.y * 5.0) * uSway;
-  p.z += s * cos(uTime * 0.7 + uPhase * 1.7 + position.y * 4.0) * uSway;
+  float hy = position.y + aHang;      // a hanging part sways with its root, not with its own height
+  p.x += s * sin(uTime * 0.9 + uPhase + hy * 5.0) * uSway;
+  p.z += s * cos(uTime * 0.7 + uPhase * 1.7 + hy * 4.0) * uSway;
   p.y += s * beat * uSway * 0.4;
   vec4 w = modelMatrix * vec4(p, 1.0);
   vWorld = w.xyz;
@@ -108,7 +110,7 @@ void main() {
 }`;
 
 function jellyMaterial(opts) {
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     vertexShader: JELLY_VERT, fragmentShader: JELLY_FRAG, vertexColors: true,
     uniforms: {
       ...lampUniforms(), ...depthUniforms(), uTime: W.uTime, uExpose: W.uExpose,
@@ -118,6 +120,8 @@ function jellyMaterial(opts) {
     transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   });
+  mat.defaultAttributeValues.aHang = [0, 0];      // most animals have no hanging parts and carry no such attribute
+  return mat;
 }
 
 // ---- seafloor scatter ----------------------------------------------------------------------
@@ -231,7 +235,7 @@ export class Life {
       nettle: { make: C.seaNettle, pulse: 2.2, sway: 0.09, opacity: 0.55, scale: [0.8, 1.5], glow: 0, speed: 0.05, r: 0.5 },
       larvacean: { make: C.larvaceanHouse, pulse: 0.5, sway: 0.03, opacity: 0.25, scale: [0.7, 1.3], glow: 0, speed: 0.01, r: 0.6 },
       nanomia: { make: () => C.siphonophore(0.28, 8, 0.011, 0xcfe6f2), pulse: 5, sway: 0.03, opacity: 0.5, scale: [0.8, 1.2], glow: 0.03, speed: 0.08, r: 0.3 },
-      praya: { make: () => C.siphonophore(9, 2, 0.07, 0xbfe0f5), pulse: 1.2, sway: 0.5, opacity: 0.45, scale: [0.8, 1.4], glow: 0.06, speed: 0.03, r: 3, drop: 9 },
+      praya: { make: C.praya, pulse: 1.2, sway: 0.12, opacity: 0.45, scale: [0.8, 1.4], glow: 0.06, speed: 0.03, r: 3, drop: 9.5 },
       comb: { make: C.combJelly, pulse: 0.8, sway: 0, opacity: 0.4, scale: [0.6, 1.05], glow: 0, speed: 0.02, r: 0.2 },
       helmet: { make: C.helmetJelly, pulse: 1.5, sway: 0.03, opacity: 0.75, scale: [0.7, 1.4], glow: 0.08, speed: 0.04, r: 0.3 },
       atolla: { make: C.atolla, pulse: 2.4, sway: 0.06, opacity: 0.8, scale: [0.8, 1.1], glow: 0.1, speed: 0.04, r: 0.25 },
