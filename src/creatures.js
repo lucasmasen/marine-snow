@@ -1,7 +1,7 @@
 // Every animal in the game, modelled from code. Sizes are in metres and follow published figures
 // where the species entry gives one. Each builder returns one merged geometry with vertex colours.
 import * as THREE from '../vendor/three.module.js';
-import { paint, place, merge, tubeAlong, lathe, ribbon, roughen, V } from './geo.js';
+import { paint, place, merge, tubeAlong, lathe, ribbon, roughen, smooth, V } from './geo.js';
 import { rng, gnoise } from './noise.js';
 
 const noise3 = (x, y, z) => gnoise(x + z * 0.7, y - z * 0.4, 3);
@@ -213,12 +213,25 @@ export function featherStar(seed = 6) {
   return merge(parts);
 }
 
+// A block fallen from the canyon wall: grey-brown mudstone, worn round, with mud settled on its top.
 export function boulder(seed = 7) {
-  const g = new THREE.IcosahedronGeometry(1, 3);
+  const g = new THREE.IcosahedronGeometry(1, 4);
   const s = seed * 3.7;
   roughen(g, 0.26, 1.4, (x, y, z) => gnoise(x + s, y * 1.3 - s, 5) + 0.5 * gnoise(x * 2.3 + z, y * 2.3 + z * 1.7, 6));
   g.scale(1, 0.62, 0.85);
-  return paint(g, 0x2e2a26, 0x4a4439, -0.3, 0.6);
+  smooth(g);
+  const p = g.attributes.position, n = g.attributes.normal, col = new Float32Array(p.count * 3);
+  const rock = new THREE.Color(0x6e685d), dark = new THREE.Color(0x3d3932), mud = new THREE.Color(0xa7a18c), c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const blotch = Math.min(1, Math.max(0, 0.5 + 0.9 * gnoise(x * 2.6 + s, z * 2.6 + y * 1.9, 9)));
+    const dust = Math.min(1, Math.max(0, (n.getY(i) - 0.35) / 0.45));       // mud lies where the rock faces up
+    c.copy(rock).lerp(dark, blotch * 0.7).lerp(mud, dust * dust * 0.85);
+    const foot = Math.min(1, Math.max(0, (y + 0.45) / 0.3));                // darker where it meets the seabed
+    col[i * 3] = c.r * (0.55 + 0.45 * foot); col[i * 3 + 1] = c.g * (0.55 + 0.45 * foot); col[i * 3 + 2] = c.b * (0.55 + 0.45 * foot);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
 }
 
 export function tubeWorm(seed = 8) {

@@ -122,5 +122,24 @@ export function roughen(geo, amount, freq, noise3) {
   return geo;
 }
 
+// Average the normals of vertices that share a position, so a ball built of separate faces shades as
+// one smooth surface instead of showing every facet.
+export function smooth(geo) {
+  geo.computeVertexNormals();
+  const p = geo.attributes.position, n = geo.attributes.normal, acc = new Map(), keys = [];
+  for (let i = 0; i < p.count; i++) {
+    const k = `${Math.round(p.getX(i) * 1e4)},${Math.round(p.getY(i) * 1e4)},${Math.round(p.getZ(i) * 1e4)}`;
+    keys.push(k);
+    const a = acc.get(k) || [0, 0, 0];
+    a[0] += n.getX(i); a[1] += n.getY(i); a[2] += n.getZ(i);
+    acc.set(k, a);
+  }
+  for (let i = 0; i < p.count; i++) {
+    const a = acc.get(keys[i]), l = Math.hypot(a[0], a[1], a[2]) || 1;
+    n.setXYZ(i, a[0] / l, a[1] / l, a[2] / l);
+  }
+  return geo;
+}
+
 export const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export function strip(g) { g.deleteAttribute('uv'); return g; }
