@@ -16,21 +16,76 @@ function anim(geo, fn) {
 }
 
 // ---------------------------------------------------------------- seafloor animals ----------
+// Scotoplanes: a plump sea cucumber with skin you can half see through, walking the mud on a few fat
+// tube feet. Long papillae stand up from its back like feelers, and a ring of short tentacles under
+// the front end pats mud into its mouth. Front is -z.
 export function seaPig() {
-  const parts = [];
-  const body = new THREE.SphereGeometry(1, 18, 12);
-  place(body, 0, 0.052, 0, 0, 0, 0, [0.036, 0.031, 0.066]);
-  parts.push(paint(body, 0xd9a59a, 0xf4d6cc, 0.03, 0.08));
-  for (let i = 0; i < 6; i++) for (const sx of [-1, 1]) {
-    const z = -0.046 + i * 0.018;
-    parts.push(paint(tubeAlong([V(sx * 0.02, 0.04, z), V(sx * 0.034, 0.016, z), V(sx * 0.037, 0, z)], (t) => 0.0075 - 0.003 * t, 5), 0xedc5bb));
+  const r = rng(23), parts = [], p = new THREE.Vector3();
+  const L = 0.066, W = 0.037, HT = 0.033, HB = 0.022, NU = 16, NV = 12;
+  const mid = (u) => 0.047 - 0.012 * Math.pow(1 - u, 2.2) + 0.004 * u * u;      // the front end dips toward the mud
+  const fat = (u) => Math.pow(Math.sin(Math.PI * u), 0.72);                     // blunt at both ends
+  // a point on the skin: u from the front end to the back, th round the body (0 = right side, up = pi / 2)
+  const skin = (u, th, out) => {
+    const sn = Math.sin(th);
+    const s = fat(u) * (1 + 0.04 * Math.sin(u * 31 + 1.4 * sn) + 0.05 * noise3(u * 7, Math.cos(th) * 1.6, sn * 1.6));   // rings of slack skin, and no two lumps alike
+    return out.set(W * s * Math.cos(th), mid(u) + (sn >= 0 ? HT : HB) * s * sn, -L * Math.cos(Math.PI * u));
+  };
+  // body. The gut, packed with mud, shows through the flank as a darker winding band.
+  const pos = [], col = [], idx = [], c = new THREE.Color();
+  const cTop = new THREE.Color(0xf0c4b8), cSide = new THREE.Color(0xe49082), cBelly = new THREE.Color(0xc87f74), cGut = new THREE.Color(0x6e4846);
+  const uAt = (i) => 0.015 + 0.97 * (i / NU);
+  for (let i = 0; i <= NU; i++) for (let k = 0; k < NV; k++) {
+    const u = uAt(i), th = (k / NV) * Math.PI * 2, sn = Math.sin(th), t = (sn + 1) / 2;
+    skin(u, th, p); pos.push(p.x, p.y, p.z);
+    if (t < 0.5) c.copy(cBelly).lerp(cSide, t * 2); else c.copy(cSide).lerp(cTop, t * 2 - 1);
+    const line = -0.2 + 0.38 * Math.sin(u * Math.PI * 2.6 + (Math.cos(th) < 0 ? 1.3 : 0));
+    c.lerp(cGut, 0.72 * Math.exp(-Math.pow((sn - line) / 0.26, 2)) * Math.pow(Math.sin(Math.PI * u), 1.5));
+    col.push(c.r, c.g, c.b);
   }
-  for (const [z, len] of [[-0.032, 0.07], [0.016, 0.05]]) for (const sx of [-1, 1]) {
-    parts.push(paint(tubeAlong([V(sx * 0.014, 0.076, z), V(sx * 0.026, 0.076 + len * 0.6, z - 0.012), V(sx * 0.034, 0.076 + len, z - 0.03)], (t) => 0.0052 - 0.0036 * t, 5), 0xf3d3ca));
+  for (let i = 0; i < NU; i++) for (let k = 0; k < NV; k++) {
+    const k2 = (k + 1) % NV, a = i * NV + k, b = i * NV + k2, d = a + NV, e = b + NV;
+    idx.push(a, b, d, b, e, d);
   }
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    parts.push(paint(tubeAlong([V(Math.cos(a) * 0.012, 0.03 + Math.sin(a) * 0.01, -0.062), V(Math.cos(a) * 0.022, 0.012 + Math.sin(a) * 0.006, -0.08)], 0.004, 4), 0xc98f84));
+  for (const [i, z, flip] of [[0, -L, false], [NU, L, true]]) {      // close the two ends
+    const centre = pos.length / 3;
+    pos.push(0, mid(uAt(i)), z); col.push(cSide.r, cSide.g, cSide.b);
+    for (let k = 0; k < NV; k++) { const a = i * NV + k, b = i * NV + (k + 1) % NV; if (flip) idx.push(centre, a, b); else idx.push(centre, b, a); }
+  }
+  const body = new THREE.BufferGeometry();
+  body.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  body.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  body.setIndex(idx);
+  body.computeVertexNormals();
+  parts.push(body);
+  // tube feet: six pairs low on the flanks, fattest amidships, each caught at a different point of its stride
+  [0.2, 0.33, 0.46, 0.59, 0.72, 0.84].forEach((u, i) => {
+    for (const sx of [-1, 1]) {
+      skin(u, sx > 0 ? -0.62 : Math.PI + 0.62, p);
+      const big = 0.75 + 0.5 * Math.sin(Math.PI * (u * 0.9 + 0.1));
+      const step = 0.009 * Math.sin(i * 2.2 + (sx > 0 ? 0 : 1.7)) + (r() - 0.5) * 0.004, out = sx * (0.006 + r() * 0.005);
+      const pts = [V(p.x * 0.78, p.y + 0.006, p.z), V(p.x + out * 0.5, p.y - 0.006, p.z + step * 0.3), V(p.x + out, p.y * 0.42, p.z + step * 0.75), V(p.x + out * 1.15, 0, p.z + step)];
+      const rad = (t) => (0.0098 - 0.0062 * t + 0.0022 * Math.exp(-Math.pow((t - 0.93) / 0.07, 2))) * big;      // a small pad where it meets the mud
+      parts.push(paint(tubeAlong(pts, rad, 5), 0xf6e0d8, 0xe2a094, 0, 0.032));
+    }
+  });
+  // papillae: two long pairs toward the front and a short pair behind, each curling its own way
+  for (const [u, len, lean, curl] of [[0.2, 0.1, -0.5, 0.9], [0.45, 0.07, 0.05, 0.8], [0.78, 0.03, 0.35, 0.5]]) for (const sx of [-1, 1]) {
+    skin(u, sx > 0 ? 1.08 : Math.PI - 1.08, p);
+    const d = V(sx * 0.3, 0.95, lean), bend = V(sx * (0.35 + r() * 0.45), -0.55 - r() * 0.3, curl * (0.6 + r() * 0.8)).multiplyScalar(Math.min(1, len / 0.07));   // the short ones stand nearly straight
+    const pts = [V(p.x * 0.9, p.y - 0.004, p.z)], q = pts[0].clone(), dir = new THREE.Vector3();
+    for (let k = 0; k < 6; k++) { dir.copy(d).addScaledVector(bend, Math.pow(k / 5, 1.5)).normalize(); q.addScaledVector(dir, len / 6); pts.push(q.clone()); }
+    const base = 0.0046 * Math.pow(len / 0.1, 0.35);
+    parts.push(paint(tubeAlong(pts, (t) => base * (1 - 0.62 * t), 5, true, true), 0xeebdb0, 0xf6ddd5, 0.07, 0.15));
+  }
+  // feeding tentacles: ten of them round the mouth, each ending in a flat pad laid on the mud
+  const mouthY = 0.026, mouthZ = -0.05;
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + 0.3, ca = Math.cos(a), sa = Math.sin(a), reach = 0.017 + r() * 0.006;
+    const tip = V(ca * reach, 0.003 + r() * 0.003, mouthZ - 0.006 + sa * reach * 0.9);
+    parts.push(paint(tubeAlong([V(ca * 0.007, mouthY, mouthZ + sa * 0.007), V(ca * reach * 0.75, mouthY * 0.55, mouthZ - 0.004 + sa * reach * 0.7), tip], 0.0034, 3), 0xc78b7f));
+    const pad = new THREE.SphereGeometry(1, 5, 3);
+    place(pad, tip.x, tip.y + 0.001, tip.z, 0, a, 0, [0.0068, 0.0036, 0.0068]);
+    parts.push(paint(pad, 0x9a7868));
   }
   return merge(parts);
 }
