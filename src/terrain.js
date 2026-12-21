@@ -50,6 +50,7 @@ export function terrainMaterial(tex) {
   const hook = (shader) => {
     shader.uniforms.tSedA = { value: tex.sedA };
     shader.uniforms.tSedN = { value: tex.sedN };
+    shader.uniforms.tSedW = { value: tex.sedW };
     shader.uniforms.tRockA = { value: tex.rockA };
     shader.uniforms.tRockN = { value: tex.rockN };
     shader.uniforms.uStain = STAIN.uStain; shader.uniforms.uStainCol = STAIN.uStainCol; shader.uniforms.uStainN = STAIN.uStainN;

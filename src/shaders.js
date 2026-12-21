@@ -454,6 +454,7 @@ varying vec3 vWPos;
 varying vec3 vWNrm;
 uniform sampler2D tSedA;
 uniform sampler2D tSedN;
+uniform sampler2D tSedW;      // mud with no burrows in it, for the wide layers: rgb its slopes, a its tone over 1.5
 uniform sampler2D tRockA;
 uniform sampler2D tRockN;
 uniform vec4 uStain[48];      // x, z, radius, unused
@@ -491,7 +492,7 @@ float rockMix = smoothstep(0.30, 0.62, vMat.x + (tri(tRockA, vWPos * 0.047, tw).
 vec3 pB = vec3(vWPos.x * 0.8 - vWPos.z * 0.6, vWPos.y, vWPos.x * 0.6 + vWPos.z * 0.8) * 0.283 + 7.3;
 float swap = smoothstep(0.38, 0.62, wide.a);
 vec3 sedA = mix(tri(tSedA, vWPos * 0.46, tw).rgb, tri(tSedA, pB, tw).rgb, swap);
-vec3 sedB = tri(tSedA, vWPos.zxy * 0.071 + 3.7, tw.zxy).rgb;
+vec3 sedB = vec3(0.335, 0.312, 0.245) * (tri(tSedW, vWPos.zxy * 0.071 + 3.7, tw.zxy).a * 1.5);
 vec3 sed = sedA * (0.5 + 1.7 * sedB) * (0.72 + 0.6 * wide.g / 0.19);
 vec3 rk = tri(tRockA, vWPos * 0.29, tw).rgb * (0.68 + 1.7 * tri(tRockA, vWPos * 0.061 + 1.3, tw).rgb);
 // a dusting of sediment settles on every ledge that faces up
@@ -524,7 +525,7 @@ diffuseColor.rgb *= alb;
 export const TERRAIN_FRAG_NORMAL = /* glsl */ `
 {
   vec3 nS = normalize(mix(triN(tSedN, vWPos * 0.46, gN, tw, 1.0), triN(tSedN, pB, gN, tw, 1.0), swap));
-  vec3 nS2 = triN(tSedN, vWPos.zxy * 0.11 + 3.7, gN.zxy, tw.zxy, 0.6).yzx;
+  vec3 nS2 = triN(tSedW, vWPos.zxy * 0.11 + 3.7, gN.zxy, tw.zxy, 0.6).yzx;
   vec3 nR = triN(tRockN, vWPos * 0.29, gN, tw, 1.35);
   vec3 nR2 = triN(tRockN, vWPos * 0.071 + 1.3, gN, tw, 0.9);
   vec3 nSed = normalize(nS + nS2 - gN);
