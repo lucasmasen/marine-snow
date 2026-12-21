@@ -3,7 +3,7 @@
 // Local frame: forward is -Z, up is +Y, starboard is +X. Origin at the vehicle centre.
 import * as THREE from '../vendor/three.module.js';
 import { lit, waterize, W } from './water.js';
-import { merge } from './geo.js';
+import { merge, tubeAlong } from './geo.js';
 
 const DEG = Math.PI / 180;
 
@@ -441,21 +441,106 @@ export function buildSub() {
   ext.add(tube([0.15, -1.08, -1.65], [0.15, -0.95, -1.55], 0.03, frame));
 
   // --- manipulator arm, folded on the port side ---
+  // A hydraulic arm of the usual kind: a slewing base, shoulder and elbow each worked by a ram, a forearm
+  // that rolls, a wrist that nods and turns, and a three-fingered jaw. Every hinge lies across the one
+  // plane the arm folds in. Two meshes: the machined parts, and the hoses.
   const arm = new THREE.Group();
   arm.position.set(-0.95, -0.72, -1.5);
-  const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.2, 14), dark);
-  arm.add(shoulder);
-  arm.add(tube([0, 0.05, 0], [0.12, 0.32, -0.55], 0.055, titanium));
-  const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 10), dark);
-  elbow.position.set(0.12, 0.32, -0.55);
-  arm.add(elbow);
-  arm.add(tube([0.12, 0.32, -0.55], [0.42, 0.02, -0.82], 0.045, titanium));
-  const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.14, 10), dark);
-  wrist.position.set(0.44, 0.0, -0.84); wrist.rotation.z = 0.8;
-  arm.add(wrist);
-  arm.add(tube([0.44, 0.0, -0.84], [0.5, -0.05, -1.0], 0.016, frame, 6));
-  arm.add(tube([0.44, 0.0, -0.84], [0.56, 0.02, -0.98], 0.016, frame, 6));
+  {
+    const TI = 0xb1b5b8, BLACK = 0x26292d, STEEL = 0x8f959b, ROD = 0xd6dade, HOSE = 0x101112, UP = new THREE.Vector3(0, 1, 0);
+    const hard = [], soft = [];
+    const heading = new THREE.Vector3(0.456, 0, -0.89).normalize();                 // forward and a little inboard
+    const side = new THREE.Vector3().crossVectors(heading, UP);                   // the way every hinge pin runs
+    const P = new THREE.Vector3(0, 0.153, 0);                                     // shoulder
+    const E = P.clone().addScaledVector(heading, 0.45).addScaledVector(UP, 0.17);  // elbow
+    const Wr = P.clone().addScaledVector(heading, 0.92).addScaledVector(UP, -0.13); // wrist
+    const jawDir = heading.clone().addScaledVector(UP, -0.12).normalize();
+    // a link's own frame: x across (along the hinge pins), y along the link, z its upper face
+    const frameOf = (from, dir) => new THREE.Matrix4().makeBasis(side, dir, new THREE.Vector3().crossVectors(side, dir)).setPosition(from);
+    const MB = frameOf(new THREE.Vector3(), UP);
+    const u = E.clone().sub(P), Lu = u.length(), MU = frameOf(P, u.normalize());
+    const f = Wr.clone().sub(E), Lf = f.length(), MF = frameOf(E, f.normalize());
+    const MJ = frameOf(Wr, jawDir).multiply(new THREE.Matrix4().makeRotationY(0.6));   // the jaw is turned part-way over
+    const add = (list, geo, M, hex) => list.push(tint(geo.applyMatrix4(M), hex));
+    const cyl = (r, len, y0, seg = 16) => new THREE.CylinderGeometry(r, r, len, seg).translate(0, y0 + len / 2, 0);              // along the link
+    const pin = (r, len, y, z = 0, x = 0, seg = 16) => new THREE.CylinderGeometry(r, r, len, seg).rotateZ(Math.PI / 2).translate(x, y, z);   // across it
+    const box = (w, len, h, y0, z = 0, x = 0) => new THREE.BoxGeometry(w, len, h).translate(x, y0 + len / 2, z);
+    const at = (M, x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(M);
+    // base: a plate bolted to the frame, the slewing motor, a turntable, and a yoke for the shoulder
+    add(hard, box(0.24, 0.02, 0.24, -0.12), MB, STEEL);
+    add(hard, cyl(0.088, 0.15, -0.1, 20), MB, BLACK);
+    add(hard, cyl(0.1, 0.018, 0.05, 20), MB, TI);
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; add(hard, cyl(0.0075, 0.008, 0.068, 6).translate(Math.cos(a) * 0.084, 0, Math.sin(a) * 0.084), MB, STEEL); }
+    for (const sx of [-1, 1]) {
+      add(hard, box(0.018, 0.085, 0.09, 0.068, 0, sx * 0.062), MB, TI);
+      add(hard, pin(0.045, 0.018, 0.153, 0, sx * 0.062), MB, TI);
+      add(hard, pin(0.027, 0.006, 0.153, 0, sx * 0.075, 10), MB, STEEL);
+    }
+    add(hard, pin(0.02, 0.15, 0.153, 0, 0, 10), MB, STEEL);
+    // upper arm: a machined beam with pockets milled in its sides, and the elbow ram along its back
+    add(hard, pin(0.045, 0.1, 0), MU, TI);
+    add(hard, box(0.07, Lu - 0.06, 0.085, 0.02), MU, TI);
+    for (const y of [0.09, 0.26]) add(hard, box(0.074, 0.12, 0.034, y), MU, BLACK);
+    add(hard, pin(0.05, 0.072, Lu), MU, TI);
+    add(hard, box(0.03, 0.04, 0.045, 0.06, 0.056), MU, TI);                        // lug the ram is pinned to
+    add(hard, pin(0.012, 0.052, 0.08, 0.08, 0, 8), MU, STEEL);
+    add(hard, cyl(0.024, 0.2, 0.08, 12).translate(0, 0, 0.08), MU, BLACK);
+    add(hard, cyl(0.028, 0.02, 0.28, 12).translate(0, 0, 0.08), MU, STEEL);
+    add(hard, cyl(0.011, Lu - 0.34, 0.3, 8).translate(0, 0, 0.08), MU, ROD);
+    add(hard, pin(0.015, 0.05, Lu - 0.04, 0.08, 0, 8), MU, STEEL);
+    add(hard, box(0.02, 0.07, 0.06, Lu - 0.075, 0.055), MU, TI);                   // the ear on the forearm it pushes
+    // the shoulder ram, from the turntable to the underside of the beam
+    const r0 = at(MB, 0, 0.085, 0).addScaledVector(heading, 0.1), r1 = at(MU, 0, 0.27, -0.06), rm = r0.clone().lerp(r1, 0.58);
+    add(hard, tubeGeo(r0.toArray(), rm.toArray(), 0.024, 12), new THREE.Matrix4(), BLACK);
+    add(hard, tubeGeo(rm.toArray(), r1.toArray(), 0.011, 8), new THREE.Matrix4(), ROD);
+    for (const e of [r0, r1]) add(hard, pin(0.016, 0.05, 0, 0, 0, 8).applyMatrix4(frameOf(e, UP)), new THREE.Matrix4(), STEEL);
+    add(hard, box(0.03, 0.045, 0.03, 0.248, -0.052), MU, TI);
+    add(hard, box(0.03, 0.03, 0.06, 0.068, -0.1), MB, TI);
+    // elbow: the forearm's fork over the beam's knuckle, on a pin
+    for (const sx of [-1, 1]) {
+      add(hard, pin(0.058, 0.016, 0, 0, sx * 0.046), MF, TI);
+      add(hard, box(0.016, 0.1, 0.07, 0, 0, sx * 0.046), MF, TI);
+      add(hard, pin(0.027, 0.006, 0, 0, sx * 0.058, 10), MF, STEEL);
+    }
+    add(hard, pin(0.02, 0.118, 0, 0, 0, 10), MF, STEEL);
+    add(hard, box(0.108, 0.03, 0.07, 0.085), MF, TI);
+    // forearm: a fixed sleeve, the joint where it rolls, the turning half, and the wrist motor
+    add(hard, cyl(0.04, 0.19, 0.115, 18), MF, TI);
+    add(hard, cyl(0.045, 0.022, 0.305, 18), MF, BLACK);
+    add(hard, cyl(0.036, Lf - 0.41, 0.327, 18), MF, TI);
+    add(hard, cyl(0.046, 0.075, Lf - 0.083, 18), MF, BLACK);
+    add(soft, cyl(0.0372, 0.024, 0.385, 18), MF, 0xd9a514);                        // the yellow band that shows which way the roll is turned
+    // wrist: a nodding hinge, then the motor that turns the jaw
+    const MW = frameOf(Wr, f);
+    for (const sx of [-1, 1]) add(hard, box(0.012, 0.075, 0.062, -0.045, 0, sx * 0.04), MW, TI);
+    add(hard, pin(0.034, 0.066, 0), MW, BLACK);
+    add(hard, pin(0.014, 0.1, 0, 0, 0, 8), MW, STEEL);
+    add(hard, cyl(0.037, 0.085, 0.022, 16), MJ, TI);
+    add(hard, cyl(0.042, 0.014, 0.107, 16), MJ, BLACK);
+    add(hard, box(0.078, 0.062, 0.05, 0.121), MJ, BLACK);
+    // jaw: one finger closes between two, each cranked so the tips meet first
+    const finger = (sx, z, t) => {
+      const sw = 0.34, back = 0.42, x1 = sx * (0.02 + 0.11 * Math.sin(sw)), y1 = 0.17 + 0.11 * Math.cos(sw);
+      add(hard, new THREE.BoxGeometry(0.024, 0.11, t).translate(0, 0.055, 0).rotateZ(-sx * sw).translate(sx * 0.02, 0.17, z), MJ, STEEL);
+      add(hard, new THREE.BoxGeometry(0.019, 0.088, t).translate(0, 0.044, 0).rotateZ(sx * back).translate(x1, y1, z), MJ, STEEL);
+      add(hard, new THREE.CylinderGeometry(0.013, 0.013, t, 10).rotateX(Math.PI / 2).translate(x1, y1, z), MJ, STEEL);
+    };
+    finger(1, 0, 0.016); finger(-1, 0.019, 0.011); finger(-1, -0.019, 0.011);
+    for (const sx of [-1, 1]) add(hard, new THREE.CylinderGeometry(0.009, 0.009, 0.06, 8).rotateX(Math.PI / 2).translate(sx * 0.02, 0.17, 0), MJ, STEEL);
+    // hoses: forward along the brace, up the inboard face of the beam, slack round the elbow, along the forearm to the wrist motor
+    for (const [dz, dx, r] of [[-0.022, 0, 0.0085], [0, 0.004, 0.0085], [0.022, 0, 0.007]]) {
+      const pts = [new THREE.Vector3(-0.024 + dz, -0.155, 0.62), new THREE.Vector3(-0.008 + dz, -0.1, 0.25), at(MB, 0.062 + dx, 0.05, 0.09 + dz), at(MU, 0.05 + dx, 0.06, dz), at(MU, 0.05 + dx, 0.2, dz), at(MU, 0.05 + dx, 0.36, dz),
+        at(MU, 0.075 + dx, Lu - 0.02, dz + 0.035), at(MF, 0.078 + dx, 0.07, dz + 0.03), at(MF, 0.054 + dx, 0.17, dz), at(MF, 0.054 + dx, 0.29, dz), at(MF, 0.05 + dx, Lf - 0.11, dz), at(MF, 0.044, Lf - 0.06, dz * 0.6)];
+      soft.push(tint(tubeAlong(new THREE.CatmullRomCurve3(pts).getPoints(40), r, 6, true, true), HOSE));
+    }
+    for (const [M, y] of [[MU, 0.13], [MU, 0.3], [MF, 0.2], [MF, 0.27]]) add(hard, box(0.014, 0.018, 0.074, y, 0, 0.056), M, STEEL);     // clamps
+    arm.add(new THREE.Mesh(merge(hard), lit({ color: 0xffffff, vertexColors: true, roughness: 0.46, metalness: 0.4 })));
+    arm.add(new THREE.Mesh(merge(soft), lit({ color: 0xffffff, vertexColors: true, roughness: 0.78, metalness: 0 })));
+  }
   ext.add(arm);
+  // what the arm stands on: a pylon down to the port skid and a brace back to the battery pod
+  ext.add(tube([-0.95, -0.84, -1.5], [-1.3, -1.3, -1.5], 0.035, frame));
+  ext.add(tube([-0.95, -0.84, -1.44], [-0.98, -0.94, -0.74], 0.03, frame));
 
   // --- cameras and sonar head on the brow ---
   const cam = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.3, 16), dark);
