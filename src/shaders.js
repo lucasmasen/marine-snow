@@ -382,42 +382,57 @@ uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
 uniform vec3 uDeep;
 varying vec3 vWorld;
-vec2 wave(vec2 p, vec2 dir, float k, float sp, float amp) {
-  float ph = dot(p, dir) * k + uTime * sp;
-  return dir * (cos(ph) * k * amp);
+// How much light gets out through a facet, given the sine of the angle it would leave at. It falls
+// to nothing at the critical angle (sine of 1), where the surface becomes a mirror of the deep.
+float leak(float sinT) {
+  float c = sqrt(max(1.0 - sinT * sinT, 0.0));
+  return 1.0 - (0.02 + 0.98 * pow(1.0 - c, 5.0));
 }
 void main() {
   vec2 p = vWorld.xz;
-  vec2 g = vec2(0.0);
-  g += wave(p, normalize(vec2(1.0, 0.3)), 0.35, 0.9, 0.35);
-  g += wave(p, normalize(vec2(0.6, 1.0)), 0.62, 1.2, 0.22);
-  g += wave(p, normalize(vec2(-0.7, 0.8)), 1.3, 1.7, 0.10);
-  g += wave(p, normalize(vec2(0.2, -1.0)), 2.6, 2.3, 0.05);
-  g += wave(p, normalize(vec2(-1.0, -0.4)), 5.1, 3.1, 0.022);
-  g += wave(p + g * 0.4, normalize(vec2(0.9, -0.5)), 9.7, 4.0, 0.010);
-  // wind ripples: too fine to draw far away, so they fade with distance instead of shimmering
-  float far = length(vWorld - cameraPosition) * 0.03;
-  vec2 pw = p + g * 0.6;
-  g += wave(pw, normalize(vec2(0.3, 1.0)), 17.0, 5.6, 0.0052) / (1.0 + far * far * 1.0);
-  g += wave(pw, normalize(vec2(-0.8, 0.5)), 29.0, 7.4, 0.0030) / (1.0 + far * far * 3.0);
-  g += wave(pw + g * 0.2, normalize(vec2(1.0, 0.1)), 43.0, 9.1, 0.0019) / (1.0 + far * far * 7.0);
-  g += wave(pw, normalize(vec2(-0.4, -1.0)), 71.0, 12.0, 0.0010) / (1.0 + far * far * 18.0);
+  // How much sea one pixel covers. A wave much shorter than that cannot be drawn, only averaged.
+  float fw = length(fwidth(p));
+  // A wind sea: sixteen wave trains from 20 m swell down to 5 cm ripples, each about as steep as
+  // the next (which is how real seas are built), fanned around the wind and moving at the speed
+  // deep-water waves of that length really travel. Together they slope about 10 degrees, a gentle
+  // breeze. Two or three equal trains, as before, cross in a lattice that looks like camouflage.
+  vec2 g = vec2(0.0);       // slope of the sea here
+  float lost = 0.0;         // slope the pixel cannot show, kept as roughness
+  float k = 0.32;
+  for (int i = 0; i < 16; i++) {
+    float fi = float(i);
+    float u1 = fract(fi * 0.618034 + 0.31), u2 = fract(fi * 0.754877 + 0.11), u3 = fract(fi * 0.569840 + 0.77);
+    float ang = 0.35 + (u1 - 0.5) * (1.5 + fi * 0.13);
+    vec2 dir = vec2(cos(ang), sin(ang));
+    vec2 perp = vec2(-dir.y, dir.x);
+    vec2 q = p + g * (0.5 / k);
+    float along = dot(q, dir) * k, across = dot(q, perp) * k;
+    // Real crests are short and bent, and waves arrive in groups. Straight, endless, even trains
+    // cross in a regular grid that the eye picks out at once.
+    float bendAt = across * 0.23 + u2 * 17.0;
+    float bend = 1.3 * sin(bendAt) + 0.8 * sin(across * 0.071 + along * 0.05 + u1 * 9.0);
+    float group = 0.55 + 0.45 * sin(along * 0.11 + across * 0.17 + u3 * 29.0 + uTime * 0.3 * sqrt(k));
+    float steep = 0.091 * (0.6 + 0.8 * u2) * group;
+    float keep = 1.0 / (1.0 + k * k * fw * fw * 2.5);
+    float ph = along + bend + u3 * 6.2832 + uTime * sqrt(9.81 * k);
+    g += (dir + perp * (0.3 * cos(bendAt))) * (cos(ph) * steep * keep);
+    lost += 0.5 * steep * steep * (1.0 - keep * keep);
+    k *= 1.5;
+  }
   vec3 n = normalize(vec3(-g.x, -1.0, -g.y));          // facing down, toward the diver
   vec3 vdir = normalize(vWorld - cameraPosition);        // travelling up
+  float cosI = clamp(dot(vdir, -n), 0.0, 1.0);
+  float sinT = 1.333 * sqrt(1.0 - cosI * cosI);
+  // the ripples a pixel cannot show still tip some of its facets either side of the critical angle
+  float w = 1.2 * sqrt(lost);
+  float through = 0.25 * leak(sinT - w) + 0.5 * leak(sinT) + 0.25 * leak(sinT + w);
   vec3 refr = refract(vdir, n, 1.333);
-  vec3 col;
-  if (dot(refr, refr) < 0.5) {
-    col = uDeep;                                         // total internal reflection: a mirror of the deep
-  } else {
-    float up = clamp(refr.y, 0.0, 1.0);
-    col = mix(uSkyHorizon, uSkyZenith, pow(up, 0.6));
-    float s = max(dot(refr, uSunDir), 0.0);
-    col += vec3(1.0, 0.96, 0.88) * (pow(s, 600.0) * 900.0 + pow(s, 40.0) * 6.0);
-    float cosI = clamp(dot(-vdir, n), 0.0, 1.0);
-    float fres = 0.02 + 0.98 * pow(1.0 - cosI, 5.0);
-    col = mix(col, uDeep, fres);
-  }
-  gl_FragColor = vec4(col, 1.0);
+  if (dot(refr, refr) < 0.5) refr = normalize(vec3(vdir.x, 0.03, vdir.z));   // past the critical angle: skimming the sea
+  float up = clamp(refr.y, 0.0, 1.0);
+  vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(up, 0.6));
+  float s = max(dot(refr, uSunDir), 0.0);
+  sky += vec3(1.0, 0.96, 0.88) * (pow(s, 600.0) * 900.0 + pow(s, 40.0) * 6.0);
+  gl_FragColor = vec4(mix(uDeep, sky, through), 1.0);
 }
 `;
 
