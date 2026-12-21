@@ -156,6 +156,20 @@ function buildContainer() {
 }
 
 // ------------------------------------------------------------------------- whale ----------
+// A flat bone blade standing on its root: `len` along X and `thick` across at the root, `h` tall,
+// narrowing to `taper` of that by the tip, which leans `sweep` along X. Whale vertebrae carry three
+// of these each (one up, one out to each side); as plain boxes they looked like toy bricks.
+function blade(len, h, thick, taper = 0.5, sweep = 0) {
+  const g = new THREE.CylinderGeometry(taper * 0.7071, 0.7071, h, 4, 3);
+  g.rotateY(Math.PI / 4);
+  g.scale(len, 1, thick);
+  g.translate(0, h / 2, 0);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const u = p.getY(i) / h; p.setX(i, p.getX(i) + sweep * u * u); }
+  g.computeVertexNormals();
+  return g;
+}
+
 // A young gray whale, long dead. Returns the merged bones plus points on them where worms grow.
 function buildWhale() {
   const parts = [], spots = [], r = rng(91);
@@ -176,10 +190,18 @@ function buildWhale() {
     body.rotateZ(Math.PI / 2);
     const piece = [body];
     if (t < 0.7) {
-      const spineUp = new THREE.BoxGeometry(size * 0.9, size * (1.6 + 1.4 * Math.sin(t * Math.PI)), size * 0.16);
-      spineUp.translate(0.02, size * 1.5, 0);
+      // the blade on top leans back toward the tail; the two at the sides droop a little
+      const tall = size * (1.5 + 1.6 * Math.sin(t * Math.PI)) * (0.85 + r() * 0.3);
+      const spineUp = blade(size * 0.8, tall, size * 0.24, 0.5, size * 0.75);
+      spineUp.translate(0, size * 0.75, 0);
       piece.push(spineUp);
-      for (const sz of [-1, 1]) { const wing = new THREE.BoxGeometry(size * 0.7, size * 0.16, size * 1.7); wing.translate(0, 0, sz * size * 1.5); piece.push(wing); }
+      const reach = size * (1.1 + 0.9 * Math.sin(Math.min(1, t * 1.6) * Math.PI)) * (0.85 + r() * 0.3);
+      for (const sz of [-1, 1]) {
+        const wing = blade(size * 0.62, reach, size * 0.2, 0.6, size * 0.2);
+        wing.rotateX(sz * (Math.PI / 2 + 0.16));
+        wing.translate(0, -size * 0.1, sz * size * 0.75);
+        piece.push(wing);
+      }
     }
     for (const g of piece) {
       place(g, p.x, size * 0.75, p.z, tumble * 0.5, -yaw, tumble);
@@ -207,7 +229,7 @@ function buildWhale() {
   // skull: braincase, long arched rostrum, cheek arches
   const head = spine[0];
   const brain = new THREE.SphereGeometry(1, 14, 10);
-  place(brain, head.x - 0.35, 0.28, head.z, 0, 0, 0, [0.42, 0.3, 0.4]);
+  place(brain, head.x - 0.35, 0.22, head.z, 0, 0, 0, [0.4, 0.21, 0.46]);       // low and wide: a whale's braincase is a wedge, not a ball
   bone(brain);
   const rostrum = [];
   for (let j = 0; j <= 10; j++) { const u = j / 10; rostrum.push(V(head.x - 0.6 - u * 1.75, 0.3 + Math.sin(u * 2.6) * 0.16 - u * 0.22, head.z + u * 0.12)); }
@@ -233,6 +255,31 @@ function buildWhale() {
   spots.push([head.x - 0.35, 0.6, head.z], [head.x - 0.9, 0.5, head.z], [head.x - 1.5, 0.36, head.z + 0.05], [head.x - 0.2, 0.55, head.z + 0.2]);
   return { geo: merge(parts), spots, spine };
 }
+
+// Old bone is blotched, grainy and pitted, never one even colour. Without this the skeleton read as
+// white plastic pipe. The pattern is worked out from where each point is on the bone, so it needs
+// no texture file and stays put.
+function boneLook(shader) {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vBoneP;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vBoneP = position;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+      varying vec3 vBoneP;
+      float boneHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float boneNoise(vec3 x) {
+        vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(boneHash(i), boneHash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(boneHash(i + vec3(0.0, 1.0, 0.0)), boneHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+                   mix(mix(boneHash(i + vec3(0.0, 0.0, 1.0)), boneHash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(boneHash(i + vec3(0.0, 1.0, 1.0)), boneHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+      }`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      float blotch = boneNoise(vBoneP * 7.0) * 0.6 + boneNoise(vBoneP * 23.0) * 0.4;
+      float grain = boneNoise(vBoneP * vec3(160.0, 60.0, 60.0));
+      float pits = smoothstep(0.62, 0.9, boneNoise(vBoneP * 120.0));
+      diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.3, 0.72, blotch)) * (0.86 + 0.14 * grain) * (1.0 - 0.45 * pits);
+      diffuseColor.rgb *= vec3(1.0, 0.95, 0.84);`);
+}
+boneLook.cacheKey = 'bone-look';
 
 // ------------------------------------------------------------------------- class ----------
 export class Targets {
@@ -295,20 +342,30 @@ export class Targets {
   whale() {
     const sb = this.seabed, { geo, spots } = buildWhale();
     const yaw = -0.5, y = sb.height(0, 0) - 0.045;
-    const mesh = new THREE.Mesh(geo, waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 })));
+    const mesh = new THREE.Mesh(geo, waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 }), boneLook));
     mesh.position.set(-1.2, y, 0.2);
     mesh.rotation.y = yaw;
     mesh.castShadow = true; mesh.receiveShadow = true;
     this.group.add(mesh);
     mesh.updateMatrixWorld(true);
+    // The seabed here rises 0.7 m from the tail to the tip of the snout. Laid out flat, the skull
+    // and jaws were under the mud. Every bone now rests on the ground beneath it.
+    const y0 = sb.height(0, 0);
+    const lift = (lx, lz) => { _p.set(lx, 0, lz).applyMatrix4(mesh.matrixWorld); return sb.height(_p.x, _p.z) - y0; };
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) + lift(pos.getX(i), pos.getZ(i)));
+    pos.needsUpdate = true;
+    geo.computeBoundingSphere(); geo.computeBoundingBox();
+    const skullX = -1.2 - 2.5 * Math.cos(yaw), skullZ = 0.2 + 2.5 * Math.sin(yaw);
     this.main = { id: 'whale', x: 0, y: y + 0.5, z: 0, r: 5 };
     this.clear.push({ x: 0, z: 0, r: 5.2 });
-    this.boxes.push({ x: -1.2 - 2.5 * Math.cos(yaw), z: 0.2 + 2.5 * Math.sin(yaw), yaw, hx: 1.2, hz: 0.45, top: y + 0.7 });
+    this.boxes.push({ x: skullX, z: skullZ, yaw, hx: 1.2, hz: 0.45, top: sb.height(skullX, skullZ) - 0.045 + 0.7 });
     const r = rng(17), worms = [];
     for (const s of spots) for (let k = 0; k < 9; k++) {
       const sc = 0.6 + r() * 1.3;
       _q.setFromEuler(_e.set((r() - 0.5) * 0.9, r() * 6.28, (r() - 0.5) * 0.9));
-      worms.push(new THREE.Matrix4().compose(_p.set(s[0] + (r() - 0.5) * 0.16, s[1] - 0.012, s[2] + (r() - 0.5) * 0.16), _q, _s.set(sc, sc, sc)).premultiply(mesh.matrixWorld));
+      const wx = s[0] + (r() - 0.5) * 0.16, wz = s[2] + (r() - 0.5) * 0.16, up = lift(s[0], s[2]);
+      worms.push(new THREE.Matrix4().compose(_p.set(wx, s[1] - 0.012 + up, wz), _q, _s.set(sc, sc, sc)).premultiply(mesh.matrixWorld));
     }
     this.group.add(instanced(C.osedax(4), waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide })), worms));
     for (let i = 0; i < worms.length; i += 6) { _p.setFromMatrixPosition(worms[i]); this.subjects.push({ id: 'osedax', x: _p.x, y: _p.y, z: _p.z, r: 0.12 }); }
