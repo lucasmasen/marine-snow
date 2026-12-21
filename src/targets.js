@@ -121,6 +121,68 @@ function rustLook(shader) {
 }
 rustLook.cacheKey = 'rust-look';
 
+// A seep clam's shell, worked out from where each point is on the valve. The geometry gives a
+// point's growth line for free: the further it stands off the plane where the valves meet, the
+// nearer the crown it is. From that come the fine growth lines, the brown skin that survives only
+// on the young shell near the edge, the chalky worn crown, the dark seam between the valves, and a
+// little red flesh showing at the back tip (their blood carries haemoglobin). Mud stains the shell
+// just above the line it sits in. An empty valve is bleached, and smooth and paler inside. No two clams wear the same marks.
+const shellLook = (empty) => {
+  const look = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vShellP;\nvarying vec3 vShellSeed;\nvarying float vShellUp;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vShellP = position;
+        vShellSeed = vec3(0.0);
+        vShellUp = 1.0;
+        #ifdef USE_INSTANCING
+          vShellSeed = instanceMatrix[3].xyz * 7.31;
+          vShellUp = (instanceMatrix * vec4(position, 1.0)).y - instanceMatrix[3].y;      // height above where it was set down
+        #endif`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vShellP;
+        varying vec3 vShellSeed;
+        varying float vShellUp;
+        ${NOISE3_GLSL}
+        float shellBand(float v, float freq) { return mix(0.5, 0.5 + 0.5 * sin(v * freq), clamp(1.5 - fwidth(v) * freq * 0.5, 0.0, 1.0)); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float shR = pow(1.0 - pow(clamp(abs(vShellP.x) / ${(C.CLAM.halfWidth * 1.01).toFixed(5)}, 0.0, 1.0), ${(1 / C.CLAM.fullness).toFixed(4)}), ${(1 / C.CLAM.swell).toFixed(4)});   // 0 at the crown, 1 at the edge
+        float shFw = length(fwidth(vShellP));
+        float shBlotch = mNoise3(vShellP * 60.0 + vShellSeed);
+        float shPatch = mNoise3(vShellP * 150.0 + vShellSeed * 1.7 + 4.1);
+        float shFine = mix(0.5, mNoise3(vShellP * 520.0 + vShellSeed), clamp(1.5 - shFw * 620.0, 0.0, 1.0));
+        vec3 shell = diffuseColor.rgb;
+        float shLines = shellBand(shR + (shBlotch - 0.5) * 0.06, 210.0) * 0.7 + shellBand(shR + (shBlotch - 0.5) * 0.14, 46.0) * 0.3;
+        ${empty ? `
+        if (gl_FrontFacing) {
+          shell = mix(shell, vec3(0.8, 0.79, 0.74), 0.75) * (0.84 + 0.16 * shLines) * (0.9 + 0.1 * shFine);
+          shell = mix(shell, vec3(0.2, 0.19, 0.16), 0.45 * smoothstep(0.5, 0.8, shBlotch * 0.6 + shPatch * 0.4));       // mud and stain
+        } else {
+          shell = vec3(0.82, 0.81, 0.77) * (0.93 + 0.07 * shBlotch);
+          shell = mix(shell, vec3(0.2, 0.19, 0.16), 0.45 * smoothstep(0.34, 0.08, shR + (shPatch - 0.5) * 0.3));        // a little silt settled in the hollow
+        }` : `
+        // the skin has flaked off most of the shell: what is left clings in patches, mostly near the edge
+        float shSkin = smoothstep(0.56, 0.74, shPatch * 0.5 + shBlotch * 0.5 + (shR - 0.75) * 0.45 + (shFine - 0.5) * 0.08);
+        // kept to the red side of brown: the water takes the red out, and a true tan comes back olive
+        shell = mix(shell, mix(vec3(0.3, 0.19, 0.09), vec3(0.5, 0.36, 0.18), shPatch) * (0.7 + 0.5 * shLines), shSkin * 0.6);
+        shell *= 0.86 + 0.14 * shLines;
+        float shWorn = 1.0 - smoothstep(0.12, 0.5, shR + (shBlotch - 0.5) * 0.3);
+        shell = mix(shell, vec3(0.86, 0.85, 0.8), shWorn * 0.55) * (1.0 - 0.3 * shWorn * smoothstep(0.62, 0.8, shFine));
+        // dark mud clings for a centimetre or two above the line it sits in, however the clam lies
+        float shDug = 1.0 - smoothstep(0.008, 0.034, vShellUp + (shBlotch - 0.5) * 0.022);
+        shell = mix(shell, vec3(0.06, 0.056, 0.05), shDug * 0.74);
+        float shSeam = smoothstep(0.9, 0.975, shR) * clamp(1.6 - fwidth(shR) * 12.0, 0.0, 1.0);
+        shell *= 1.0 - 0.62 * shSeam;
+        shell = mix(shell, vec3(0.3, 0.06, 0.045), shSeam * 0.7 * smoothstep(-0.038, -0.047, vShellP.z));`}
+        diffuseColor.rgb = shell;`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        ${empty ? 'if (!gl_FrontFacing) roughnessFactor = 0.32;' : ''}`);
+  };
+  look.cacheKey = empty ? 'shell-look-empty' : 'shell-look';
+  return look;
+};
+
 // One corrugated wall, length along X, height along Y, ribs standing out in Z.
 function corrugated(len, height, period = 0.277, depth = 0.036) {
   const pos = [], uv = [], idx = [];
@@ -439,16 +501,20 @@ export class Targets {
   }
 
   seep() {
-    const sb = this.seabed, r = rng(29), clams = [], tints = [];
+    const sb = this.seabed, r = rng(29);
     this.main = { id: 'seep', x: 0, y: sb.height(0, 0) + 0.3, z: 0, r: 3 };
     const col = new THREE.Color();
+    const shut = C.clam(), valve = C.clamShell();
+    const shutMat = waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }), shellLook(false));
+    const valveMat = waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.66, side: THREE.DoubleSide }), shellLook(true));
     for (let i = 0; i < 22; i++) {
       const a = r() * 6.28, d = i === 0 ? 0 : 4 + Math.pow(r(), 0.7) * 52;
       const x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (sb.sample(x, z).rock > 0.5) continue;
       const size = i === 0 ? 1.5 : 0.15 + r() * r() * 1.35;       // patches 0.1 to 3 m across
-      // the mud the clams plough through is black with sulphide
-      this.stain(x, z, size * 2.1 + 0.6, [0.012, 0.012, 0.012], 0.93, 60 + i);
+      // The mud the clams plough through is dark with sulphide. Dark grey, not black: the first
+      // version painted it so black that it took no light, and the clams hung over a hole.
+      this.stain(x, z, size * 2.1 + 0.6, [0.034, 0.035, 0.034], 0.9, 60 + i);
       if (r() < 0.75) {
         // the bacteria grow beside the clams, where the sulphide reaches the surface of the mud
         const ma = r() * 6.28, mr = size * (0.9 + r() * 0.8), mx = x + Math.cos(ma) * (size + mr * 0.5), mz = z + Math.sin(ma) * (size + mr * 0.5);
@@ -456,20 +522,60 @@ export class Targets {
         this.subjects.push({ id: 'mat', x: mx, y: sb.height(mx, mz) + 0.05, z: mz, r: Math.max(0.4, mr * 0.7) });
       }
       const rc = rng(300 + i), n = Math.round(50 + size * size * 330);
-      for (let k = 0; k < n; k++) {
-        const b = rc() * 6.28, rr = Math.pow(rc(), 0.62) * size * (0.78 + 0.3 * Math.sin(b * 3 + i));
-        const px = x + Math.cos(b) * rr, pz = z + Math.sin(b) * rr;
-        const sc = 0.55 + rc() * rc() * 1.2, dead = rc() < 0.12;
-        // the living stand front-down in the mud and lean; the dead lie on one valve where they fell
-        _eY.set(dead ? (rc() - 0.5) * 0.5 : 1.0 + rc() * 0.5, rc() * 6.28, dead ? 1.57 + (rc() - 0.5) * 0.6 : (rc() - 0.5) * 0.5);
+      const live = [], liveTint = [], dead = [], deadTint = [];
+      const spot = (reach = 1) => {
+        const b = rc() * 6.28, rr = Math.pow(rc(), 0.62) * size * reach * (0.78 + 0.3 * Math.sin(b * 3 + i));
+        return [x + Math.cos(b) * rr, z + Math.sin(b) * rr];
+      };
+      const put = (px, pz, sink, sc) => {
         _q.setFromEuler(_eY);
-        clams.push(new THREE.Matrix4().compose(_p.set(px, sb.height(px, pz) + (dead ? 0.012 : -0.008) * sc, pz), _q, _s.set(sc, sc, sc)));
-        tints.push(col.setHSL(0.1, 0.22, dead ? 0.9 : 0.58 + rc() * 0.3).clone());
+        live.push(new THREE.Matrix4().compose(_p.set(px, sb.height(px, pz) - sink * sc, pz), _q, _s.set(sc, sc, sc)));
+        liveTint.push(col.setHSL(0.1, 0.2, 0.68 + rc() * 0.26).clone());
+      };
+      // This species lives about half buried: dug in front-first at a slant, the long back end clear of the mud
+      const stand = (px, pz, yaw, sc) => { _eY.set(0.42 + rc() * 0.8, yaw, (rc() - 0.5) * 1.1); put(px, pz, 0.004 + rc() * 0.013, sc); };
+      // or ploughing along just under the surface, belly edge down like a keel, only the back showing
+      const plough = (px, pz, yaw, sc) => { _eY.set(0.04 + rc() * 0.36, yaw, (rc() - 0.5) * 1.0); put(px, pz, 0.006 + rc() * 0.011, sc); };
+      // Seep clams crowd where the sulphide comes up, shell against shell, most of a clump lying
+      // much the same way but never in step. A few live apart.
+      let left = Math.round(n * 0.8);
+      while (left > 0) {
+        const [cx, cz] = spot(), head = rc() * 6.28, ch = Math.cos(head), sh = Math.sin(head);
+        const m = Math.min(left, 4 + Math.floor(rc() * rc() * 44)), age = 0.62 + rc() * 0.5, upright = rc() < 0.65;
+        const rows = Math.max(1, Math.round(Math.sqrt(m / (1.6 + rc() * 2.4))));
+        const per = Math.ceil(m / rows), gap = (upright ? 0.07 : 0.1) * age;       // a slanted shell takes less room than one lying flat
+        for (let k = 0; k < m; k++) {
+          const row = Math.floor(k / per), sc = age * (0.8 + rc() * 0.45);
+          const yaw = head + (rc() - 0.5) * 0.9 + (rc() < 0.3 ? 3.14 : 0) + (rc() < 0.1 ? 1.57 : 0);
+          // a shell's width runs along (cos yaw, -sin yaw) and its length along (sin yaw, cos yaw)
+          const across = ((k % per) - (per - 1) / 2 + (row % 2) * 0.5) * 0.038 * age + (rc() - 0.5) * 0.03;
+          const along = (row - (rows - 1) / 2) * gap + (rc() - 0.5) * 0.05 + 0.06 * age * Math.sin(across * 9 + i);
+          const px = cx + ch * across + sh * along, pz = cz - sh * across + ch * along;
+          if (upright ? rc() < 0.8 : rc() < 0.2) stand(px, pz, yaw, sc); else plough(px, pz, yaw, sc);
+        }
+        left -= m;
+      }
+      for (let k = Math.round(n * 0.08); k > 0; k--) {
+        const [px, pz] = spot(1.1), sc = 0.55 + rc() * rc() * 1.1;
+        if (rc() < 0.5) stand(px, pz, rc() * 6.28, sc); else plough(px, pz, rc() * 6.28, sc);
+      }
+      // the dead come apart: single valves lie where they fell, hollow side up or down
+      for (let k = Math.round(n * 0.12); k > 0; k--) {
+        const [px, pz] = spot(1.2), sc = 0.6 + rc() * rc() * 0.7, hollowUp = rc() < 0.5;
+        _eY.set((rc() - 0.5) * 0.3, rc() * 6.28, (hollowUp ? -1.57 : 1.57) + (rc() - 0.5) * 0.5);
+        _q.setFromEuler(_eY);
+        dead.push(new THREE.Matrix4().compose(_p.set(px, sb.height(px, pz) + (hollowUp ? 0.011 : -0.002) * sc, pz), _q, _s.set(sc, sc, sc)));
+        deadTint.push(col.setHSL(0.1, 0.12, 0.8 + rc() * 0.18).clone());
+      }
+      // one mesh per patch, so only the patches in view are drawn
+      for (const mesh of [instanced(shut, shutMat, live, liveTint), instanced(valve, valveMat, dead, deadTint)]) {
+        mesh.computeBoundingSphere();
+        mesh.frustumCulled = true;
+        this.group.add(mesh);
       }
       this.subjects.push({ id: 'clam', x, y: sb.height(x, z) + 0.05, z, r: Math.max(0.3, size) });
       this.clear.push({ x, z, r: size + 0.3 });
     }
-    this.group.add(instanced(C.clam(), waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 })), clams, tints));
   }
 
   wall() {

@@ -158,29 +158,50 @@ export const lampfish = () => fish({
   back: 0x1a1d22, belly: 0xb9c2cc, fin: 0x6b727a, tail: 0.016,
 });
 
-// A seep clam as it sits in the mud: two long chalk-white valves, the front end (+z) dug in and
-// stained by the mud, the back end (-z) standing clear, a brown skin left along the lower edge.
-export function clam() {
-  const parts = [];
-  const chalk = new THREE.Color(0xe6dfcc), skin = new THREE.Color(0x8d7a5c), mud = new THREE.Color(0x3a352c), c = new THREE.Color();
-  const ss = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
-  for (const sx of [-1, 1]) {
-    const v = new THREE.SphereGeometry(1, 10, 7);
-    const p = v.attributes.position, col = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      // narrower in front than behind, with the beak humped up beside the hinge
-      const taper = 1 - 0.2 * Math.max(0, z);
-      p.setXYZ(i, x * taper, y * taper + 0.16 * Math.exp(-((z - 0.3) ** 2) * 7) * Math.max(0, y), z);
-      c.copy(chalk).lerp(skin, 0.55 * ss(-0.35, -0.95, y)).lerp(mud, 0.8 * ss(-0.45, 0.15, z));
-      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
-    }
-    v.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    place(v, sx * 0.004, 0, 0, 0, 0, sx * 0.16, [0.016, 0.032, 0.05]);
-    parts.push(v);
+// One valve of a seep clam, its outer face toward +x when side is 1, and the edge where the two
+// valves meet lying flat on x = 0. The front (+z) is the short round end that digs in. The beak
+// sits over the hinge a quarter of the way back from it. The long back end (-z) is the part that
+// stands out of the mud. A whole clam is 10 cm long, 6 cm high and 3.2 cm across both valves.
+// Each ring of the mesh is the outline shrunk toward the crown, as a real shell's growth lines are,
+// so the surface look in targets.js can read a point's growth line from how far it stands off x = 0.
+export const CLAM = { halfWidth: 0.016, swell: 2.4, fullness: 0.75 };      // the surface look in targets.js reads these
+function clamValve(side) {
+  const L = 0.05, W = CLAM.halfWidth, N = 16, rings = [1, 0.9, 0.74, 0.52, 0.28];
+  const edge = (phi) => {
+    const u = Math.cos(phi), up = Math.sin(phi) >= 0;
+    // the back is long and a little lower, the belly edge nearly straight, the beak humped up in front
+    const y = up
+      ? 0.54 * Math.pow(1 - Math.pow(Math.abs(u), 2.6), 0.46) * (1 + 0.13 * u) + 0.075 * Math.exp(-((u - 0.42) ** 2) * 10) * Math.sin(phi)
+      : -0.5 * Math.pow(1 - Math.pow(Math.abs(u), 3.2), 0.42) * (1 + 0.08 * u);
+    return [u, y];
+  };
+  const cz = 0.24, cy = 0.17;                         // the crown: fattest toward the beak, not in the middle
+  const pos = [], idx = [];
+  for (const r of rings) for (let j = 0; j < N; j++) {
+    const [ez, ey] = edge((j / N) * Math.PI * 2);
+    const z = cz + r * (ez - cz), y = cy + r * (ey - cy);
+    const beak = 0.22 * Math.exp(-((z - 0.42) ** 2 + (y - 0.46) ** 2) * 16) * (1 - r ** 6);
+    // full sides that still meet at an edge, as a clam's do: a plain dome made an egg, a plain lens a tooth
+    pos.push(side * W * (Math.pow(1 - Math.pow(r, CLAM.swell), CLAM.fullness) + beak), y * L, z * L);
   }
-  return merge(parts);
+  pos.push(side * W, cy * L, cz * L);
+  const apex = rings.length * N;
+  const tri = (a, b, c) => (side > 0 ? idx.push(a, c, b) : idx.push(a, b, c));      // outer face out
+  for (let k = 0; k < rings.length - 1; k++) for (let j = 0; j < N; j++) {
+    const a = k * N + j, b = k * N + (j + 1) % N, c = a + N, d = b + N;
+    tri(a, b, c); tri(b, d, c);
+  }
+  for (let j = 0; j < N; j++) tri((rings.length - 1) * N + j, (rings.length - 1) * N + (j + 1) % N, apex);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return paint(g, 0xe6dfcc);
 }
+// A living clam, shut: both valves, with a crease where they meet.
+export const clam = () => merge([clamValve(1), clamValve(-1)]);
+// What a dead one leaves: a single empty valve.
+export const clamShell = () => merge([clamValve(1)]);
 
 export function osedax(seed = 4) {
   const r = rng(seed), parts = [];
