@@ -1,5 +1,13 @@
 /* Marine Snow. Two voices: instruments (B612, the cockpit-display face) and the chart and
    notebook (Libre Caslon italic, the way charts letter anything that is water). */
+/* Figures stay fixed-width, so a readout does not jitter as it counts. But a comma or a point given
+   a whole cell of its own reads as a gap: the depth gauge said "2, 887. 3". These two marks alone
+   are taken from a face that sets them tight. Where none of these is installed, nothing changes. */
+@font-face {
+  font-family: "Tight Marks";
+  src: local("Helvetica Neue"), local("HelveticaNeue"), local("Arial"), local("Roboto"), local("Noto Sans"), local("Segoe UI");
+  unicode-range: U+2C, U+2E;
+}
 :root {
   --amber: #f5b85a;
   --amber-dim: rgba(245, 184, 90, 0.58);
@@ -11,7 +19,7 @@
   --chart-ink: #23323a;
   --magenta: #a8287f;
   --inst: "B612", "Avenir Next", "Segoe UI", system-ui, sans-serif;
-  --mono: "B612 Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --mono: "Tight Marks", "B612 Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --serif: "Libre Caslon Text", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
 }
 * { box-sizing: border-box; }

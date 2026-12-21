@@ -59,7 +59,7 @@ export class Screens {
     const mins = Math.round(r.duration / 60), h = Math.floor(mins / 60), m = mins % 60;      // round first: never '1 h 60 min'
     const stat = (v, label) => { const d = el('div'); d.append(el('b', '', v), document.createTextNode(label)); stats.append(d); };
     stat(`${metres(r.maxDepth)} m`, 'deepest point');
-    stat(h ? `${h} h ${m} min` : `${m} min`, 'in the water');
+    stat(h ? `${h} h ${m} min` : r.duration < 59.5 ? `${Math.round(r.duration)} s` : `${m} min`, 'in the water');
     stat(`${metres(r.distance)} m`, 'flown over the seabed');
     stat(`${r.batteryUsed.toFixed(1)} kWh`, 'battery used');
     s.append(stats);
@@ -131,17 +131,22 @@ function drawProfile(cv, r) {
   const L = 54, R = 12, T = 10, B = 24, log = r.log;
   const tMax = Math.max(60, r.duration), dMax = Math.max(50, r.maxDepth * 1.08);
   const X = (t) => L + (t / tMax) * (w - L - R), Y = (d) => T + (d / dMax) * (h - T - B);
-  g.font = '10px "B612 Mono", ui-monospace, Menlo, monospace';
+  g.font = '10px "Tight Marks", "B612 Mono", ui-monospace, Menlo, monospace';
   g.fillStyle = '#4b5f67'; g.strokeStyle = 'rgba(35, 50, 58, 0.18)'; g.lineWidth = 1;
   const stepD = dMax > 2000 ? 1000 : dMax > 800 ? 500 : dMax > 300 ? 200 : 50;
   g.textAlign = 'right'; g.textBaseline = 'middle';
   for (let d = 0; d <= dMax; d += stepD) { g.beginPath(); g.moveTo(L, Y(d) + 0.5); g.lineTo(w - R, Y(d) + 0.5); g.stroke(); g.fillText(`${metres(d)} m`, L - 8, Y(d)); }
   g.textAlign = 'center'; g.textBaseline = 'top';
   const stepT = tMax > 7200 ? 1800 : tMax > 2400 ? 600 : tMax > 600 ? 300 : 60;
-  for (let t = 0; t <= tMax; t += stepT) g.fillText(`${Math.round(t / 60)} min`, X(t), h - B + 8);
+  for (let t = 0; t <= tMax; t += stepT) {
+    g.textAlign = X(t) > w - R - 18 ? 'right' : 'center';      // the last label would run off the edge
+    g.fillText(`${Math.round(t / 60)} min`, g.textAlign === 'right' ? w - R : X(t), h - B + 8);
+  }
   g.beginPath();
-  g.moveTo(X(0), Y(0));
+  // A dive that began near the bottom has no descent to draw: the line starts where the dive did.
+  if (!log.length || log[1] < 20) g.moveTo(X(0), Y(0)); else g.moveTo(X(log[0]), Y(log[1]));
   for (let i = 0; i < log.length; i += 2) g.lineTo(X(log[i]), Y(log[i + 1]));
+  g.lineTo(X(r.duration), Y(r.endDepth));                       // the log is kept every few seconds: close the gap to the end
   g.strokeStyle = '#a8287f'; g.lineWidth = 2; g.lineJoin = 'round';
   g.stroke();
   g.fillStyle = '#a8287f';
