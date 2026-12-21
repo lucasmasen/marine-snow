@@ -72,22 +72,81 @@ export function pomPom(seed = 2) {
   return merge(parts);
 }
 
+// Colour a tubeAlong tube along its length: stops = [[t, hex], ...], t = 0 at its first point, 1 at its last.
+function paintAlong(geo, sides, stops) {
+  const n = geo.attributes.position.count, rings = Math.floor(n / sides), arr = new Float32Array(n * 3);
+  const c = new THREE.Color(), d = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const ring = Math.floor(i / sides);
+    const t = ring < rings ? ring / (rings - 1) : i - rings * sides;      // a closed tube ends with its two cap centres
+    let k = 0;
+    while (k < stops.length - 2 && t > stops[k + 1][0]) k++;
+    c.setHex(stops[k][1]).lerp(d.setHex(stops[k + 1][1]), Math.min(1, Math.max(0, (t - stops[k][0]) / (stops[k + 1][0] - stops[k][0]))));
+    arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return geo;
+}
+
+// Umbellula, the droopy sea pen: one bare stalk rooted in the mud that nods over at the top, where a
+// cluster of big polyps hangs. Each polyp is a soft tube that opens eight feathered tentacles.
 export function seaPen() {
-  const parts = [];
-  parts.push(paint(tubeAlong([V(0, -0.1, 0), V(0.004, 0.3, 0.002), V(-0.006, 0.6, -0.004), V(0, 0.78, 0)], (t) => 0.0052 - 0.002 * t, 6), 0xc9b79c));
-  const bulb = new THREE.SphereGeometry(0.018, 10, 8);
-  place(bulb, 0, 0.79, 0);
-  parts.push(paint(bulb, 0xb86a52));
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2, out = 0.05 + (i % 3) * 0.012;
-    const c = Math.cos(a), s = Math.sin(a);
-    parts.push(paint(tubeAlong([V(0, 0.79, 0), V(c * out * 0.6, 0.82, s * out * 0.6), V(c * out, 0.80, s * out), V(c * out * 1.25, 0.745, s * out * 1.25)], (t) => 0.007 + 0.004 * Math.sin(t * 3.1), 5), 0xc4664c));
-    for (let k = 0; k < 8; k++) {
-      const b = (k / 8) * Math.PI * 2;
-      const tip = V(c * out * 1.25 + Math.cos(b) * 0.02, 0.715 - Math.abs(Math.sin(b)) * 0.008, s * out * 1.25 + Math.sin(b) * 0.02);
-      parts.push(paint(tubeAlong([V(c * out * 1.25, 0.745, s * out * 1.25), tip], 0.0016, 3, false), 0xf0c7b4));
+  const r = rng(41), parts = [];
+  const TOP = 0.66, CROOK = 0.085, NOD = 1.85;                   // where the stalk starts to nod, how tightly, how far over
+  const stalk = [];
+  for (let k = 0; k <= 10; k++) { const t = k / 10; stalk.push(V(0.014 * Math.sin(t * 3.4), -0.1 + (TOP + 0.1) * t, 0.008 * Math.sin(t * 2.2 + 1))); }
+  const S = stalk[10];
+  for (let k = 1; k <= 8; k++) { const f = NOD * (k / 8) ** 1.25; stalk.push(V(S.x + CROOK * (1 - Math.cos(f)), S.y + CROOK * Math.sin(f), S.z + 0.006 * Math.sin(f * 1.4))); }
+  // thin through the middle, swelling where the polyps grow from it
+  parts.push(paintAlong(tubeAlong(stalk, (t) => 0.0062 - 0.0022 * Math.min(1, t * 3) + 0.004 * (Math.max(0, t - 0.7) / 0.3) ** 2, 7, true, true), 7,
+    [[0, 0xb9a88e], [0.72, 0xd6c0a8], [0.9, 0xcf8a6c], [1, 0xb25a3f]]));
+
+  const tip = stalk[stalk.length - 1], out = V(Math.sin(NOD), Math.cos(NOD), 0), e1 = V(0, 0, 1), e2 = V().crossVectors(out, e1), down = V(0, -1, 0);
+  const at = (pts, f) => { const x = f * (pts.length - 1), k = Math.min(pts.length - 2, Math.floor(x)); return pts[k].clone().lerp(pts[k + 1], x - k); };
+  const vane = [];                                              // the feathering of every tentacle, as loose triangles
+  for (let i = 0; i < 11; i++) {
+    const inner = i < 4;                                        // four hang from the tip, seven spread round them
+    const az = (i / (inner ? 4 : 7)) * Math.PI * 2 + (inner ? 0.4 : 0) + (r() - 0.5) * 0.5, th = inner ? 0.35 + r() * 0.25 : 1.0 + r() * 0.45;
+    const side = V().addScaledVector(e1, Math.cos(az)).addScaledVector(e2, Math.sin(az));
+    const u = V().addScaledVector(out, Math.cos(th)).addScaledVector(side, Math.sin(th));
+    const len = (inner ? 0.085 : 0.07) * (0.85 + r() * 0.35);
+    const p = tip.clone().addScaledVector(out, -r() * 0.014).addScaledVector(side, 0.004), body = [p.clone()];
+    for (let k = 1; k <= 6; k++) {
+      u.addScaledVector(down, 0.1).normalize();                 // each polyp hangs under its own weight
+      body.push(p.addScaledVector(u, len / 6).clone());
+    }
+    // slim where it joins the stalk, flaring to the mouth
+    parts.push(paintAlong(tubeAlong(body, (t) => 0.0038 + 0.0026 * t + 0.0022 * t ** 4, 7, true, true), 7,
+      [[0, 0xa9492f], [0.55, 0xc46546], [0.9, 0xdd8f6c], [1, 0xe8a888]]));
+
+    const s1 = V().crossVectors(u, Math.abs(u.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0)).normalize(), s2 = V().crossVectors(u, s1);
+    const reachOut = 0.064 * (0.85 + r() * 0.35), spin = r() * 6.28;
+    for (let j = 0; j < 8; j++) {
+      const b = spin + (j / 8) * Math.PI * 2;
+      const ray = V().addScaledVector(s1, Math.cos(b)).addScaledVector(s2, Math.sin(b));
+      const across = V().crossVectors(u, ray);                  // the feathering lies flat to the mouth
+      const open0 = 0.55 + r() * 0.2, open1 = 1.35 + r() * 0.35, L = reachOut * (0.85 + r() * 0.3);
+      const q = p.clone().addScaledVector(ray, 0.006), arm = [q.clone()];
+      for (let k = 1; k <= 4; k++) {
+        const o = open0 + (open1 - open0) * (k / 4);            // opening wider toward the tip
+        const dir = V().addScaledVector(u, Math.cos(o)).addScaledVector(ray, Math.sin(o)).addScaledVector(down, 0.03 * k).normalize();
+        arm.push(q.addScaledVector(dir, L / 4).clone());
+      }
+      parts.push(paintAlong(tubeAlong(arm, (t) => 0.0019 - 0.0012 * t, 3, false, true), 3, [[0, 0xdd8f6c], [1, 0xefc0a6]]));
+      for (let k = 0; k < 9; k++) {
+        const f = 0.08 + 0.9 * (k / 9), a0 = at(arm, f), a1 = at(arm, f + 0.07), fwd = a1.clone().sub(a0).normalize();
+        const reach = 0.0145 * Math.min(1, 0.35 + f * 5) * (1 - 0.7 * f);
+        for (const sg of [-1, 1]) {
+          const end = a0.clone().lerp(a1, 0.5).addScaledVector(across, sg * reach).addScaledVector(fwd, reach * 0.5);
+          vane.push(a0.x, a0.y, a0.z, a1.x, a1.y, a1.z, end.x, end.y, end.z);
+        }
+      }
     }
   }
+  const feather = new THREE.BufferGeometry();
+  feather.setAttribute('position', new THREE.Float32BufferAttribute(vane, 3));
+  feather.computeVertexNormals();
+  parts.push(paint(feather, 0xe9b093));
   return merge(parts);
 }
 

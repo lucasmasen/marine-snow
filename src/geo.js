@@ -54,14 +54,17 @@ export function merge(list) {
 }
 
 // A tube that follows points, with a radius that can change along the way.
-export function tubeAlong(points, radius, sides = 6, closed = true) {
+// carry: keep each ring lined up with the one before it. Without it a tube that bends through the
+// vertical twists shut where its rings flip over; a limb that curls over and hangs needs it.
+export function tubeAlong(points, radius, sides = 6, closed = true, carry = false) {
   const n = points.length;
   const pos = [], idx = [];
   const up = new THREE.Vector3(0, 1, 0), t = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
   for (let i = 0; i < n; i++) {
     const p = points[i];
     t.copy(points[Math.min(n - 1, i + 1)]).sub(points[Math.max(0, i - 1)]).normalize();
-    a.crossVectors(t, Math.abs(t.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : up).normalize();
+    if (carry && i > 0 && a.addScaledVector(t, -a.dot(t)).lengthSq() > 1e-8) a.normalize();
+    else a.crossVectors(t, Math.abs(t.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : up).normalize();
     b.crossVectors(t, a).normalize();
     const r = typeof radius === 'function' ? radius(i / (n - 1)) : radius;
     for (let k = 0; k < sides; k++) {
