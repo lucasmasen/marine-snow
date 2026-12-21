@@ -493,7 +493,11 @@ vec3 pB = vec3(vWPos.x * 0.8 - vWPos.z * 0.6, vWPos.y, vWPos.x * 0.6 + vWPos.z *
 float swap = smoothstep(0.38, 0.62, wide.a);
 vec3 sedA = mix(tri(tSedA, vWPos * 0.46, tw).rgb, tri(tSedA, pB, tw).rgb, swap);
 vec3 sedB = vec3(0.335, 0.312, 0.245) * (tri(tSedW, vWPos.zxy * 0.071 + 3.7, tw.zxy).a * 1.5);
-vec3 sed = sedA * (0.5 + 1.7 * sedB) * (0.72 + 0.6 * wide.g / 0.19);
+// Lighter and darker ground tens of metres across, read from the mud's own tone. (It used to read the
+// rock picture's green, and once the rock had joints drawn in it they showed on the mud as a net of
+// dark lines.) Looked up from straight above: one read, and mud this soft never lies steep.
+float sedFar = texture2D(tSedW, vWPos.xz * 0.0173 + 9.1).a * 1.5;
+vec3 sed = sedA * (0.5 + 1.7 * sedB) * (1.35 + 1.2 * (sedFar - 1.0));
 vec3 rk = tri(tRockA, vWPos * 0.29, tw).rgb * (0.68 + 1.7 * tri(tRockA, vWPos * 0.061 + 1.3, tw).rgb);
 // a dusting of sediment settles on every ledge that faces up
 float dust = smoothstep(0.50, 0.90, gN.y) * 0.94;
