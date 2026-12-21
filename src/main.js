@@ -344,6 +344,7 @@ function tick(dt) {
   const ambLum = _Ed[1] * 0.02, lampLum = lampOn * 0.05;
   const k = lampLum / (lampLum + ambLum + 1e-6);
   _wb[0] = 1 + 1.25 * k; _wb[1] = 1; _wb[2] = 1 - 0.04 * k;
+  renderer.keyMax = 1 - 0.77 * k;
   renderer.render(scene, postScene, camera, {
     Ed: _Ed, Kd: _Kd, rays: Math.max(0, 1 - depth / 90), port: G.view === 'pilot' ? 1 : 0,
     flash: G.flash, fade: G.fade, march: 34, wb: _wb,

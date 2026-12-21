@@ -458,9 +458,9 @@ float swap = smoothstep(0.38, 0.62, wide.a);
 vec3 sedA = mix(tri(tSedA, vWPos * 0.46, tw).rgb, tri(tSedA, pB, tw).rgb, swap);
 vec3 sedB = tri(tSedA, vWPos.zxy * 0.071 + 3.7, tw.zxy).rgb;
 vec3 sed = sedA * (0.5 + 1.7 * sedB) * (0.72 + 0.6 * wide.g / 0.19);
-vec3 rk = tri(tRockA, vWPos * 0.29, tw).rgb * (0.55 + 2.4 * tri(tRockA, vWPos * 0.061 + 1.3, tw).rgb);
+vec3 rk = tri(tRockA, vWPos * 0.29, tw).rgb * (0.68 + 1.7 * tri(tRockA, vWPos * 0.061 + 1.3, tw).rgb);
 // a dusting of sediment settles on every ledge that faces up
-float dust = smoothstep(0.55, 0.92, gN.y) * 0.75;
+float dust = smoothstep(0.50, 0.90, gN.y) * 0.94;
 vec3 alb = mix(sed, mix(rk, sed, dust), rockMix);
 alb *= 0.80 + 0.40 * vMat.y;
 // stained mud and bacterial mats: painted into the seabed itself so they follow every bump
@@ -485,7 +485,7 @@ export const TERRAIN_FRAG_NORMAL = /* glsl */ `
   vec3 nR2 = triN(tRockN, vWPos * 0.071 + 1.3, gN, tw, 0.9);
   vec3 nSed = normalize(nS + nS2 - gN);
   vec3 nRock = normalize(nR + nR2 - gN);
-  vec3 nW = normalize(mix(nSed, mix(nRock, nSed, dust * 0.6), rockMix));
+  vec3 nW = normalize(mix(nSed, mix(nRock, nSed, dust * 0.9), rockMix));
   normal = normalize(mat3(viewMatrix) * nW);
 }
 `;

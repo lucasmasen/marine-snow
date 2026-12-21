@@ -67,7 +67,8 @@ export class Renderer {
     this.width = 0; this.height = 0;
     this.exposure = 0.05;
     this.exposureBias = 1;
-    this.maxExposure = 9000;      // eyes used to lamp light do not open all the way up
+    this.maxExposure = 9000;
+    this.keyMax = 1;              // lamp-lit scenes are held darker than daylight ones      // eyes used to lamp light do not open all the way up
     this.meterLum = 1;
     this.frame = 0;
     this.steps = 8;
@@ -197,7 +198,7 @@ export class Renderer {
     const p95 = Math.pow(2, v[Math.floor(v.length * 0.95)]);
     const ref = p50 * 0.25 + p95 * 0.75;
     this.meterLum = ref;
-    const target = Math.min(this.maxExposure, Math.max(0.004, keyFor(ref) / Math.max(ref, 1e-8)));
+    const target = Math.min(this.maxExposure, Math.max(0.004, Math.min(keyFor(ref), this.keyMax) / Math.max(ref, 1e-8)));
     const rate = target < this.exposure ? 3.2 : 1.7;
     const k = 1 - Math.exp(-dt * rate);
     this.exposure = Math.exp(Math.log(this.exposure) + (Math.log(target) - Math.log(this.exposure)) * k);
