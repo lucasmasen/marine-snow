@@ -463,6 +463,13 @@ vec3 triW(vec3 n) { vec3 w = pow(abs(n), vec3(5.0)); return w / (w.x + w.y + w.z
 vec4 tri(sampler2D t, vec3 p, vec3 w) {
   return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z;
 }
+// Smooth 3D noise, for grain finer than any texture here can hold.
+float tHash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float tNoise3(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(tHash3(i), tHash3(i + vec3(1.0, 0.0, 0.0)), f.x), mix(tHash3(i + vec3(0.0, 1.0, 0.0)), tHash3(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+             mix(mix(tHash3(i + vec3(0.0, 0.0, 1.0)), tHash3(i + vec3(1.0, 0.0, 1.0)), f.x), mix(tHash3(i + vec3(0.0, 1.0, 1.0)), tHash3(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}
 vec3 triN(sampler2D t, vec3 p, vec3 n, vec3 w, float strength) {
   vec3 tx = texture2D(t, p.zy).xyz * 2.0 - 1.0;
   vec3 ty = texture2D(t, p.xz).xyz * 2.0 - 1.0;
@@ -489,7 +496,16 @@ vec3 sed = sedA * (0.5 + 1.7 * sedB) * (0.72 + 0.6 * wide.g / 0.19);
 vec3 rk = tri(tRockA, vWPos * 0.29, tw).rgb * (0.68 + 1.7 * tri(tRockA, vWPos * 0.061 + 1.3, tw).rgb);
 // a dusting of sediment settles on every ledge that faces up
 float dust = smoothstep(0.50, 0.90, gN.y) * 0.94;
+// Grain: the textures run out of detail about a metre from the lens, and a rock face went smooth
+// and soft just when the pilot got close enough to look at it. Two layers of noise worked out from
+// the point itself carry on below that. Each fades once it is finer than a pixel, so nothing sparkles
+// from a distance. Bare rock takes it fully, mud only faintly.
+float grainFw = length(fwidth(vWPos));
+float grain = (tNoise3(vWPos * 60.0) - 0.5) * 0.6 * clamp(1.5 - grainFw * 72.0, 0.0, 1.0)
+  + (tNoise3(vWPos * 190.0 + 3.1) - 0.5) * 0.4 * clamp(1.5 - grainFw * 228.0, 0.0, 1.0);
+grain *= mix(0.22, 1.0, rockMix * (1.0 - dust));
 vec3 alb = mix(sed, mix(rk, sed, dust), rockMix);
+alb *= 1.0 + 0.55 * grain;
 alb *= 0.80 + 0.40 * vMat.y;
 // stained mud and bacterial mats: painted into the seabed itself so they follow every bump
 if (uStainN > 0) {
@@ -514,6 +530,11 @@ export const TERRAIN_FRAG_NORMAL = /* glsl */ `
   vec3 nSed = normalize(nS + nS2 - gN);
   vec3 nRock = normalize(nR + nR2 - gN);
   vec3 nW = normalize(mix(nSed, mix(nRock, nSed, dust * 0.9), rockMix));
+  // the grain is relief too, a few millimetres of it: tilt the surface by how it changes across the screen
+  vec3 gPx = dFdx(vWPos), gPy = dFdy(vWPos);
+  vec3 gR1 = cross(gPy, nW), gR2 = cross(nW, gPx);
+  float gDet = dot(gPx, gR1);
+  nW = normalize(abs(gDet) * nW - sign(gDet) * (dFdx(grain) * gR1 + dFdy(grain) * gR2) * 0.0032);
   normal = normalize(mat3(viewMatrix) * nW);
 }
 `;

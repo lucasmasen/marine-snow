@@ -132,11 +132,14 @@ function rock(size) {
     A[o] = byte(r * s); A[o + 1] = byte(g * s); A[o + 2] = byte(bl * s);
     A[o + 3] = byte(tfbm(u, v, 3, 4, 99));
   }
-  return { albedo: finish(A, size), normal: normalMap(H, size, 11) };
+  return { albedo: finish(A, size), normal: normalMap(H, size, 11 * size / 512) };      // same slopes at any size
 }
 
+// The rock is drawn at twice the mud's detail. Its cracks are only a fraction of a percent of the
+// tile wide: at the mud's size they were one to three pixels across, and up close on a canyon wall
+// every slanting crack showed as a staircase.
 export function buildSeabedTextures(size = 512) {
-  const s = sediment(size), r = rock(size);
+  const s = sediment(size), r = rock(size * 2);
   return { sedA: s.albedo, sedN: s.normal, rockA: r.albedo, rockN: r.normal };
 }
 
