@@ -58,7 +58,7 @@ void main() {
 }`;
 const JELLY_FRAG = /* glsl */ `
 precision highp float;
-uniform float uTime, uOpacity, uGlow, uPhase;
+uniform float uTime, uOpacity, uGlow, uPhase, uExpose;
 uniform vec3 uGlowCol;
 varying vec3 vWorld, vNrm, vCol;
 varying float vViewZ, vKind, vBeat;
@@ -73,18 +73,26 @@ void main() {
   vec3 n = normalize(vNrm);
   float ndv = abs(dot(n, v));
   float fres = pow(1.0 - ndv, 2.2);
-  vec3 e = lampE(vWorld) + uAmbE * 0.3;
+  // beside the beams there is still light: what leaks from the lamp housings and comes back off the hull
+  vec3 spill = vec3(0.0);
+  for (int i = 0; i < NL; i++) { vec3 L = vWorld - uLampPos[i]; spill += uLampCol[i] * exp(-uExt * length(L)) / (dot(L, L) + 0.6); }
+  vec3 e = lampE(vWorld) + spill * 0.1 + uAmbE * 0.3;
+  // a camera exposed for black water burns out anything pale that drifts into the lamps. The eye stops
+  // down for it instead: hold the light back as a whole, so the animal keeps its shading and its colour
+  e /= 1.0 + 0.5 * max(e.r, max(e.g, e.b)) * uExpose;
   // a thin veil of mucus scatters far less light than a solid bell
-  vec3 col = vCol * e * (0.07 + 0.5 * fres) * min(1.0, uOpacity * 2.2);
+  vec3 col = vCol * e * (mix(0.06, 0.4, uOpacity) + 0.5 * fres) * min(1.0, uOpacity * 2.2);
   float a = uOpacity * (0.22 + 0.78 * fres);
   if (vKind > 0.5 && vKind < 1.5) {
     // comb rows split the lamp light into running colours
     col = rainbow(vWorld.y * 30.0 - uTime * 2.5 + uPhase) * e * 0.13;
-    a = 0.9;
+    a = 0.45;
   }
   float own = uGlow * (0.25 + fres);
   if (vKind > 1.5) own += 0.5 * (0.6 + 0.4 * vBeat);      // light organs that are always lit
-  col += uGlowCol * own;
+  vec3 glow = uGlowCol * own;
+  glow /= 1.0 + 0.6 * max(glow.r, max(glow.g, glow.b)) * uExpose;      // its own light stays blue, never white
+  col += glow;
   col *= exp(-uExt * dist);
   gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
 }`;
@@ -93,7 +101,7 @@ function jellyMaterial(opts) {
   return new THREE.ShaderMaterial({
     vertexShader: JELLY_VERT, fragmentShader: JELLY_FRAG, vertexColors: true,
     uniforms: {
-      ...lampUniforms(), ...depthUniforms(), uTime: W.uTime,
+      ...lampUniforms(), ...depthUniforms(), uTime: W.uTime, uExpose: W.uExpose,
       uPhase: { value: opts.phase || 0 }, uPulse: { value: opts.pulse ?? 2 }, uSway: { value: opts.sway ?? 0.05 },
       uOpacity: { value: opts.opacity ?? 0.5 }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Vector3(0.05, 0.35, 1.0).multiplyScalar(opts.glow ?? 0.02) },
     },
@@ -206,10 +214,10 @@ export class Life {
   jelly(id) {
     const defs = {
       nettle: { make: C.seaNettle, pulse: 2.2, sway: 0.09, opacity: 0.55, scale: [0.8, 1.5], glow: 0, speed: 0.05, r: 0.5 },
-      larvacean: { make: C.larvaceanHouse, pulse: 0.5, sway: 0.03, opacity: 0.11, scale: [0.7, 1.3], glow: 0, speed: 0.01, r: 0.6 },
+      larvacean: { make: C.larvaceanHouse, pulse: 0.5, sway: 0.03, opacity: 0.25, scale: [0.7, 1.3], glow: 0, speed: 0.01, r: 0.6 },
       nanomia: { make: () => C.siphonophore(0.28, 8, 0.011, 0xcfe6f2), pulse: 5, sway: 0.03, opacity: 0.5, scale: [0.8, 1.2], glow: 0.03, speed: 0.08, r: 0.3 },
       praya: { make: () => C.siphonophore(9, 2, 0.07, 0xbfe0f5), pulse: 1.2, sway: 0.5, opacity: 0.45, scale: [0.8, 1.4], glow: 0.06, speed: 0.03, r: 3 },
-      comb: { make: C.combJelly, pulse: 0.8, sway: 0, opacity: 0.6, scale: [0.6, 1.05], glow: 0, speed: 0.02, r: 0.2 },
+      comb: { make: C.combJelly, pulse: 0.8, sway: 0, opacity: 0.4, scale: [0.6, 1.05], glow: 0, speed: 0.02, r: 0.2 },
       helmet: { make: C.helmetJelly, pulse: 1.5, sway: 0.03, opacity: 0.75, scale: [0.7, 1.4], glow: 0.08, speed: 0.04, r: 0.3 },
       atolla: { make: C.atolla, pulse: 2.4, sway: 0.06, opacity: 0.8, scale: [0.8, 1.1], glow: 0.1, speed: 0.04, r: 0.25 },
       vampire: { make: C.vampireSquid, pulse: 0.9, sway: 0.03, opacity: 0.94, scale: [0.9, 1.5], glow: 0.05, speed: 0.03, r: 0.3 },

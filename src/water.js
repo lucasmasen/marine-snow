@@ -13,6 +13,7 @@ export const W = {
   uAbs: { value: new THREE.Vector3(0.36, 0.06, 0.03) },
   uScat: { value: 0.04 },
   uAmbE: { value: new THREE.Vector3() },
+  uExpose: { value: 1 },                   // the camera's exposure, for things that must not burn out
   tDepth: { value: null },
   uRes: { value: new THREE.Vector2(1, 1) },
   uNearFar: { value: new THREE.Vector2(0.1, 3000) },

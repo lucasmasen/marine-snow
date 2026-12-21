@@ -314,6 +314,7 @@ function tick(dt) {
   const t = Math.min(1, Math.max(0, (depth - 30) / 20));
   for (let i = 0; i < 3; i++) _Kd[i] = ocean.KD_SURFACE[i] * (1 - t) + ocean.KD_DEEP[i] * t;
   W.uAmbE.value.fromArray(_Ed);
+  W.uExpose.value = renderer.exposure * renderer.exposureBias;
   // light that reaches the hull second-hand: off the lit seabed and out of the lit water
   const lampOn = G.model._level;
   const bounce = lampOn * 0.11 * Math.max(0, 1 - s.altitude / 14), haze = lampOn * 0.006;

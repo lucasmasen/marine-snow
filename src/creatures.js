@@ -349,7 +349,7 @@ export function siphonophore(len, bells, bellR, color) {
     const b = new THREE.SphereGeometry(bellR, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.72);
     const sx = i % 2 ? 1 : -1;
     place(b, sx * bellR * 0.62, -i * bellR * 0.95, 0, 0, 0, sx * 0.9);
-    paint(b, color);
+    paint(b, bellR > 0.03 ? new THREE.Color(color).multiplyScalar(0.38) : color);     // big swimming bells are clear as glass
     parts.push(anim(b, () => [0.8, 0]));
   }
   const stem = [];
@@ -406,14 +406,24 @@ export function vampireSquid() {
 
 export function larvaceanHouse() {
   const parts = [];
-  const outer = new THREE.IcosahedronGeometry(0.5, 5);
-  roughen(outer, 0.16, 1.2, noise3);
-  paint(outer, 0x7f9aa8);
+  // the outer house: a sagging veil of mucus, thin as breath in places and clotted in others
+  const outer = new THREE.IcosahedronGeometry(0.5, 6);
+  roughen(outer, 0.2, 1.1, noise3);
+  const op = outer.attributes.position, on = outer.attributes.normal, oc = new Float32Array(op.count * 3);
+  const n01 = (x, y, z) => Math.min(1, Math.max(0, 0.5 + 0.72 * noise3(x, y, z)));
+  for (let i = 0; i < op.count; i++) {
+    const x = op.getX(i), y = op.getY(i), z = op.getZ(i), l = Math.hypot(x, y, z) || 1;
+    on.setXYZ(i, x / l, y / l, z / l);          // an icosphere's own normals are one per face, which shows as facets
+    const wide = n01(x * 3.1 + 4, y * 3.1, z * 3.1), clot = n01(x * 11, y * 11 + 2, z * 11);
+    const k = 0.05 + 0.5 * wide * wide + 0.45 * clot * clot * clot;
+    oc[i * 3] = 0.21 * k; oc[i * 3 + 1] = 0.32 * k; oc[i * 3 + 2] = 0.39 * k;
+  }
+  outer.setAttribute('color', new THREE.BufferAttribute(oc, 3));
   parts.push(anim(outer, () => [0.03, 0.05]));
   for (const sx of [-1, 1]) {
     const lobe = new THREE.SphereGeometry(0.16, 14, 10);
     place(lobe, sx * 0.1, 0, 0, 0, 0, 0, [1, 0.85, 0.7]);
-    paint(lobe, 0xdfeaf0);
+    paint(lobe, 0x8fa3ad);
     parts.push(anim(lobe, () => [0.1, 0]));
   }
   const body = tubeAlong([V(0, 0.02, 0.02), V(0, -0.01, 0.0), V(0, -0.05, -0.03), V(0, -0.09, -0.02)], (t) => 0.012 - 0.008 * t, 5);
