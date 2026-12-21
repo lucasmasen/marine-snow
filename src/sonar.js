@@ -108,7 +108,8 @@ export class Sonar {
       ctx.beginPath();
       ctx.arc(this.cx, this.cy, rr, -Math.PI / 2 - half, -Math.PI / 2 + half);
       ctx.stroke();
-      ctx.fillText(String(Math.round((R * k) / 3)), this.cx + Math.sin(half) * rr + 4 * dpr, this.cy - Math.cos(half) * rr);
+      // on a small fan the three range figures would sit on top of each other: keep the outer one
+      if (this.rad > 78 * dpr || k === 3) ctx.fillText(String(Math.round((R * k) / 3)), this.cx + Math.sin(half) * rr + 4 * dpr, this.cy - Math.cos(half) * rr);
     }
     ctx.beginPath();
     for (const a of [-half, -half / 2, 0, half / 2, half]) { ctx.moveTo(this.cx, this.cy); ctx.lineTo(this.cx + Math.sin(a) * this.rad, this.cy - Math.cos(a) * this.rad); }

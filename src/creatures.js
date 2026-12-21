@@ -157,12 +157,26 @@ export const lampfish = () => fish({
   back: 0x1a1d22, belly: 0xb9c2cc, fin: 0x6b727a, tail: 0.016,
 });
 
+// A seep clam as it sits in the mud: two long chalk-white valves, the front end (+z) dug in and
+// stained by the mud, the back end (-z) standing clear, a brown skin left along the lower edge.
 export function clam() {
   const parts = [];
+  const chalk = new THREE.Color(0xe6dfcc), skin = new THREE.Color(0x8d7a5c), mud = new THREE.Color(0x3a352c), c = new THREE.Color();
+  const ss = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
   for (const sx of [-1, 1]) {
-    const v = new THREE.SphereGeometry(1, 12, 8);
+    const v = new THREE.SphereGeometry(1, 10, 7);
+    const p = v.attributes.position, col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      // narrower in front than behind, with the beak humped up beside the hinge
+      const taper = 1 - 0.2 * Math.max(0, z);
+      p.setXYZ(i, x * taper, y * taper + 0.16 * Math.exp(-((z - 0.3) ** 2) * 7) * Math.max(0, y), z);
+      c.copy(chalk).lerp(skin, 0.55 * ss(-0.35, -0.95, y)).lerp(mud, 0.8 * ss(-0.45, 0.15, z));
+      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    }
+    v.setAttribute('color', new THREE.BufferAttribute(col, 3));
     place(v, sx * 0.004, 0, 0, 0, 0, sx * 0.16, [0.016, 0.032, 0.05]);
-    parts.push(paint(v, 0xcfc6b0, 0xf1ecdd, -0.02, 0.03));
+    parts.push(v);
   }
   return merge(parts);
 }

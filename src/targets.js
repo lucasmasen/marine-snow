@@ -6,6 +6,7 @@ import * as C from './creatures.js';
 import { hash2, rng, gnoise, smoothstep } from './noise.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
+const _eY = new THREE.Euler(0, 0, 0, 'YXZ');      // heading first, then tilt
 
 function instanced(geo, mat, matrices, tints) {
   const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
@@ -323,21 +324,24 @@ export class Targets {
       const x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (sb.sample(x, z).rock > 0.5) continue;
       const size = i === 0 ? 1.5 : 0.15 + r() * r() * 1.35;       // patches 0.1 to 3 m across
-      this.stain(x, z, size * 2.1 + 0.6, [0.018, 0.018, 0.017], 0.8, 60 + i);
+      // the mud the clams plough through is black with sulphide
+      this.stain(x, z, size * 2.1 + 0.6, [0.012, 0.012, 0.012], 0.93, 60 + i);
       if (r() < 0.75) {
         // the bacteria grow beside the clams, where the sulphide reaches the surface of the mud
         const ma = r() * 6.28, mr = size * (0.9 + r() * 0.8), mx = x + Math.cos(ma) * (size + mr * 0.5), mz = z + Math.sin(ma) * (size + mr * 0.5);
-        this.stain(mx, mz, mr, [0.6, 0.58, 0.47], 0.9);
+        this.stain(mx, mz, mr, [0.8, 0.78, 0.68], 0.95);
         this.subjects.push({ id: 'mat', x: mx, y: sb.height(mx, mz) + 0.05, z: mz, r: Math.max(0.4, mr * 0.7) });
       }
-      const n = Math.round(30 + size * size * 190);
+      const rc = rng(300 + i), n = Math.round(50 + size * size * 330);
       for (let k = 0; k < n; k++) {
-        const b = r() * 6.28, rr = Math.sqrt(r()) * size * (0.75 + 0.3 * Math.sin(b * 3 + i));
+        const b = rc() * 6.28, rr = Math.pow(rc(), 0.62) * size * (0.78 + 0.3 * Math.sin(b * 3 + i));
         const px = x + Math.cos(b) * rr, pz = z + Math.sin(b) * rr;
-        const sc = 0.7 + r() * 0.8, dead = r() < 0.12;
-        _q.setFromEuler(_e.set(dead ? r() * 3 : 1.35 + (r() - 0.5) * 0.5, r() * 6.28, (r() - 0.5) * 0.5));
+        const sc = 0.55 + rc() * rc() * 1.2, dead = rc() < 0.12;
+        // the living stand front-down in the mud and lean; the dead lie on one valve where they fell
+        _eY.set(dead ? (rc() - 0.5) * 0.5 : 1.0 + rc() * 0.5, rc() * 6.28, dead ? 1.57 + (rc() - 0.5) * 0.6 : (rc() - 0.5) * 0.5);
+        _q.setFromEuler(_eY);
         clams.push(new THREE.Matrix4().compose(_p.set(px, sb.height(px, pz) + (dead ? 0.012 : -0.008) * sc, pz), _q, _s.set(sc, sc, sc)));
-        tints.push(col.setHSL(0.1, 0.25, dead ? 0.92 : 0.6 + r() * 0.3).clone());
+        tints.push(col.setHSL(0.1, 0.22, dead ? 0.9 : 0.58 + rc() * 0.3).clone());
       }
       this.subjects.push({ id: 'clam', x, y: sb.height(x, z) + 0.05, z, r: Math.max(0.3, size) });
       this.clear.push({ x, z, r: size + 0.3 });
