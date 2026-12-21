@@ -417,6 +417,10 @@ export function buildSub() {
     root, ext, cabin, lamps, props, weights, strobe, screen,
     eye: new THREE.Vector3(0, 0.26, -0.72),        // pilot's eye point
     lampLevel: 0, _level: 0,
+    warmFrames: 0,       // frames still to draw with the lamp lights in the scene, dark, so their shadow shaders exist
+
+    // Switch the lamp lights in or out of the scene (used to build shaders for both states up front).
+    showLamps(on) { lamps.forEach((l) => { l.light.visible = on; }); },
 
     // Push lamp state to the lights and the shared shader uniforms. level 0..2.
     updateLamps(level, dt, powered = true) {
@@ -429,7 +433,7 @@ export function buildSub() {
       lamps.forEach((l, i) => {
         const I = l.def.kcd * api._level;
         l.light.intensity = I;
-        l.light.visible = I > 0.001;
+        l.light.visible = I > 0.001 || api.warmFrames > 0;
         W.uLampPos.value[i].copy(l.pos).applyMatrix4(root.matrixWorld);
         W.uLampDir.value[i].copy(l.dir).applyQuaternion(q).normalize();
         W.uLampCol.value[i].set(LAMP_COLOR.r, LAMP_COLOR.g, LAMP_COLOR.b).multiplyScalar(I);
@@ -438,6 +442,7 @@ export function buildSub() {
         const glow = Math.min(60, I * 2.2);
         l.glass.material.color.setRGB(LAMP_COLOR.r * glow, LAMP_COLOR.g * glow, LAMP_COLOR.b * glow);
       });
+      if (api.warmFrames > 0) api.warmFrames--;
       screen.material.color.setRGB(0.012, 0.03, 0.035);
     },
 

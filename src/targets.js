@@ -268,8 +268,14 @@ export class Targets {
         const face = r();
         let lx, ly, lz, rot;
         if (face < sideBias) { const sz = r() < 0.5 ? -1 : 1; lx = (r() - 0.5) * (L - 0.6); ly = 0.5 + r() * (H - 0.8); lz = sz * (Wd / 2 + 0.01); rot = [sz * Math.PI / 2, 0, 0]; }
-        else if (face < sideBias + 0.1) { lx = L / 2 + 0.03; ly = 0.5 + r() * (H - 0.8); lz = (r() - 0.5) * (Wd - 0.5); rot = [0, 0, -Math.PI / 2]; }
-        else { lx = (r() - 0.5) * (L - 0.5); ly = H - 0.01; lz = (r() - 0.5) * (Wd - 0.4); rot = [0, 0, 0]; }
+        else if (face < sideBias + 0.1) { lx = L / 2 - 0.015; ly = 0.5 + r() * (H - 0.8); lz = (r() - 0.5) * (Wd - 0.5); rot = [0, 0, -Math.PI / 2]; }
+        else {
+          // the upward face is the floor plate with cross members standing 13 cm proud of it:
+          // an animal sits on whichever of the two is under it, not in the water between them
+          lx = (r() - 0.5) * (L - 0.5); lz = (r() - 0.5) * (Wd - 0.4); rot = [0, 0, 0];
+          const step = (L - 0.6) / 37, k = Math.round((lx + L / 2 - 0.3) / step);
+          ly = k >= 0 && k <= 37 && Math.abs(lx - (-L / 2 + 0.3 + k * step)) < 0.03 ? H - 0.015 : H - 0.14;
+        }
         _q.setFromEuler(_e.set(rot[0], r() * 6.28, rot[2], 'XZY'));
         const sc = 0.7 + r() * 0.9;
         const m = new THREE.Matrix4().compose(_p.set(lx, ly, lz), _q, _s.set(sc, sc, sc)).premultiply(group.matrixWorld);
@@ -383,6 +389,16 @@ export class Targets {
 
   dispose() {
     this.scene.remove(this.group);
-    this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    // everything a site builds goes with it: shapes, their materials, and painted textures
+    const seen = new Set();
+    this.group.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      for (const m of [].concat(o.material || [])) {
+        if (seen.has(m)) continue;
+        seen.add(m);
+        for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) if (m[k]) m[k].dispose();
+        m.dispose();
+      }
+    });
   }
 }

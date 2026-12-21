@@ -214,6 +214,8 @@ uniform vec2 uTexel;
 uniform float uThreshold;
 varying vec2 vUv;
 vec3 pre(vec3 c) {
+  // one pixel that is not a number would be smeared into a black square by every level below
+  if (!(c.r + c.g + c.b < 1.0e30)) return vec3(0.0);
   if (uThreshold <= 0.0) return c;
   float br = max(c.r, max(c.g, c.b));
   float soft = clamp(br - uThreshold + 0.5 * uThreshold, 0.0, uThreshold);

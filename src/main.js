@@ -48,6 +48,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 1);
 const SUN_DIR = new THREE.Vector3(0.28, 0.9, 0.33).normalize();
 sun.position.copy(SUN_DIR);
 // the same sun as it appears from under water, bent toward the vertical by the surface
+renderer.water.uniforms.uSunDir.value.copy(SUN_DIR);       // one sun: the glow and shafts under water follow the disc
 const SUN_W = new THREE.Vector3(SUN_DIR.x / 1.333, 0, SUN_DIR.z / 1.333);
 SUN_W.y = Math.sqrt(1 - SUN_W.x * SUN_W.x - SUN_W.z * SUN_W.z);
 scene.add(hemi, sun, sun.target);
@@ -159,7 +160,7 @@ async function startDive(site, opts = {}) {
     s.lights = 0;
   }
   if (!G.model) G.model = buildSub();          // the same sub every dive: built once, so nothing piles up in memory
-  G.model._level = 0; G.model.lampLevel = 0;
+  G.model._level = 0; G.model.lampLevel = 0; G.model.warmFrames = 3;
   scene.add(G.model.root);
   G.terrain.prime(s.x, s.z);
   G.weightT = null;
@@ -172,6 +173,8 @@ async function startDive(site, opts = {}) {
   audio.suspend(false);
   G.state = 'dive';
   renderer.exposure = opts.atBottom ? 6 : 0.02;
+  // build the shaders for lamps on and lamps off now, so the lamp switch never stalls the picture
+  try { for (const on of [true, false]) { G.model.showLamps(on); renderer.warm(scene, camera); } } catch (err) { console.warn(err); }
   requestAnimationFrame(() => veil.classList.add('clear'));
 }
 
@@ -274,8 +277,11 @@ let last = performance.now(), fpsT = 0, fpsN = 0, fps = 0;
 const _Ed = [0, 0, 0], _Kd = [0, 0, 0];
 
 let perfT = 0, perfN = 0, perfBase = null, perfLocked = false;
+let lastDpr = window.devicePixelRatio;
 function frame(now) {
   requestAnimationFrame(frame);
+  // moved to a screen with a different pixel density: not every browser sends a resize for that
+  if (window.devicePixelRatio !== lastDpr) { lastDpr = window.devicePixelRatio; resize(); }
   const real = (now - last) / 1000;
   last = now;
   fpsT += real; fpsN++;

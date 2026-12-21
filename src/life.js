@@ -72,7 +72,7 @@ void main() {
   v /= dist;
   vec3 n = normalize(vNrm);
   float ndv = abs(dot(n, v));
-  float fres = pow(1.0 - ndv, 2.2);
+  float fres = pow(max(1.0 - ndv, 0.0), 2.2);      // never a negative base: that is a NaN pixel, and bloom spreads it
   // beside the beams there is still light: what leaks from the lamp housings and comes back off the hull
   vec3 spill = vec3(0.0);
   for (int i = 0; i < NL; i++) { vec3 L = vWorld - uLampPos[i]; spill += uLampCol[i] * exp(-uExt * length(L)) / (dot(L, L) + 0.6); }
@@ -146,6 +146,10 @@ export class Life {
     this.roamers = [];
     this.roamMat = fleshMaterial({ fish: 0.62, side: THREE.DoubleSide });
     this.roamGeo = C.rattail();
+    this._roamSeeded = false;
+    // one shoal at a time, so its fish and their skin are made once and used for every shoal
+    this.schoolGeo = C.lampfish();
+    this.schoolMat = fleshMaterial({ fish: 0.085, rough: 0.35, side: THREE.DoubleSide });
     this.school = null;
     this.spawnT = 0;
     this._r = rng(site.lon * 1000 | 0);
@@ -217,7 +221,7 @@ export class Life {
       nettle: { make: C.seaNettle, pulse: 2.2, sway: 0.09, opacity: 0.55, scale: [0.8, 1.5], glow: 0, speed: 0.05, r: 0.5 },
       larvacean: { make: C.larvaceanHouse, pulse: 0.5, sway: 0.03, opacity: 0.25, scale: [0.7, 1.3], glow: 0, speed: 0.01, r: 0.6 },
       nanomia: { make: () => C.siphonophore(0.28, 8, 0.011, 0xcfe6f2), pulse: 5, sway: 0.03, opacity: 0.5, scale: [0.8, 1.2], glow: 0.03, speed: 0.08, r: 0.3 },
-      praya: { make: () => C.siphonophore(9, 2, 0.07, 0xbfe0f5), pulse: 1.2, sway: 0.5, opacity: 0.45, scale: [0.8, 1.4], glow: 0.06, speed: 0.03, r: 3 },
+      praya: { make: () => C.siphonophore(9, 2, 0.07, 0xbfe0f5), pulse: 1.2, sway: 0.5, opacity: 0.45, scale: [0.8, 1.4], glow: 0.06, speed: 0.03, r: 3, drop: 9 },
       comb: { make: C.combJelly, pulse: 0.8, sway: 0, opacity: 0.4, scale: [0.6, 1.05], glow: 0, speed: 0.02, r: 0.2 },
       helmet: { make: C.helmetJelly, pulse: 1.5, sway: 0.03, opacity: 0.75, scale: [0.7, 1.4], glow: 0.08, speed: 0.04, r: 0.3 },
       atolla: { make: C.atolla, pulse: 2.4, sway: 0.06, opacity: 0.8, scale: [0.8, 1.1], glow: 0.1, speed: 0.04, r: 0.25 },
@@ -232,7 +236,7 @@ export class Life {
   mix(depth) {
     const w = [];
     const band = (id, lo, hi, weight) => { if (depth >= lo && depth <= hi) w.push([id, weight]); };
-    band('nettle', 2, 90, 3); band('larvacean', 100, 400, 1.2); band('nanomia', 30, 700, 2.2); band('praya', 200, 600, 0.45);
+    band('nettle', 2, 90, 3); band('larvacean', 100, 400, 1.2); band('nanomia', 30, 700, 2.2); band('praya', 300, 1000, 0.45);
     band('comb', 250, 1500, 2.0); band('vampire', 600, 900, 0.5); band('atolla', 500, 3300, 1.2); band('helmet', 350, 3300, 1.0);
     return w;
   }
@@ -262,11 +266,20 @@ export class Life {
     const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: r() * 6.28, pulse: d.pulse * (0.8 + r() * 0.4), sway: d.sway, opacity: d.opacity, glow: d.glow }));
     const sc = d.scale[0] + (d.scale[1] - d.scale[0]) * r();
     mesh.scale.setScalar(sc);
-    // appear ahead of where the sub is going, far enough out to be unseen
-    const a = r() * Math.PI * 2, dist = 14 + r() * 12;
+    // Appear ahead of where the sub is going, far enough out to be unseen. The ring is thrown forward by
+    // the sub's speed, so at cruising speed it passes back through the sub: keep only a point that ends up
+    // a fair way off, and try again otherwise.
     const lead = 22;
-    mesh.position.set(cam.x + Math.cos(a) * dist + vel.x * lead, cam.y + (r() - 0.5) * 14 + vel.y * lead, cam.z + Math.sin(a) * dist + vel.z * lead);
-    const floor = this.seabed.height(mesh.position.x, mesh.position.z) + 1.5 + d.r;
+    let ok = false;
+    for (let k = 0; k < 6 && !ok; k++) {
+      const a = r() * Math.PI * 2, dist = 14 + r() * 12;
+      mesh.position.set(cam.x + Math.cos(a) * dist + vel.x * lead, cam.y + (r() - 0.5) * 14 + vel.y * lead, cam.z + Math.sin(a) * dist + vel.z * lead);
+      const away = mesh.position.distanceTo(cam);
+      ok = away >= 14 && away <= 46;
+    }
+    if (!ok) { mesh.material.dispose(); return; }
+    // clear of the bottom by the animal's whole hanging length, not only its head
+    const floor = this.seabed.height(mesh.position.x, mesh.position.z) + 1.5 + (d.drop ? d.drop * sc : d.r);
     if (mesh.position.y < floor) mesh.position.y = floor + r() * 4;
     if (mesh.position.y > -1) mesh.position.y = -1 - r() * 3;
     mesh.rotation.set((r() - 0.5) * 0.9, r() * 6.28, (r() - 0.5) * 0.9);
@@ -299,28 +312,44 @@ export class Life {
     this.updateSchool(dt, cam);
   }
 
+  // Is there something solid (the container, the skull) standing on the seabed at this spot?
+  solid(x, z, ground) { return !!(this.targets && this.targets.top && this.targets.top(x, z, ground) > ground + 0.05); }
+
   // Rattails cruise just over the bottom, nose down, hunting by smell.
   updateRoamers(dt, cam) {
     const alt = cam.y - this.seabed.height(cam.x, cam.z);
     const depth = -cam.y;
     const want = alt < 30 && depth > 200 ? 4 : 0;
     const r = this._r;
+    if (want === 0) this._roamSeeded = false;
     while (this.roamers.length < want) {
       const mesh = new THREE.Mesh(this.roamGeo, this.roamMat);
       mesh.castShadow = true;
-      const a = r() * 6.28, d = 9 + r() * 14;
-      mesh.position.set(cam.x + Math.cos(a) * d, 0, cam.z + Math.sin(a) * d);
+      // The first fish are simply there when the sub arrives; later ones come in from beyond the lamps.
+      // Each starts on the bottom (not at the surface, to fall the whole water column in view), and never
+      // inside the wreck or the skeleton.
+      let x = 0, z = 0, g = 0;
+      for (let k = 0; k < 8; k++) {
+        const a = r() * 6.28, d = this._roamSeeded ? 24 + r() * 8 : 9 + r() * 14;
+        x = cam.x + Math.cos(a) * d; z = cam.z + Math.sin(a) * d; g = this.seabed.height(x, z);
+        if (!this.solid(x, z, g)) break;
+      }
+      mesh.position.set(x, g + 0.5, z);
       mesh.scale.setScalar(0.7 + r() * 0.9);
       this.scene.add(mesh);
       this.roamers.push({ mesh, heading: r() * 6.28, turn: 0, speed: 0.09 + r() * 0.12, hover: 0.25 + r() * 0.5, t: r() * 10 });
     }
+    if (want > 0) this._roamSeeded = true;
     for (let i = this.roamers.length - 1; i >= 0; i--) {
       const f = this.roamers[i], m = f.mesh;
       f.t += dt;
       f.turn += (Math.sin(f.t * 0.23) * 0.25 - f.turn) * dt;
       f.heading += f.turn * dt;
-      m.position.x += Math.sin(f.heading) * f.speed * dt;
-      m.position.z -= Math.cos(f.heading) * f.speed * dt;
+      // steel and bone are solid: a fish that would swim into them turns round instead
+      // (it looks half a metre ahead, a body length, and turns on the spot until the way is clear)
+      const ax = m.position.x + Math.sin(f.heading) * 0.5, az = m.position.z - Math.cos(f.heading) * 0.5;
+      if (this.solid(ax, az, this.seabed.height(ax, az))) f.heading += 1.4 * dt;
+      else { m.position.x += Math.sin(f.heading) * f.speed * dt; m.position.z -= Math.cos(f.heading) * f.speed * dt; }
       const h = this.seabed.height(m.position.x, m.position.z);
       m.position.y += (h + f.hover - m.position.y) * Math.min(1, dt * 2);
       m.rotation.set(-0.12, -f.heading, 0, 'YXZ');
@@ -334,7 +363,7 @@ export class Life {
     const depth = -cam.y;
     const inLayer = depth > 700 && depth < 1000;
     if (!this.school && inLayer) {
-      const n = 46, mesh = new THREE.InstancedMesh(C.lampfish(), fleshMaterial({ fish: 0.085, rough: 0.35, side: THREE.DoubleSide }), n);
+      const n = 46, mesh = new THREE.InstancedMesh(this.schoolGeo, this.schoolMat, n);
       mesh.frustumCulled = false;
       this.scene.add(mesh);
       const r = this._r, a = r() * 6.28;
@@ -345,6 +374,9 @@ export class Life {
     s.t += dt;
     s.heading += Math.sin(s.t * 0.21) * 0.12 * dt;
     s.c.x += Math.sin(s.heading) * 0.35 * dt; s.c.z -= Math.cos(s.heading) * 0.35 * dt;
+    // the shoal rides over rising ground: it never swims on into the mud
+    const clear = this.seabed.height(s.c.x, s.c.z) + 3;
+    if (s.c.y < clear) s.c.y += (clear - s.c.y) * Math.min(1, s.t < dt * 1.5 ? 1 : dt * 0.8);
     for (let i = 0; i < s.n; i++) {
       const o = s.off[i];
       _p.set(s.c.x + o[0] + Math.sin(s.t * 0.7 + o[3]) * 0.3, s.c.y + o[1] + Math.sin(s.t * 0.5 + o[3] * 2) * 0.15, s.c.z + o[2] + Math.cos(s.t * 0.6 + o[3]) * 0.3);
@@ -366,11 +398,12 @@ export class Life {
 
   dispose() {
     this.scene.remove(this.group);
-    for (const b of this.benthic) { b.mesh.geometry.dispose(); b.mesh.dispose(); }
-    for (const s of this.swimmers) this.postScene.remove(s.mesh);
+    for (const b of this.benthic) { b.mesh.geometry.dispose(); b.mesh.material.dispose(); b.mesh.dispose(); }
+    for (const s of this.swimmers) { this.postScene.remove(s.mesh); s.mesh.material.dispose(); }
     for (const f of this.roamers) this.scene.remove(f.mesh);
-    if (this.school) this.scene.remove(this.school.mesh);
+    if (this.school) { this.scene.remove(this.school.mesh); this.school.mesh.dispose(); }
     for (const k in this.jellyGeo) this.jellyGeo[k].dispose();
+    this.roamGeo.dispose(); this.roamMat.dispose(); this.schoolGeo.dispose(); this.schoolMat.dispose();
     this.swimmers.length = 0; this.roamers.length = 0; this.school = null;
   }
 }

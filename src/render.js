@@ -122,6 +122,16 @@ export class Renderer {
     W.tDepth.value = depth;
   }
 
+  // Build the lit shaders for the lighting as it stands now, without drawing. Called behind the loading
+  // veil for lamps on and for lamps off: three.js makes a different program for each count of lights, and
+  // would otherwise compile every material at once on the first press of the lamp switch.
+  warm(scene, camera) {
+    if (!this.sceneRT) return;
+    this.gl.setRenderTarget(this.sceneRT);
+    this.gl.compile(scene, camera);
+    this.gl.setRenderTarget(null);
+  }
+
   // view: { Ed:[3], Kd:[3], rays, port, flash, fade, march }
   render(scene, postScene, camera, view, dt) {
     const gl = this.gl;
