@@ -102,7 +102,7 @@ export class Audio {
   update(st) {
     if (!this.ready) return;
     const t = this.ctx.currentTime, k = 0.08;
-    const set = (v, x) => v.setTargetAtTime(x, t, k);
+    const set = (v, x) => { if (Number.isFinite(x)) v.setTargetAtTime(x, t, k); };   // one bad number must never stop the game
     const drive = [Math.min(1, Math.abs(st.thrF) + Math.abs(st.thrY) * 0.7), Math.abs(st.thrV), Math.abs(st.thrS)];
     this.thr.forEach((h, i) => {
       const a = st.powered ? drive[i] : 0;

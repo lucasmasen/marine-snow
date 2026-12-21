@@ -316,7 +316,7 @@ function tick(dt) {
   W.uAmbE.value.fromArray(_Ed);
   // light that reaches the hull second-hand: off the lit seabed and out of the lit water
   const lampOn = G.model._level;
-  const bounce = lampOn * 0.11 * Math.max(0, 1 - s.altitude / 14), haze = lampOn * 0.02;
+  const bounce = lampOn * 0.11 * Math.max(0, 1 - s.altitude / 14), haze = lampOn * 0.006;
   hemi.color.setRGB(_Ed[0] * 0.75 + haze * 0.4, _Ed[1] * 0.75 + haze * 0.9, _Ed[2] * 0.75 + haze);
   hemi.groundColor.setRGB(_Ed[0] * 0.06 + (bounce + haze) * 0.5, _Ed[1] * 0.07 + (bounce + haze) * 0.85, _Ed[2] * 0.08 + (bounce + haze) * 0.8);
   sun.color.setRGB(_Ed[0] * 0.55, _Ed[1] * 0.55, _Ed[2] * 0.55);
@@ -406,6 +406,10 @@ function press(code) {
   }
 }
 G.press = press;
+G.show = (id, dist = 2.5, scale) => {
+  const f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  return G.life.place(id, camera.position.x + f.x * dist, camera.position.y + f.y * dist, camera.position.z + f.z * dist, scale);
+};
 G.setStains = setStains;
 // Put the sub somewhere, hovering `alt` metres up and facing the point `face` = [x, z] (for checks).
 G.teleport = (x, z, alt = 1.5, face = null) => {

@@ -26,6 +26,132 @@ function tube(a, b, r, mat, seg = 10) {
   return m;
 }
 
+// Round off the shading where faces meet at a shallow angle, keep it crisp where they meet sharply.
+// (Extruded shapes come with one flat normal per triangle, which shows as stripes on every curve.)
+function soften(geo, creaseDeg = 44) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  g.computeVertexNormals();
+  const p = g.attributes.position, n = g.attributes.normal, groups = new Map();
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const area = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+    area[i] = area[i + 1] = area[i + 2] = b.sub(a).cross(c.sub(a)).length();
+  }
+  for (let i = 0; i < p.count; i++) {
+    const k = `${Math.round(p.getX(i) * 4000)},${Math.round(p.getY(i) * 4000)},${Math.round(p.getZ(i) * 4000)}`;
+    let list = groups.get(k);
+    if (!list) groups.set(k, list = []);
+    list.push(i);
+  }
+  const cos = Math.cos(creaseDeg * DEG), out = new Float32Array(p.count * 3);
+  for (const list of groups.values()) for (const i of list) {
+    const ix = n.getX(i), iy = n.getY(i), iz = n.getZ(i);
+    let x = 0, y = 0, z = 0;
+    for (const j of list) {
+      const jx = n.getX(j), jy = n.getY(j), jz = n.getZ(j);
+      if (ix * jx + iy * jy + iz * jz >= cos) { x += jx * area[j]; y += jy * area[j]; z += jz * area[j]; }
+    }
+    const l = Math.hypot(x, y, z) || 1;
+    out[i * 3] = x / l; out[i * 3 + 1] = y / l; out[i * 3 + 2] = z / l;
+  }
+  g.setAttribute('normal', new THREE.BufferAttribute(out, 3));
+  return g;
+}
+
+function canvasTexture(w, h, draw, { repeat = false, srgb = true } = {}) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+function rnd(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+// Moulded foam panels, one metre to the tile: faint mottling, grime gathering along the seams.
+function foamTextures() {
+  const N = 512;
+  const map = canvasTexture(N, N, (g) => {
+    g.fillStyle = '#f3f0e6'; g.fillRect(0, 0, N, N);
+    const r = rnd(11);
+    for (let i = 0; i < 2600; i++) {
+      const s = 4 + r() * 46, v = r() < 0.5 ? 255 : 150;
+      g.fillStyle = `rgba(${v},${v},${v - 12},${0.012 + r() * 0.028})`;
+      g.beginPath(); g.ellipse(r() * N, r() * N, s, s * (0.4 + r() * 0.8), r() * 3.1, 0, 6.3); g.fill();
+    }
+    for (let i = 0; i < 90; i++) {                 // scuffs and rubs
+      const x = r() * N, y = r() * N, len = 12 + r() * 70;
+      g.strokeStyle = `rgba(70,74,70,${0.05 + r() * 0.1})`; g.lineWidth = 0.6 + r() * 1.6;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + len * (r() - 0.5), y + len * (r() - 0.5)); g.stroke();
+    }
+    for (const horizontal of [false, true]) {      // seams run along the tile edges, and so wrap
+      for (const off of [0, N]) {
+        const grad = horizontal ? g.createLinearGradient(0, off - 16, 0, off + 16) : g.createLinearGradient(off - 16, 0, off + 16, 0);
+        grad.addColorStop(0, 'rgba(60,62,56,0)'); grad.addColorStop(0.5, 'rgba(60,62,56,0.30)'); grad.addColorStop(1, 'rgba(60,62,56,0)');
+        g.fillStyle = grad;
+        if (horizontal) g.fillRect(0, off - 16, N, 32); else g.fillRect(off - 16, 0, 32, N);
+      }
+    }
+    g.fillStyle = 'rgba(24,26,24,0.85)';
+    g.fillRect(0, 0, N, 2); g.fillRect(0, N - 2, N, 2); g.fillRect(0, 0, 2, N); g.fillRect(N - 2, 0, 2, N);
+  }, { repeat: true });
+  const bump = canvasTexture(N, N, (g) => {
+    g.fillStyle = '#808080'; g.fillRect(0, 0, N, N);
+    const r = rnd(5);
+    for (let i = 0; i < 900; i++) { const v = 118 + r() * 20 | 0; g.fillStyle = `rgba(${v},${v},${v},0.5)`; g.fillRect(r() * N, r() * N, 2 + r() * 5, 2 + r() * 5); }
+    g.fillStyle = '#101010';
+    g.fillRect(0, 0, N, 4); g.fillRect(0, N - 4, N, 4); g.fillRect(0, 0, 4, N); g.fillRect(N - 4, 0, 4, N);
+  }, { repeat: true, srgb: false });
+  return { map, bump };
+}
+
+// Paint for a side pod, wrapped once round the cylinder: canvas x runs round it (0 and 1 at the keel,
+// 0.5 on top), canvas y runs from the stern at the top of the picture to the bow at the bottom.
+function podTexture() {
+  const N = 1024;
+  return canvasTexture(N, N, (g) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, N, N);
+    const r = rnd(23);
+    for (let i = 0; i < 1800; i++) {
+      const s = 5 + r() * 50, v = r() < 0.45 ? 255 : 120;
+      g.fillStyle = `rgba(${v},${v},${v},${0.012 + r() * 0.03})`;
+      g.beginPath(); g.ellipse(r() * N, r() * N, s * 0.5, s, 0, 0, 6.3); g.fill();
+    }
+    // the keel side drags through mud and sits on the cradle: scraped, stained paint
+    for (const x0 of [0, N]) {
+      const grad = g.createLinearGradient(x0 === 0 ? 0 : N, 0, x0 === 0 ? 210 : N - 210, 0);
+      grad.addColorStop(0, 'rgba(46,40,30,0.62)'); grad.addColorStop(1, 'rgba(46,40,30,0)');
+      g.fillStyle = grad; g.fillRect(x0 === 0 ? 0 : N - 210, 0, 210, N);
+    }
+    for (let i = 0; i < 420; i++) {
+      const side = r() < 0.5, x = side ? r() * r() * 230 : N - r() * r() * 230, y = r() * N, len = 20 + r() * 160;
+      g.strokeStyle = r() < 0.5 ? `rgba(30,28,24,${0.12 + r() * 0.25})` : `rgba(235,232,220,${0.1 + r() * 0.2})`;
+      g.lineWidth = 0.6 + r() * 1.8;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - 0.5) * 8, y + len); g.stroke();
+    }
+    // weld seams and a row of fastenings at each end and amidships
+    for (const y of [8, N / 2, N - 8]) {
+      g.fillStyle = 'rgba(30,28,22,0.55)'; g.fillRect(0, y - 2, N, 4);
+      g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(0, y + 2, N, 2);
+      for (let x = 16; x < N; x += 32) { g.fillStyle = 'rgba(40,36,28,0.5)'; g.beginPath(); g.arc(x, y + (y < N / 2 ? 14 : -14), 3.2, 0, 6.3); g.fill(); }
+    }
+    // the name, outboard on each pod, reading stern to bow on one side and bow to stern on the other
+    const name = (x, turn) => {
+      g.save();
+      g.translate(x, N * 0.5); g.rotate(turn); g.scale(0.865, 1);
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = 'rgba(18,20,22,0.93)';
+      g.font = '800 104px "Helvetica Neue", Helvetica, Arial, sans-serif';
+      g.fillText('DSV OTTER', 0, 0);
+      g.restore();
+    };
+    name(N * 0.27, Math.PI / 2); name(N * 0.73, -Math.PI / 2);
+  });
+}
+
 // A box with rounded edges, long axis along Z.
 function roundedBlock(w, h, d, r, mat) {
   const s = new THREE.Shape();
@@ -36,7 +162,7 @@ function roundedBlock(w, h, d, r, mat) {
   s.lineTo(-x, -y + r); s.quadraticCurveTo(-x, -y, -x + r, -y);
   const g = new THREE.ExtrudeGeometry(s, { depth: d - 2 * r, bevelEnabled: true, bevelThickness: r, bevelSize: r * 0.9, bevelSegments: 4, curveSegments: 8 });
   g.translate(0, 0, -(d - 2 * r) / 2);
-  return new THREE.Mesh(g, mat);
+  return new THREE.Mesh(soften(g), mat);
 }
 
 export function buildSub() {
@@ -45,8 +171,10 @@ export function buildSub() {
   const cabin = new THREE.Group();    // sphere and what is inside it (hidden from the pilot's seat)
   root.add(ext, cabin);
 
-  const foam = waterize(new THREE.MeshPhysicalMaterial({ color: 0xe9e4d2, roughness: 0.42, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.35 }));
+  const foamTex = foamTextures();
+  const foam = waterize(new THREE.MeshPhysicalMaterial({ color: 0xe9e4d2, map: foamTex.map, bumpMap: foamTex.bump, bumpScale: 0.7, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4 }));
   const yellow = waterize(new THREE.MeshPhysicalMaterial({ color: 0xe2a312, roughness: 0.45, metalness: 0, clearcoat: 0.4, clearcoatRoughness: 0.4 }));
+  const podPaint = waterize(new THREE.MeshPhysicalMaterial({ color: 0xe2a312, map: podTexture(), roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4 }));
   const frame = lit({ color: 0x8f959b, roughness: 0.38, metalness: 0.85 });
   const dark = lit({ color: 0x16181b, roughness: 0.6, metalness: 0.3 });
   const shroudMat = lit({ color: 0x16181b, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide });
@@ -76,7 +204,15 @@ export function buildSub() {
 
   // --- side pods: batteries and ballast ---
   for (const sx of [-1, 1]) {
-    const pod = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 2.9, 10, 20), yellow);
+    // a painted tube with a domed cap at each end (a capsule's own texture coordinates squeeze the
+    // whole tube into one sliver, so the paint would not sit on it)
+    const pod = new THREE.Group();
+    pod.add(new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 2.9, 40, 1, true), podPaint));
+    const bowCap = new THREE.Mesh(new THREE.SphereGeometry(0.4, 40, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), yellow);
+    bowCap.position.y = -1.45;
+    const sternCap = new THREE.Mesh(new THREE.SphereGeometry(0.4, 40, 12, 0, Math.PI * 2, 0, Math.PI / 2), yellow);
+    sternCap.position.y = 1.45;
+    pod.add(bowCap, sternCap);
     pod.rotation.x = Math.PI / 2;
     pod.position.set(sx * 1.38, -0.5, 0.35);
     ext.add(pod);
@@ -249,8 +385,9 @@ export function buildSub() {
   sphere.renderOrder = 5;
   cabin.add(sphere);
   const seatMat = lit({ color: 0x1b1d20, roughness: 0.8 });
-  const suit = lit({ color: 0x1d3552, roughness: 0.85 });
-  const skin = lit({ color: 0xb98c6f, roughness: 0.7 });
+  // the crew sit in the glow of their own screens: far too dim to see by day, plain in the dark
+  const suit = lit({ color: 0x1d3552, roughness: 0.85, emissive: new THREE.Color(0.0006, 0.0011, 0.0012) });
+  const skin = lit({ color: 0xb98c6f, roughness: 0.7, emissive: new THREE.Color(0.0026, 0.0024, 0.002) });
   const floor = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.7, 0.08, 28), seatMat);
   floor.position.set(sphereC.x, sphereC.y - 0.62, sphereC.z);
   cabin.add(floor);
@@ -265,7 +402,7 @@ export function buildSub() {
     head.position.set(sphereC.x + x, sphereC.y + 0.3, sphereC.z + z - 0.02);
     cabin.add(head);
   }
-  const consoleMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  const consoleMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.004, 0.011, 0.01) });
   const panel = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.2, 0.06), seatMat);
   panel.position.set(sphereC.x, sphereC.y - 0.32, sphereC.z - 0.55); panel.rotation.x = -0.6;
   cabin.add(panel);

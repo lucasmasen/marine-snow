@@ -392,9 +392,9 @@ export function vampireSquid() {
 
 export function larvaceanHouse() {
   const parts = [];
-  const outer = new THREE.IcosahedronGeometry(0.5, 3);
+  const outer = new THREE.IcosahedronGeometry(0.5, 5);
   roughen(outer, 0.16, 1.2, noise3);
-  paint(outer, 0xa9c4d0);
+  paint(outer, 0x7f9aa8);
   parts.push(anim(outer, () => [0.03, 0.05]));
   for (const sx of [-1, 1]) {
     const lobe = new THREE.SphereGeometry(0.16, 14, 10);

@@ -74,11 +74,12 @@ void main() {
   float ndv = abs(dot(n, v));
   float fres = pow(1.0 - ndv, 2.2);
   vec3 e = lampE(vWorld) + uAmbE * 0.3;
-  vec3 col = vCol * e * (0.07 + 0.5 * fres);
+  // a thin veil of mucus scatters far less light than a solid bell
+  vec3 col = vCol * e * (0.07 + 0.5 * fres) * min(1.0, uOpacity * 2.2);
   float a = uOpacity * (0.22 + 0.78 * fres);
   if (vKind > 0.5 && vKind < 1.5) {
     // comb rows split the lamp light into running colours
-    col = rainbow(vWorld.y * 30.0 - uTime * 2.5 + uPhase) * e * 0.5;
+    col = rainbow(vWorld.y * 30.0 - uTime * 2.5 + uPhase) * e * 0.13;
     a = 0.9;
   }
   float own = uGlow * (0.25 + fres);
@@ -225,6 +226,19 @@ export class Life {
     band('nettle', 2, 90, 3); band('larvacean', 100, 400, 1.2); band('nanomia', 30, 700, 2.2); band('praya', 200, 600, 0.45);
     band('comb', 250, 1500, 2.0); band('vampire', 600, 900, 0.5); band('atolla', 500, 3300, 1.2); band('helmet', 350, 3300, 1.0);
     return w;
+  }
+
+  // Put one midwater animal at a point, holding still. Used to check the models up close.
+  place(id, x, y, z, scale) {
+    const { d, geo } = this.jelly(id);
+    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: 0, pulse: d.pulse, sway: d.sway, opacity: d.opacity, glow: d.glow }));
+    const sc = scale || (d.scale[0] + d.scale[1]) / 2;
+    mesh.scale.setScalar(sc);
+    mesh.position.set(x, y, z);
+    mesh.frustumCulled = false;
+    this.postScene.add(mesh);
+    this.swimmers.push({ id, mesh, dir: new THREE.Vector3(0, 1, 0), speed: 0, r: d.r * sc, flash: 0, def: d });
+    return mesh;
   }
 
   spawn(cam, vel) {
