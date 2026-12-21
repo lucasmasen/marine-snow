@@ -19,31 +19,35 @@ function containerTexture() {
   const c = document.createElement('canvas');
   c.width = 2048; c.height = 512;
   const g = c.getContext('2d');
-  g.fillStyle = '#b9b29a'; g.fillRect(0, 0, c.width, c.height);
+  // oxide-red paint, the commonest colour for a steel box. (The real one's colour is not on record.)
+  g.fillStyle = '#7d4330'; g.fillRect(0, 0, c.width, c.height);
   const r = rng(77);
   for (let i = 0; i < 5000; i++) {
     const x = r() * c.width, y = r() * c.height, s = 2 + r() * 26;
-    g.fillStyle = `rgba(${90 + r() * 60 | 0},${70 + r() * 40 | 0},${40 + r() * 30 | 0},${0.03 + r() * 0.05})`;
+    const chalk = r() < 0.4;      // paint gone chalky and pale in places, darker and stained in others
+    g.fillStyle = chalk ? `rgba(${165 + r() * 40 | 0},${118 + r() * 30 | 0},${100 + r() * 30 | 0},${0.03 + r() * 0.06})`
+      : `rgba(${50 + r() * 40 | 0},${24 + r() * 20 | 0},${14 + r() * 14 | 0},${0.04 + r() * 0.08})`;
     g.fillRect(x, y, s, s * (0.4 + r()));
   }
   // rust creeping from the edges and in runs
   for (let i = 0; i < 260; i++) {
     const x = r() * c.width, y = r() < 0.6 ? r() * 60 : r() * c.height, len = 40 + r() * 320, w = 3 + r() * 16;
     const grad = g.createLinearGradient(0, y, 0, y + len);
-    grad.addColorStop(0, `rgba(${110 + r() * 40 | 0},${48 + r() * 20 | 0},18,${0.35 + r() * 0.3})`);
-    grad.addColorStop(1, 'rgba(120,60,20,0)');
+    const hot = r() < 0.5;
+    grad.addColorStop(0, hot ? `rgba(${150 + r() * 40 | 0},${78 + r() * 24 | 0},22,${0.4 + r() * 0.3})` : `rgba(${46 + r() * 20 | 0},${24 + r() * 10 | 0},12,${0.45 + r() * 0.3})`);
+    grad.addColorStop(1, hot ? 'rgba(150,80,24,0)' : 'rgba(46,24,12,0)');
     g.fillStyle = grad; g.fillRect(x, y, w, len);
   }
   for (let i = 0; i < 90; i++) {
     const x = r() * c.width, y = r() * c.height, s = 8 + r() * 50;
     const grad = g.createRadialGradient(x, y, 0, x, y, s);
-    grad.addColorStop(0, `rgba(${80 + r() * 30 | 0},32,12,0.75)`); grad.addColorStop(1, 'rgba(100,45,15,0)');
+    grad.addColorStop(0, `rgba(${42 + r() * 30 | 0},20,10,0.8)`); grad.addColorStop(0.6, 'rgba(140,72,22,0.35)'); grad.addColorStop(1, 'rgba(140,72,22,0)');
     g.fillStyle = grad; g.beginPath(); g.arc(x, y, s, 0, 6.3); g.fill();
   }
   // markings (upside down on the wreck, because the box is)
   g.save();
   g.translate(c.width - 120, 250); g.rotate(Math.PI);
-  g.fillStyle = 'rgba(28,36,52,0.82)';
+  g.fillStyle = 'rgba(226,220,204,0.78)';
   g.font = '700 64px Helvetica, Arial, sans-serif';
   g.fillText('MSNU 310482 6', 0, 0);
   g.font = '700 44px Helvetica, Arial, sans-serif';
@@ -53,7 +57,11 @@ function containerTexture() {
   g.fillText('TARE  3750 KG', 0, 142);
   g.restore();
   // silt settling into every groove
-  for (let x = 0; x < c.width; x += 47) { g.fillStyle = 'rgba(60,58,44,0.16)'; g.fillRect(x, 0, 8, c.height); }
+  for (let x = 0; x < c.width; x += 47) { g.fillStyle = 'rgba(84,80,62,0.22)'; g.fillRect(x, 0, 8, c.height); }
+  // and lying thick along the bottom, where the wall meets the mud
+  const silt = g.createLinearGradient(0, c.height - 90, 0, c.height);
+  silt.addColorStop(0, 'rgba(96,90,70,0)'); silt.addColorStop(1, 'rgba(96,90,70,0.85)');
+  g.fillStyle = silt; g.fillRect(0, c.height - 90, c.width, 90);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
@@ -85,9 +93,9 @@ function buildContainer() {
   const L = 12.19, Wd = 2.44, H = 2.59;
   const group = new THREE.Group();
   const tex = containerTexture();
-  const skin = waterize(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.78, metalness: 0.25, side: THREE.DoubleSide }));
-  const steel = lit({ color: 0x6f6a5c, roughness: 0.7, metalness: 0.5 });
-  const rusty = lit({ color: 0x5a3a24, roughness: 0.85, metalness: 0.3 });
+  const skin = waterize(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.86, metalness: 0.15, side: THREE.DoubleSide }));
+  const steel = lit({ color: 0x6a3a2b, roughness: 0.8, metalness: 0.35 });
+  const rusty = lit({ color: 0x4a2c1a, roughness: 0.9, metalness: 0.3 });
   for (const sz of [-1, 1]) {
     const wall = new THREE.Mesh(corrugated(L - 0.3, H - 0.3), skin);
     wall.position.set(0, 0.15, sz * (Wd / 2 - 0.03));

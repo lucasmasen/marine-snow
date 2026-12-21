@@ -10,7 +10,9 @@ const DEG = Math.PI / 180;
 export const LAMPS = [
   { name: 'port flood', pos: [-1.28, 1.22, -1.5], yaw: 5, pitch: -23, angle: 58, penumbra: 0.7, kcd: 14, shadow: true },
   { name: 'starboard flood', pos: [1.28, 1.22, -1.5], yaw: -5, pitch: -23, angle: 58, penumbra: 0.7, kcd: 14, shadow: true },
-  { name: 'spot', pos: [0, 1.42, -1.5], yaw: 0, pitch: -9, angle: 15, penumbra: 0.6, kcd: 34, shadow: false },
+  // the spot rides out on the starboard pod: a lamp beside the eye lights up far less of the water
+  // you are looking through than one above it, and it throws shadows you can read shapes by
+  { name: 'spot', pos: [1.42, 0.0, -1.2], yaw: -6.5, pitch: -7.5, angle: 15, penumbra: 0.6, kcd: 34, shadow: true },
 ];
 const LAMP_COLOR = new THREE.Color(1.0, 0.975, 0.94);
 const LEVELS = [0, 0.3, 1];

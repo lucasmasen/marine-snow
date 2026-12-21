@@ -47,7 +47,7 @@ export class Screens {
     const resume = btn('Back to the dive', '', onResume);
     row.append(resume, btn('End the dive here', 'quiet', onEnd), btn('Leave for the chart', 'quiet', onChart));
     s.append(row);
-    resume.focus();
+    resume.focus({ preventScroll: true });
   }
 
   report(r, { onChart, onAgain }) {
@@ -85,7 +85,7 @@ export class Screens {
     const back = btn('Back to the chart', '', onChart);
     row.append(back, btn('Dive here again', 'quiet', onAgain));
     s.append(row);
-    back.focus();
+    back.focus({ preventScroll: true }); this.root.scrollTop = 0;
   }
 
   logbook(book, { onClose }) {
@@ -108,7 +108,7 @@ export class Screens {
     const close = btn('Back to the chart', '', onClose);
     row.append(close);
     s.append(row);
-    close.focus();
+    close.focus({ preventScroll: true }); this.root.scrollTop = 0;
   }
 }
 
