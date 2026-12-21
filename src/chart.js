@@ -198,6 +198,12 @@ export class Chart {
     ctx.font = '10px "B612 Mono", ui-monospace, Menlo, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
     ctx.fillText(`${km} km`, sx + len / 2, sy - 7);
 
-    this.sites.forEach((s, i) => { const [x, y] = this.toXY(s.lon, s.lat); this.marks[i].style.left = `${x}px`; this.marks[i].style.top = `${y}px`; });
+    this.sites.forEach((s, i) => {
+      const [x, y] = this.toXY(s.lon, s.lat), m = this.marks[i];
+      m.style.left = `${x}px`; m.style.top = `${y}px`;
+      // a label that would run off the chart's right edge sits to the left of its mark instead
+      const tag = m.querySelector('.tag');
+      m.classList.toggle('left', x + 22 + tag.offsetWidth > this.map.clientWidth - 6);
+    });
   }
 }

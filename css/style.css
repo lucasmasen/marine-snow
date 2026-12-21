@@ -126,6 +126,7 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
 .site-mark button:focus-visible { outline: 2px solid var(--magenta); outline-offset: 2px; }
 .site-mark .tag { position: absolute; left: 22px; top: -9px; white-space: nowrap; font: italic 15px/1.2 var(--serif); color: var(--magenta); pointer-events: none; text-shadow: 0 0 3px var(--paper), 0 0 3px var(--paper), 0 0 6px var(--paper); }
 .site-mark .tag small { display: block; font: 11px/1.3 var(--mono); }
+.site-mark.left .tag { left: auto; right: 22px; text-align: right; }
 .site-mark.done .tag::after { content: " \2713"; font-style: normal; }
 
 .cartouche { position: relative; padding: clamp(20px, 3vw, 40px) clamp(20px, 2.6vw, 36px) 18px; display: flex; flex-direction: column; overflow-y: auto; min-height: 0; }
@@ -192,8 +193,14 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
-  #chart { grid-template-columns: 1fr; grid-template-rows: auto minmax(60vh, 1fr); overflow-y: auto; }
-  .map { margin: 0 14px 14px; }
+  /* one column that scrolls as a page: the name, the chart to pick a dive from, then the dive and its buttons */
+  #chart { display: flex; flex-direction: column; overflow-y: auto; }
+  .cartouche { display: contents; }
+  .cartouche h1 { order: 1; padding: 22px 20px 0; }
+  .cartouche .sub { order: 2; margin: 12px 20px 0; }
+  .map { order: 3; flex: none; height: 46vh; min-height: 280px; margin: 18px 14px 0; }
+  .brief { order: 4; margin: 20px 20px 0; }
+  .chart-foot { order: 5; margin: 0; padding: 22px 20px 26px; }
   .keys { grid-template-columns: 1fr; }
 }
 /* a narrow window (half a laptop screen, a phone held upright): one column, only the task in hand */
