@@ -358,7 +358,7 @@ function tick(dt) {
       if (hit !== undefined) { G.mission.record(hit, grabThumb()); G.flash = 1; audio.shutter(); }
     }
     G.mission.update(dt, ctx);
-    hud.update(dt, { sub: s, heightAt: env.heightAt, waypoint: G.mission.waypoint(), warp: G.warp });
+    hud.update(dt, { sub: s, heightAt: env.heightAt, waypoint: G.mission.waypoint(), warp: G.warp, bright: (renderer.meterLum || 0) * renderer.exposure });
     audio.update({
       thrF: s.thrF, thrV: s.thrV, thrS: s.thrS, thrY: s.thrY, speed: Math.hypot(s.vx, s.vz), vy: s.vy, depth: phys.depthOf(s),
       sonarOn: s.sonarOn, sonarNearest: hud.sonar.nearest, powered: s.battery > 0, dt,

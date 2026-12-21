@@ -26,17 +26,19 @@ button { font: inherit; color: inherit; }
 #veil p { font: italic 18px/1.4 var(--serif); color: var(--foam-dim); letter-spacing: 0.02em; }
 
 /* ---------------------------------------------------------------- instruments ---------- */
-#ui { position: fixed; inset: 0; pointer-events: none; z-index: 5; user-select: none; }
+/* --veil runs 0 to 1 as the water behind the instruments gets bright (near the surface): the shading thickens with it */
+#ui { position: fixed; inset: 0; pointer-events: none; z-index: 5; user-select: none; --veil: 0; }
 #ui[hidden] { display: none; }
 .hud-shade { position: absolute; left: 0; right: 0; bottom: 0; height: 300px; background: linear-gradient(to top, rgba(1, 6, 8, 0.88), rgba(1, 6, 8, 0.6) 45%, transparent); }
-.hud-top { position: absolute; left: 0; right: 0; top: 0; height: 240px; background: linear-gradient(to bottom, rgba(1, 6, 8, 0.62), rgba(1, 6, 8, 0.3) 50%, transparent); }
+.hud-top { position: absolute; left: 0; right: 0; top: 0; height: 290px; background: linear-gradient(to bottom, rgba(1, 6, 8, calc(0.62 + 0.24 * var(--veil))), rgba(1, 6, 8, calc(0.3 + 0.42 * var(--veil))) 55%, transparent); }
 .label { font: 11px/1 var(--inst); color: var(--amber-dim); letter-spacing: 0.03em; }
 .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 /* the water column: the whole dive at true scale, lit the way the sun lights it */
 .column { position: absolute; left: 18px; top: 18px; bottom: 244px; width: 150px; }
+.column::before { content: ""; position: absolute; left: -18px; top: 0; bottom: 0; width: 190px; background: linear-gradient(to right, rgba(1, 6, 8, calc(0.62 * var(--veil))), transparent); -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
 .column canvas { position: absolute; left: 0; top: 0; width: 12px; height: 100%; border-radius: 1px; outline: 1px solid rgba(180, 236, 226, 0.22); }
-.column .zone { position: absolute; left: 20px; transform: translateY(-50%); white-space: nowrap; font: italic 12px/1 var(--serif); color: var(--foam-dim); }
+.column .zone { position: absolute; left: 20px; transform: translateY(-50%); white-space: nowrap; font: italic 12px/1 var(--serif); color: var(--foam-dim); text-shadow: 0 0 4px rgba(0, 0, 0, 0.7); }
 .column .zone b { font: 400 10px/1 var(--mono); color: rgba(180, 236, 226, 0.45); margin-right: 6px; }
 .column .zone::before { content: ""; position: absolute; left: -8px; top: 50%; width: 5px; height: 1px; background: rgba(180, 236, 226, 0.5); }
 .column .floor { color: var(--amber-dim); }
@@ -46,7 +48,7 @@ button { font: inherit; color: inherit; }
 .log { position: absolute; left: 190px; top: 16px; width: min(440px, 42vw); display: flex; flex-direction: column; gap: 9px; }
 .log p { margin: 0; font: 13px/1.45 var(--inst); color: var(--foam); text-shadow: 0 1px 6px #000, 0 0 2px #000; opacity: 0; transform: translateY(-4px); transition: opacity 0.6s ease, transform 0.6s ease; }
 .log p.on { opacity: 1; transform: none; }
-.log p.old { opacity: 0.45; }
+.log p.old { opacity: calc(0.45 + 0.25 * var(--veil)); }
 .log p b { font: italic 13px/1 var(--serif); color: var(--amber); margin-right: 8px; font-weight: 400; }
 .log p.note { font: italic 15px/1.45 var(--serif); color: #e8f4ee; }
 

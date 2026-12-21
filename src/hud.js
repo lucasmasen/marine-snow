@@ -205,6 +205,9 @@ export class Hud {
   // st: { sub, heightAt, waypoint: {bearing, range, bearingTrue} | null, warp }
   update(dt, st) {
     const s = st.sub, depth = depthOf(s);
+    // thicken the shading behind the text when the water behind it is bright
+    const veil = Math.round(Math.min(1, Math.max(0, ((st.bright || 0) - 0.24) / 0.14)) * 20) / 20;
+    if (veil !== this.veil) { this.veil = veil; this.root.style.setProperty('--veil', String(veil)); }
     set(this.depthNum, fmt1.format(depth));
     this.here.style.top = `${Math.min(1, depth / this.maxDepth) * 100}%`;
     const heading = (((s.yaw * 180) / Math.PI) % 360 + 360) % 360;
