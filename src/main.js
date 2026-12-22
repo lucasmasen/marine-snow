@@ -7,7 +7,7 @@ import { Terrain, terrainMaterial, setStains } from './terrain.js';
 import { createSnow } from './snow.js';
 import { createBubbles } from './bubbles.js';
 import { createSilt } from './silt.js';
-import { orbitElevation, flashFor, flashStop } from './camera.js';
+import { orbitElevation, flashFor, flashStop, HAZE, eyeLimit, litReach } from './camera.js';
 import { buildSub } from './submodel.js';
 import { loadGrid, Seabed } from './bathy.js';
 import * as ocean from './ocean.js';
@@ -67,6 +67,11 @@ scene.add(hemi, sun, sun.target);
 // straight below on all sides, and from astern the hull shone as if it were lit from the camera.)
 const bounceLight = new THREE.DirectionalLight(0xffffff, 1);
 scene.add(bounceLight, bounceLight.target);
+// Lamp light that the lit water throws back: a soft light from ahead of the sub and a little below, and a
+// harder one from the same way for the faces that look straight into it. The shares are HAZE, in camera.js.
+const hazeLight = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
+const hazeBow = new THREE.DirectionalLight(0xffffff, 1);
+scene.add(hazeLight, hazeBow, hazeBow.target);
 
 const surface = new THREE.Mesh(
   new THREE.PlaneGeometry(6000, 6000),
@@ -488,12 +493,20 @@ function tick(dt) {
   W.uExpose.value = renderer.exposure * renderer.exposureBias;
   // light that reaches the hull second-hand: off the lit seabed and out of the lit water
   const lampOn = G.model._level;
-  const bounce = lampOn * 0.11 * Math.max(0, 1 - s.altitude / 14), haze = lampOn * 0.006;
+  const bounce = lampOn * 0.11 * Math.max(0, 1 - s.altitude / 14), haze = lampOn * HAZE.glow;
   W.uBounce.value.set(bounce * 0.5 + haze * 0.4, bounce * 0.85 + haze * 0.9, bounce * 0.8 + haze);
-  hemi.color.setRGB(_Ed[0] * 0.75 + haze * 0.4, _Ed[1] * 0.75 + haze * 0.9, _Ed[2] * 0.75 + haze);
+  hemi.color.setRGB(_Ed[0] * 0.75, _Ed[1] * 0.75, _Ed[2] * 0.75);
+  // out of the lit water: from ahead and a little below, where the beams go (a hemisphere light takes its
+  // position as the way its light comes from)
+  hazeLight.position.set(Math.sin(s.yaw), -HAZE.dip, -Math.cos(s.yaw));
+  hazeLight.color.setRGB(haze * HAZE.ahead * 0.45, haze * HAZE.ahead * 0.875, haze * HAZE.ahead * 0.9);
+  hazeLight.groundColor.setRGB(haze * HAZE.astern * 0.45, haze * HAZE.astern * 0.875, haze * HAZE.astern * 0.9);
+  hazeBow.color.setRGB(haze * HAZE.bow * 0.45, haze * HAZE.bow * 0.875, haze * HAZE.bow * 0.9);
+  hazeBow.target.position.set(s.x, s.y, s.z);
+  hazeBow.position.set(s.x + Math.sin(s.yaw) * 10, s.y - HAZE.dip * 10, s.z - Math.cos(s.yaw) * 10);
   // A face on the hull's side sees about a third of the lit patch; the stern and the top see none of it.
   // One share has to do for both sides and stern, so they get the sides' third from every side below.
-  const around = bounce * 0.3 + haze;
+  const around = bounce * 0.3;
   hemi.groundColor.setRGB(_Ed[0] * 0.06 + around * 0.5, _Ed[1] * 0.07 + around * 0.85, _Ed[2] * 0.08 + around * 0.8);
   const ahead = 1.5 + Math.min(10, 0.9 * Math.max(0, s.altitude));      // how far in front the middle of the lit patch is
   bounceLight.color.setRGB(bounce * 0.5, bounce * 0.85, bounce * 0.8);
@@ -520,10 +533,9 @@ function tick(dt) {
   W.uCaus.value.set(SUN_W.x / SUN_W.y, SUN_W.z / SUN_W.y, W.uTime.value, Math.max(0, 1 - depth / 45));
 
   G.model.updateLamps(s.lights, dt, s.battery > 0);
-  // How far the eye opens up with the lamps on. The lamps light a pool some ten metres across, and past
-  // it the sea is black. An eye that opened further (it went to 30) turned the faint glow of the beams
-  // in empty water into a grey fog over half the view, and lit the mud twenty metres off like a car park.
-  renderer.maxExposure = G.model._level > 0.02 ? Math.min(9000, 14 / G.model._level) : 9000;
+  // how far the eye may open with the lamps on: the outside camera's limit depends on how near the ground is
+  renderer.maxExposure = G.view === 'pilot' || !(G.model._level > 0.02) ? eyeLimit('pilot', G.model._level)
+    : eyeLimit(G.view, G.model._level, litReach(env.heightAt, s.x, s.y, s.z, s.yaw));
   G.model.spinProps({ fwd: s.thrF, yaw: s.thrY, vert: s.thrV, side: s.thrS }, dt);
   G.model.setWeights(s.descentWeights, s.ascentWeights);
 
@@ -618,7 +630,12 @@ function press(code) {
   if (G.paused) return;
   audio.start();
   if (code === 'KeyL') { s.lights = (s.lights + 1) % 3; audio.switch(); }
-  else if (code === 'KeyC') G.view = G.view === 'pilot' ? 'chase' : 'pilot';
+  else if (code === 'KeyC') {
+    G.view = G.view === 'pilot' ? 'chase' : 'pilot';
+    // the seat and the outside camera are two pairs of eyes: the pilot's were never open as wide as the
+    // outside camera may have been
+    if (G.view === 'pilot') renderer.exposure = Math.min(renderer.exposure, eyeLimit('pilot', G.model._level));
+  }
   else if (code === 'KeyH') phys.toggleHover(s);
   else if (code === 'KeyV') phys.ventBallast(s);
   else if (code === 'KeyB') phys.blowBallast(s);

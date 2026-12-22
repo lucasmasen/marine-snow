@@ -11,6 +11,68 @@ export function orbitElevation(want, subY, groundY, dist) {
   return Math.max(down, Math.min(want, up));
 }
 
+// How far the eye opens up with the lamps on, as the most the exposure may be at full lamps. At half the
+// lamps it may be twice that, and with them off there is no limit to speak of.
+//   seat:    The lamps light a pool some ten metres across, and past it the sea is black. An eye that opened
+//            further (it went to 30) turned the faint glow of the beams in empty water into a grey fog over
+//            half the view, and lit the mud twenty metres off like a car park.
+//   outside: The outside camera in open water. It is not behind the lamps looking into their pool: from
+//            astern the glow of the beams is all there is to see, and held to the seat's limit the picture
+//            was black from edge to edge. It opens up until the glow shows and the sub is a shape against it.
+//   pool:    Metres. With ground this near for the lamps to light, the outside camera is held to the seat's
+//            limit again: opened up over a lit seabed it burned the pool out to white, the hull with it, and
+//            showed a canyon wall twenty metres off from end to end. Between here and the ground the limit
+//            follows the light the ground throws back, which is what falls on the hull.
+export const EYE = { seat: 14, outside: 110, pool: 14 };
+
+// `reach` is how far the nearest ground the lamps can light is from the sub, in metres: see litReach.
+// The seat's limit takes no account of it.
+export function eyeLimit(view, lampLevel, reach = Infinity) {
+  if (!(lampLevel > 0.02)) return 9000;
+  if (view === 'pilot') return Math.min(9000, EYE.seat / lampLevel);
+  const near = Math.max(0, 1 - Math.max(0, reach) / EYE.pool);
+  return Math.min(9000, 1 / (near / EYE.seat + (1 - near) / EYE.outside) / lampLevel);
+}
+
+// How far the nearest ground the lamps can light is from the sub, in metres: the seabed straight below, and
+// whatever rises ahead of the bow and to either side of it, as far round as the floods spread. A wall astern
+// is not counted: no lamp points at it. `heightAt(x, z)` is the height of the ground; the sub is at (x, y, z)
+// and its bow points along (sin yaw, -cos yaw). Past `far` metres the answer is no use to anyone, and the
+// search stops there.
+export function litReach(heightAt, x, y, z, yaw, far = EYE.pool) {
+  let least = Math.max(0, y - heightAt(x, z));
+  for (let off = -1; off <= 1; off += 0.5) {             // radians off the bow: the floods are that wide
+    const dx = Math.sin(yaw + off), dz = -Math.cos(yaw + off);
+    for (let d = far / 4; d <= far + 1e-6; d += far / 4) {
+      const drop = Math.max(0, y - heightAt(x + dx * d, z + dz * d));
+      least = Math.min(least, Math.hypot(d, drop));
+    }
+  }
+  return least;
+}
+
+// The lit water as a light on what is near it. The beams light the water ahead of the lamps, and that water
+// lights the hull in turn: a little, but in open water there is nothing else. `glow` is what a face would get
+// from water lit all round it, at full lamps, in the lamps' own units. The rest are shares of it, rough ones,
+// set from where the lit water lies and then by eye against the outside camera:
+//   ahead, astern: a soft light from where the lit water is. A face looking straight into it gets `ahead`,
+//                  one looking straight away gets `astern` (only light that has scattered twice), and a
+//                  flank, which sees the outer edge of the beams, gets half way between: about a third.
+//   bow:           on top of that, for faces looking into it, since they are also the ones close to the lamps
+//   dip:           how far below level the middle of the lit water lies, as a slope
+// (It used to be `glow` from straight above and below. In open water the stern was then lit as brightly as
+// the bow, by nothing, and from astern the sub looked floodlit from the camera.) These are lights on the
+// whole scene, so the seabed and the animals take them too, and take them as if they stood where the sub
+// does. That is wrong for anything far off, but it is a hundredth of what the lamps themselves give.
+export const HAZE = { glow: 0.006, ahead: 0.56, astern: 0.03, bow: 0.8, dip: 0.35 };
+
+// The share of `glow` a face of the sub gets, by the way it looks: (nx, ny, nz) is its unit normal in the
+// sub's own frame, x to starboard, y up, z aft. This is the sum of the two lights main.js builds from HAZE.
+export function hazeShare(nx, ny, nz) {
+  const c = (-nz - ny * HAZE.dip) / Math.hypot(1, HAZE.dip);      // cosine between the face and the way to the lit water
+  return HAZE.astern + (HAZE.ahead - HAZE.astern) * (0.5 + 0.5 * c) + HAZE.bow * Math.max(0, c);
+}
+
 // The still camera's flash. Under the lamps it fires with every photograph, and it meters the way a camera's
 // own flash does: the further off the subject, the harder it fires, so that the same light comes back to the
 // lens from a crab at one metre and from a fish at five. Past its reach it is at full power, and what is

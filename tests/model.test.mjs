@@ -17,7 +17,7 @@ import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 import { SiltSim } from '../src/silt.js';
 import { profileScale } from '../src/screens.js';
 import { siltDepth, flipper } from '../src/targets.js';
-import { orbitElevation, FLASH, flashFor, flashStop } from '../src/camera.js';
+import { orbitElevation, FLASH, flashFor, flashStop, EYE, eyeLimit, litReach, HAZE, hazeShare } from '../src/camera.js';
 import * as THREE from '../vendor/three.module.js';
 import { bakeWear, buildSub, LAMPS, FLASH_POS } from '../src/submodel.js';
 import { W } from '../src/water.js';
@@ -673,4 +673,82 @@ test('a whale flipper is an arm of bones lying on the mud: blade, upper arm, for
   // the two flippers are not mirror images of each other
   const size = (side, swing, seed) => flipper(new THREE.Vector3(0, mud, 0), swing, side, rng(seed)).bones.map(([g]) => { g.computeBoundingBox(); return g.boundingBox.max.x - g.boundingBox.min.x; });
   assert.notDeepEqual(size(1, 0.68, 193), size(-1, 1.02, 211));
+});
+
+test('the outside camera opens up in open water, and is held to the seat\'s limit over ground the lamps light', () => {
+  // the seat: as it was, whatever is near
+  for (const level of [0.3, 1]) for (const reach of [0, 5, 50, undefined]) {
+    assert.ok(Math.abs(eyeLimit('pilot', level, reach) - EYE.seat / level) < 1e-9, `the seat at ${level} lamps, ground ${reach} m off`);
+  }
+  // lamps off: no limit to speak of, from either place
+  for (const view of ['pilot', 'chase']) for (const level of [0, 0.01, NaN]) assert.equal(eyeLimit(view, level, 3), 9000);
+  // open water: the outside camera opens several times further than the seat, and not without end
+  for (const level of [0.3, 1]) {
+    const open = eyeLimit('chase', level);
+    assert.ok(Math.abs(open - EYE.outside / level) < 1e-9, 'with no ground given, it is open water');
+    assert.ok(open > 4 * eyeLimit('pilot', level), 'held to the seat\'s limit the picture from astern was black');
+    assert.ok(open < 20 * eyeLimit('pilot', level), 'opened much further the sub looks floodlit');
+    assert.equal(eyeLimit('chase', level, EYE.pool), open);
+    assert.equal(eyeLimit('chase', level, 500), open);
+  }
+  // on the ground: the seat's limit again, and in between it never falls as the ground drops away
+  assert.ok(Math.abs(eyeLimit('chase', 1, 0) - EYE.seat) < 1e-9);
+  assert.ok(Math.abs(eyeLimit('chase', 1, -2) - EYE.seat) < 1e-9, 'a sub pressed into the mud is on the ground');
+  let last = 0;
+  for (let reach = 0; reach <= 20; reach += 0.25) {
+    const lim = eyeLimit('chase', 1, reach);
+    assert.ok(lim >= last - 1e-9 && lim >= EYE.seat - 1e-9 && lim <= EYE.outside + 1e-9, `limit ${lim} with ground ${reach} m off`);
+    last = lim;
+  }
+  // a sub working at a site sits a few metres off the mud: there the outside camera is still close to the seat's
+  assert.ok(eyeLimit('chase', 1, 3.5) < 1.4 * EYE.seat, 'over a lit seabed the pool and the hull burned out to white');
+  assert.ok(eyeLimit('chase', 1, 10) < 0.5 * EYE.outside);
+  // half the lamps, twice the opening: the picture comes out the same
+  assert.ok(Math.abs(eyeLimit('chase', 0.5, 6) - 2 * eyeLimit('chase', 1, 6)) < 1e-9);
+});
+
+test('the ground the lamps can light: straight below, and ahead and abeam of the bow, not astern', () => {
+  const flat = () => -100;
+  assert.ok(Math.abs(litReach(flat, 0, -97, 0, 0) - 3) < 1e-9, 'three metres over flat mud');
+  assert.ok(Math.abs(litReach(flat, 40, -70, -12, 2.2) - 30) < 1e-9, 'thirty metres up: nothing nearer than the mud below');
+  assert.equal(litReach(flat, 0, -103, 0, 0), 0, 'under the mud counts as on it');
+  // a cliff to the north, rising far above the sub, with the mud thirty metres below
+  const cliff = (x, z) => (z < -5 ? -20 : -100);
+  const north = litReach(cliff, 0, -70, 0, 0), south = litReach(cliff, 0, -70, 0, Math.PI);
+  assert.ok(north > 5 - 1e-9 && north <= 7 + 1e-9, `bow to the cliff five metres off: ${north}`);
+  assert.ok(Math.abs(south - 30) < 1e-9, `stern to the cliff, no lamp points at it: ${south}`);
+  for (const yaw of [Math.PI / 2, -Math.PI / 2]) {
+    const abeam = litReach(cliff, 0, -70, 0, yaw);
+    assert.ok(abeam < 12, `the floods spread wide enough to light a cliff abeam: ${abeam}`);
+  }
+  // the bow points along (sin yaw, -cos yaw): a cliff to the east is ahead of a sub heading east
+  const east = (x) => (x > 6 ? -20 : -100);
+  assert.ok(litReach(east, 0, -70, 0, Math.PI / 2) <= 7 + 1e-9);
+  assert.ok(Math.abs(litReach(east, 0, -70, 0, -Math.PI / 2) - 30) < 1e-9);
+  // a cliff out of the lamps' reach is not looked for
+  const far = (x, z) => (z < -40 ? -20 : -100);
+  assert.ok(Math.abs(litReach(far, 0, -70, 0, 0) - 30) < 1e-9);
+  // nearer ground never reads as further: coming down on flat mud, the answer falls with the height
+  let was = Infinity;
+  for (let y = -60; y >= -100; y -= 2) { const r = litReach(flat, 0, y, 0, 0.7); assert.ok(r <= was + 1e-9 && r >= 0); was = r; }
+});
+
+test('the lit water lights the bow, a third as much the flanks, and all but nothing the stern', () => {
+  const bow = hazeShare(0, 0, -1), stern = hazeShare(0, 0, 1), port = hazeShare(-1, 0, 0), stbd = hazeShare(1, 0, 0);
+  const top = hazeShare(0, 1, 0), under = hazeShare(0, -1, 0);
+  assert.ok(bow > 1 && bow < 2, `the bow looks into the lit water: ${bow}`);
+  assert.ok(stern < 0.1 && stern > 0, `the stern looks away from it: ${stern}`);
+  assert.ok(Math.abs(port - stbd) < 1e-12 && port > 0.2 && port < 0.45, `a flank sees the edge of the beams: ${port}`);
+  assert.ok(under > top && top > stern && top < port, `the lit water lies below level, so the belly sees more of it than the top: ${under}, ${top}`);
+  assert.ok(bow > 20 * stern, 'from astern the sub is a dark shape against the glow');
+  // every face gets something and none more than the bow; turning a face toward the lit water never dims it
+  const len = Math.hypot(1, HAZE.dip), tx = 0, ty = -HAZE.dip / len, tz = -1 / len;      // the way to the lit water
+  assert.ok(hazeShare(tx, ty, tz) >= bow, 'the face that looks straight at the lit water gets the most');
+  let last = -1;
+  for (let a = 180; a >= 0; a -= 5) {
+    const r = a * Math.PI / 180, share = hazeShare(Math.sin(r), ty * Math.cos(r), tz * Math.cos(r));
+    assert.ok(share > 0 && share >= last - 1e-12, `a face ${a} degrees off the lit water gets ${share}`);
+    last = share;
+  }
+  assert.ok(HAZE.glow > 0 && HAZE.glow < 0.02, 'it is a little light: a hundredth of what the lamps give');
 });
