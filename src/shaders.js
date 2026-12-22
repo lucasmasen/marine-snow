@@ -81,6 +81,7 @@ uniform float uMarch;
 uniform float uSteps;
 varying vec2 vUv;
 ${LAMP_GLSL}
+uniform float uLampBack[NL];
 
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566371 * pow(1.0 + g2 - 2.0 * g * c, 1.5)); }
@@ -142,16 +143,23 @@ void main() {
 
   // Lamp beams: light the water scatters toward the eye. Samples are spaced evenly in angle as
   // seen from each lamp (equi-angular), which cancels the 1/r^2 spike next to the lamp.
+  // A beam leaves through a pane of glass, so it starts as wide as the glass, not at a point: its
+  // edges are drawn from a point a little way behind the pane, and only water in front of the pane is lit.
   float tmax = min(dist, uMarch);
   float j = ign(gl_FragCoord.xy + uFrame * 5.588238);
   vec3 acc = vec3(0.0);
   for (int l = 0; l < NL; l++) {
     vec3 lc = uLampCol[l];
     if (lc.r + lc.g + lc.b <= 0.0) continue;
-    vec3 op = uLampPos[l] - uCamPos;
+    vec3 pane = uLampPos[l] - uCamPos;
+    vec3 op = pane - uLampDir[l] * uLampBack[l];
     float delta = dot(op, rd);
     float D = length(op - rd * delta) + 0.015;
     vec2 span = coneSpan(-op, rd, uLampDir[l], uLampCone[l].x, tmax);
+    float along = dot(rd, uLampDir[l]), ahead = -dot(pane, uLampDir[l]);      // ahead + t * along: how far in front of the pane the ray is at t
+    if (abs(along) < 1e-5) { if (ahead < 0.0) continue; }
+    else if (along > 0.0) span.x = max(span.x, -ahead / along);
+    else span.y = min(span.y, -ahead / along);
     if (span.y <= span.x) continue;
     float thA = atan((span.x - delta) / D);
     float thB = atan((span.y - delta) / D);

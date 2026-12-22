@@ -711,7 +711,9 @@ export function buildSub() {
 
   // --- lamps ---
   const lamps = [];
-  const lensGeo = new THREE.CircleGeometry(0.075, 20);
+  const LENS_R = 0.075;
+  const lensGeo = new THREE.CircleGeometry(LENS_R, 20);
+  const portGeo = new THREE.CylinderGeometry(LENS_R + 0.004, LENS_R + 0.004, 0.011, 24, 1, true);      // the edge of the thick glass port, seen from the side
   const headGeo = new THREE.CylinderGeometry(0.095, 0.085, 0.16, 18);
   LAMPS.forEach((L, i) => {
     const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(L.pitch * DEG, -L.yaw * DEG, 0, 'YXZ'));
@@ -734,7 +736,13 @@ export function buildSub() {
     glass.position.copy(pos).addScaledVector(dir, 0.002);
     glass.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
     ext.add(glass);
-    lamps.push({ def: L, light, glass, pos, dir, level: 0 });
+    // The glass is thick and stands a little proud of the housing. Its edge leaks light sideways, so
+    // from beside or behind a lamp there is a bright rim where the beam begins.
+    const port = new THREE.Mesh(portGeo, new THREE.MeshBasicMaterial({ color: 0x000000 }));
+    port.position.copy(pos).addScaledVector(dir, 0.0045);
+    port.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    ext.add(port);
+    lamps.push({ def: L, light, glass, port, pos, dir, level: 0 });
   });
 
   // --- pressure sphere and crew ---
@@ -832,8 +840,10 @@ export function buildSub() {
         W.uLampCol.value[i].set(LAMP_COLOR.r, LAMP_COLOR.g, LAMP_COLOR.b).multiplyScalar(I);
         const a = l.def.angle * DEG;
         W.uLampCone.value[i].set(Math.cos(a), Math.cos(a * (1 - l.def.penumbra)));
+        W.uLampBack.value[i] = LENS_R / Math.tan(a);
         const glow = Math.min(60, I * 2.2);
         l.glass.material.color.setRGB(LAMP_COLOR.r * glow, LAMP_COLOR.g * glow, LAMP_COLOR.b * glow);
+        l.port.material.color.setRGB(LAMP_COLOR.r * glow * 0.0007, LAMP_COLOR.g * glow * 0.0007, LAMP_COLOR.b * glow * 0.0007);
       });
       if (api.warmFrames > 0) api.warmFrames--;
       screen.material.color.setRGB(0.012, 0.03, 0.035);

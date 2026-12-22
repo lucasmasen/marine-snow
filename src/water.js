@@ -9,6 +9,7 @@ export const W = {
   uLampDir: { value: vecs(NUM_LAMPS, () => new THREE.Vector3(0, 0, -1)) },
   uLampCol: { value: vecs(NUM_LAMPS, () => new THREE.Vector3()) },
   uLampCone: { value: vecs(NUM_LAMPS, () => new THREE.Vector2(0.7, 0.9)) },
+  uLampBack: { value: vecs(NUM_LAMPS, () => 0) },      // how far behind its glass the edges of each beam would meet: the glass is a disc, not a point
   uExt: { value: new THREE.Vector3(0.4, 0.1, 0.07) },
   uAbs: { value: new THREE.Vector3(0.36, 0.06, 0.03) },
   uScat: { value: 0.04 },
@@ -23,7 +24,7 @@ export const W = {
 };
 
 export const lampUniforms = () => ({
-  uLampPos: W.uLampPos, uLampDir: W.uLampDir, uLampCol: W.uLampCol, uLampCone: W.uLampCone,
+  uLampPos: W.uLampPos, uLampDir: W.uLampDir, uLampCol: W.uLampCol, uLampCone: W.uLampCone, uLampBack: W.uLampBack,
   uExt: W.uExt, uAbs: W.uAbs, uScat: W.uScat, uAmbE: W.uAmbE,
 });
 export const depthUniforms = () => ({ tDepth: W.tDepth, uRes: W.uRes, uNearFar: W.uNearFar });
