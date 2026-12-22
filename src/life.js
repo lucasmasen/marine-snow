@@ -470,7 +470,7 @@ export class Life {
   each(fn) {
     for (const list of this.chunks.values()) for (const it of list) if (it.r > 0) fn(it.id, it.x, it.y, it.z, it.r);
     for (const s of this.swimmers) fn(s.id, s.mesh.position.x, s.mesh.position.y, s.mesh.position.z, s.r);
-    for (const f of this.roamers) fn('rattail', f.mesh.position.x, f.mesh.position.y, f.mesh.position.z, 0.3);
+    for (const f of this.roamers) fn('rattail', f.mesh.position.x, f.mesh.position.y, f.mesh.position.z, 0.3 * f.mesh.scale.x);
     if (this.school) fn('lampfish', this.school.c.x, this.school.c.y, this.school.c.z, 2.5);
   }
 

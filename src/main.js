@@ -260,6 +260,7 @@ const stillCam = new THREE.PerspectiveCamera(30, 1, 0.08, 3000);
 const STILL = {
   seapen: [0.85, 0.75], thorny: [0.1, 0.55], crab: [0, 0.9], pompom: [0.25, 0.85], seapig: [0.3, 0.95],
   nettle: [-0.9, 1.5], nanomia: [-0.35, 0.55], comb: [0, 0.55], helmet: [-0.15, 0.7], atolla: [-0.2, 0.8], vampire: [0, 0.75],
+  rattail: [0, 0.62],
 };
 const FILL = 0.7;                      // how much of the picture's height the subject spans
 const STOP = 0.6;                      // the still camera's exposure under the lamps, against the eye's
