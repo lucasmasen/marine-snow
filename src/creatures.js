@@ -630,17 +630,117 @@ function crownOfTentacles(x, y, z, rad, turn) {
   return g;
 }
 
+// A small scallop: two fan-shaped valves hinged at the pointed end, ribbed from hinge to rim, with a flat
+// "ear" either side of the hinge. It lies on its flatter valve and gapes a little, the orange fringe of
+// its body showing in the gap. The hinge is at -x and the shell opens toward +x.
 export function scallop() {
-  const g = new THREE.SphereGeometry(1, 12, 6);
-  place(g, 0, 0.004, 0, 0, 0, 0, [0.026, 0.006, 0.024]);
-  return paint(g, 0xd9b8a0, 0xf0d9c8, 0, 0.01);
+  const NR = 13, NA = NR * 4, NK = 5, C = 0.026, A = 0.94, GAPE = 0.07, LIFT = 0.0026;
+  // the steps round the valve: an ear, the ribbed fan, the other ear. Each is [angle, reach, rib (1 on a crest, -1 in a groove, 0 on an ear)]
+  const rim = [[-1.5708, 0.019, 0], [-1.3, 0.0195, 0], [-A - 0.07, 0.0205, 0]];
+  for (let i = 0; i <= NA; i++) { const an = (i / NA * 2 - 1) * A, rib = Math.cos(i * Math.PI / 2) || 1e-6; rim.push([an, 2 * C * Math.pow(Math.cos(an), 0.8) * (1 + 0.014 * rib), rib]); }
+  rim.push([A + 0.07, 0.0205, 0], [1.3, 0.0195, 0], [1.5708, 0.019, 0]);
+  const NS = rim.length, c = new THREE.Color(), pale = new THREE.Color(), deep = new THREE.Color();
+  const point = (i, t, top, out) => {
+    const [an, reach, rib] = rim[i], rho = t * reach, fan = rib !== 0;
+    let h = fan ? (top ? 0.0105 : 0.0034) * Math.sqrt(t) * (1 - Math.pow(t, 2.5)) + (top ? 0.0011 : 0.0006) * t * rib : 0.0004 * t;
+    let x = rho * Math.cos(an), y = top ? h : -h;
+    if (top) { const cs = Math.cos(GAPE), sn = Math.sin(GAPE), x0 = x; x = x0 * cs - y * sn; y = y * cs + x0 * sn; }
+    return out.set(x, y + LIFT, rho * Math.sin(an));
+  };
+  const valve = (top) => {
+    const pos = [], col = [], idx = [], q = new THREE.Vector3();
+    pale.set(top ? 0xdcbfa8 : 0xd9cdbd); deep.set(top ? 0xb5694a : 0xbfa890);
+    for (let k = 0; k <= NK; k++) for (let i = 0; i < NS; i++) {
+      const t = k / NK, rib = rim[i][2];
+      point(i, t, top, q); pos.push(q.x, q.y, q.z);
+      c.copy(pale).lerp(deep, Math.pow(t, 0.8) * (rib === 0 ? 0.45 : 1));
+      c.multiplyScalar((1 + 0.07 * Math.sin(t * 27 + 0.6 * Math.sin(i * 0.9))) * (1 + 0.07 * rib * t));      // growth rings, and the grooves a shade darker
+      col.push(c.r, c.g, c.b);
+    }
+    for (let k = 0; k < NK; k++) for (let i = 0; i < NS - 1; i++) {
+      const a0 = k * NS + i, b0 = a0 + 1, c0 = a0 + NS, d0 = c0 + 1;
+      if (top) idx.push(a0, b0, c0, b0, d0, c0); else idx.push(a0, c0, b0, b0, c0, d0);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    return smooth(g.toNonIndexed());
+  };
+  // the fringe of the body, seen in the gap between the valves
+  const pos = [], col = [], idx = [], lo = new THREE.Vector3(), hi = new THREE.Vector3();
+  for (let i = 3; i < NS - 3; i++) {
+    point(i, 0.93, false, lo); point(i, 0.93, true, hi);
+    pos.push(lo.x, lo.y, lo.z, hi.x, hi.y, hi.z);
+    c.set(0xb4532a).multiplyScalar(1 + 0.18 * rim[i][2]); col.push(c.r, c.g, c.b);
+    c.set(0xd27a44).multiplyScalar(1 + 0.18 * rim[i][2]); col.push(c.r, c.g, c.b);
+  }
+  for (let i = 0; i < NS - 7; i++) { const a0 = i * 2; idx.push(a0, a0 + 1, a0 + 2, a0 + 1, a0 + 3, a0 + 2); }
+  const fringe = new THREE.BufferGeometry();
+  fringe.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  fringe.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  fringe.setIndex(idx);
+  fringe.computeVertexNormals();
+  return merge([valve(true), valve(false), fringe]).translate(-C, 0, 0);
 }
-
+// Neptunea, the whelk found on the container: a spindle-shaped snail shell as long as a finger, five whorls
+// winding down from a worn tip to a big last whorl that narrows into a spout. The snail carries it
+// mouth-down on a broad pale foot, two feelers in front and a breathing tube raised from the spout. Front is +x.
 export function whelk() {
-  const g = lathe([[0.02, 0], [0.027, 0.012], [0.022, 0.028], [0.014, 0.045], [0.008, 0.06], [0.0005, 0.075]], 10);
-  g.rotateZ(1.1);
-  g.translate(0, 0.018, 0);
-  return paint(g, 0x9a8468, 0xd8c9a8, 0, 0.05);
+  const TURNS = 5, PER = 18, NJ = 12, NI = TURNS * PER, GROW = 1.5;
+  const R1 = 0.0102, r1 = 0.0108, TALL = 1.35, DEEP = 0.052;      // the last whorl: centre off the axis, radius, how tall for its width, how far below the tip
+  const TILT = 0.1, ROLL = 0.6, cr = Math.cos(ROLL), sr = Math.sin(ROLL), ct = Math.cos(TILT), st = Math.sin(TILT);
+  // from the shell's own frame (tip at the origin, axis up, mouth facing +z) to the way the snail carries it
+  const carry = (x, y, z, out) => { const xr = x * cr - z * sr, zr = x * sr + z * cr; return out.set(-y * ct - zr * st, y * st - zr * ct, xr); };
+  const pos = [], col = [], idx = [], q = new THREE.Vector3(), c = new THREE.Color();
+  const worn = new THREE.Color(0xcfc3ab), tan = new THREE.Color(0x8c7150), spout = new THREE.Color(0xb7a585);
+  for (let i = 0; i <= NI; i++) {
+    const th = (i / PER) * Math.PI * 2, k = Math.pow(GROW, i / PER - TURNS), R = R1 * k, r = i ? r1 * k : 0, d = DEEP * k;
+    for (let j = 0; j < NJ; j++) {
+      const ph = (j / NJ) * Math.PI * 2, s = Math.max(0, -Math.sin(ph));
+      // the whorl in section: an egg, its narrow end drawn down and in toward the axis to make the spout
+      const u = r * Math.cos(ph) - r * 0.75 * s * s, v = r * TALL * (Math.sin(ph) - 0.9 * s * s * s);
+      carry((R + u) * Math.cos(th), v - d, (R + u) * Math.sin(th), q); pos.push(q.x, q.y, q.z);
+      c.copy(worn).lerp(tan, Math.pow(i / NI, 0.7)).lerp(spout, 0.7 * s * s);
+      c.multiplyScalar(1 + 0.16 * Math.sin(th * 7.3 + 1.3 * Math.sin(th * 2.1)));      // growth lines
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  for (let i = 0; i < NI; i++) for (let j = 0; j < NJ; j++) { const a0 = i * NJ + j, b0 = i * NJ + (j + 1) % NJ; idx.push(a0, b0, a0 + NJ, b0, b0 + NJ, a0 + NJ); }
+  let low = Infinity; for (let i = 1; i < pos.length; i += 3) low = Math.min(low, pos[i]);
+  const UP = 0.0045 - low;                                                        // the shell rides on the back of the foot
+  for (let i = 1; i < pos.length; i += 3) pos[i] += UP;
+  const shell = new THREE.BufferGeometry();
+  shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  shell.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  shell.setIndex(idx);
+  shell.computeVertexNormals();
+  const parts = [shell], FLESH = 0xb8a88e, at = (i, j) => q.set(pos[(i * NJ + j) * 3], pos[(i * NJ + j) * 3 + 1], pos[(i * NJ + j) * 3 + 2]);
+  // the mouth of the shell, filled by the animal
+  const mouth = [], mid = new THREE.Vector3();
+  for (let j = 0; j < NJ; j++) mid.add(at(NI, j)); mid.multiplyScalar(1 / NJ);
+  for (let j = 0; j < NJ; j++) { mouth.push(mid.x, mid.y, mid.z); at(NI, j); mouth.push(q.x, q.y, q.z); at(NI, (j + 1) % NJ); mouth.push(q.x, q.y, q.z); }
+  const plug = new THREE.BufferGeometry();
+  plug.setAttribute('position', new THREE.Float32BufferAttribute(mouth, 3));
+  plug.computeVertexNormals();
+  parts.push(paint(plug, 0xa8987e));
+  // the foot under it, the head with its two feelers, and the breathing tube held up out of the spout
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = (NI - PER) * NJ * 3; i < pos.length; i += 3) { x0 = Math.min(x0, pos[i]); x1 = Math.max(x1, pos[i]); z0 = Math.min(z0, pos[i + 2]); z1 = Math.max(z1, pos[i + 2]); }
+  const zc = (z0 + z1) / 2 + 0.0015, fx = (x0 + x1) / 2 + 0.003, FL = (x1 - x0) / 2 + 0.003;      // the foot shows as a rim round the last whorl
+  const foot = new THREE.SphereGeometry(1, 16, 8);
+  place(foot, fx, 0.0012, zc, 0, 0, 0, [FL, 0.0072, (z1 - z0) * 0.43]);
+  parts.push(paint(foot, 0x857560, 0xb8a88e, 0, 0.0085));
+  const neck = new THREE.SphereGeometry(1, 10, 6);                                 // the body, rising from the foot into the mouth of the shell
+  place(neck, mid.x + 0.006, mid.y * 0.5, (mid.z + zc) / 2, 0, 0, 0, [0.017, mid.y * 0.5 + 0.003, 0.0095]);
+  parts.push(paint(neck, FLESH));
+  const head = new THREE.SphereGeometry(1, 10, 6);
+  place(head, fx + FL - 0.003, 0.0048, zc, 0, 0, 0, [0.0075, 0.0042, 0.0085]);
+  parts.push(paint(head, 0xb8a88e));
+  for (const sd of [-1, 1]) parts.push(paint(tubeAlong([V(fx + FL - 0.001, 0.0065, zc + sd * 0.004), V(fx + FL + 0.008, 0.009, zc + sd * 0.0085), V(fx + FL + 0.015, 0.0098, zc + sd * 0.0135)], (t) => 0.0015 - 0.001 * t, 5, false), 0xc2b298));
+  const tip = at(NI, Math.round(NJ * 0.75)).clone(), back = at(NI - 4, Math.round(NJ * 0.75)).clone(), dir = tip.clone().sub(back).setZ(0).normalize();
+  parts.push(paint(tubeAlong([tip.clone().addScaledVector(dir, -0.006), tip.clone().addScaledVector(dir, 0.004), tip.clone().addScaledVector(dir, 0.011).add(V(0, 0.004, 0)), tip.clone().addScaledVector(dir, 0.016).add(V(0, 0.009, 0))], (t) => 0.0027 - 0.0009 * t, 6, false), FLESH, 0x8d7c68, tip.y, tip.y + 0.012));
+  return merge(parts).translate(-0.052, 0, -0.002);      // centred on where it stands
 }
 
 // ---------------------------------------------------------------- midwater animals ----------

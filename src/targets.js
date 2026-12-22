@@ -454,7 +454,9 @@ export class Targets {
     const worms = [], scallops = [], whelks = [];
     onBox(worms, 420, 0.62); onBox(scallops, 70, 0.3); onBox(whelks, 34, 0.75);
     const flesh = waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
-    this.group.add(instanced(C.tubeWorm(8), flesh, worms), instanced(C.scallop(), flesh, scallops), instanced(C.whelk(), flesh, whelks));
+    const flat = instanced(C.scallop(), flesh, scallops);
+    flat.castShadow = false;                                   // a scallop lies too flat to throw a shadow worth drawing
+    this.group.add(instanced(C.tubeWorm(8), flesh, worms), flat, instanced(C.whelk(), flesh, whelks));
     const pick = (list, id, n, rad) => { for (let i = 0; i < n; i++) { const m = list[Math.floor(r() * list.length)]; _p.setFromMatrixPosition(m); this.subjects.push({ id, x: _p.x, y: _p.y, z: _p.z, r: rad }); } };
     pick(worms, 'tubeworm', 40, 0.25); pick(scallops, 'scallop', 30, 0.15); pick(whelks, 'whelk', 20, 0.15);
     // dark, scoured mud around the base
