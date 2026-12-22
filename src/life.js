@@ -164,9 +164,13 @@ function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide
 const JELLY_VERT = /* glsl */ `
 attribute vec3 aAnim;
 attribute float aHang;      // metres up to the point a hanging part grows from; 0 for everything else
+attribute float aFlap;      // a fin: metres out along it from where it joins the body, signed by its side (x); 0 for everything else
 uniform float uTime, uPhase, uPulse, uSway;
+attribute vec4 aThread;     // a thread: the way out from its middle line, and how far out, metres; 0 for everything else
+uniform vec2 uFlap;         // how far a fin swings, radians, and how fast it beats, radians a second
+uniform vec2 uRes;
 varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL, vRest;
-varying float vViewZ, vKind, vBeat, vRow;
+varying float vViewZ, vKind, vBeat, vRow, vThin;
 void main() {
   vec3 p = position;
   vRest = position;      // where this is on the animal at rest: what is stuck to it stays put as it moves
@@ -179,6 +183,21 @@ void main() {
   p.x += s * sin(uTime * 0.9 + uPhase + hy * 5.0) * uSway;
   p.z += s * cos(uTime * 0.7 + uPhase * 1.7 + hy * 4.0) * uSway;
   p.y += s * beat * uSway * 0.4;
+  // A fin beats about the line it grows from, fore and aft (z), and draws in a little as it swings. The
+  // beat runs out along it, so the tip is always a little behind the root: it is a flap of skin, not a board.
+  float fa = uFlap.x * sin(uTime * uFlap.y + uPhase * 1.3 - abs(aFlap) * 20.0);
+  p.z += abs(aFlap) * sin(fa);
+  p.x -= aFlap * (1.0 - cos(fa));
+  // A thread finer than a pixel is drawn as a row of dots. From where it would be, draw it a pixel and a
+  // half wide and as much fainter as it is wider: it thins away with distance and never breaks up.
+  vThin = 1.0;
+  if (aThread.w > 0.0) {
+    float size = length(modelMatrix[0].xyz);
+    float px = -(viewMatrix * modelMatrix * vec4(p, 1.0)).z * 2.0 / (projectionMatrix[1][1] * uRes.y);      // metres to a pixel, out where it is
+    float r = max(aThread.w * size, 0.8 * px);
+    p += aThread.xyz * (r / size - aThread.w);
+    vThin = aThread.w * size / r;
+  }
   vec4 w = modelMatrix * vec4(p, 1.0);
   vWorld = w.xyz;
   vLocal = p;
@@ -197,7 +216,7 @@ precision highp float;
 uniform float uTime, uOpacity, uGlow, uPhase, uExpose;
 uniform vec3 uGlowCol, uHollow;
 varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL, vRest;
-varying float vViewZ, vKind, vBeat, vRow;
+varying float vViewZ, vKind, vBeat, vRow, vThin;
 ${LAMP_GLSL}
 ${DEPTH_GLSL}
 ${NOISE3_GLSL}
@@ -327,7 +346,7 @@ void main() {
   glow /= 1.0 + 0.6 * max(glow.r, max(glow.g, glow.b)) * uExpose;      // its own light stays blue, never white
   col += glow;
   col *= exp(-uExt * dist);
-  gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+  gl_FragColor = vec4(col, clamp(a, 0.0, 1.0)) * vThin;      // a thread drawn wider than it is covers that much less of each pixel
 }`;
 
 function jellyMaterial(opts) {
@@ -338,11 +357,14 @@ function jellyMaterial(opts) {
       uPhase: { value: opts.phase || 0 }, uPulse: { value: opts.pulse ?? 2 }, uSway: { value: opts.sway ?? 0.05 },
       uOpacity: { value: opts.opacity ?? 0.5 }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Vector3(0.05, 0.35, 1.0).multiplyScalar(opts.glow ?? 0.02) },
       uHollow: { value: new THREE.Vector3(...(opts.hollow || [0, 0, 0])) },
+      uFlap: { value: new THREE.Vector2(...(opts.flap || [0, 0])) },
     },
     transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   });
   mat.defaultAttributeValues.aHang = [0, 0];      // most animals have no hanging parts and carry no such attribute
+  mat.defaultAttributeValues.aFlap = [0, 0];      // nor fins
+  mat.defaultAttributeValues.aThread = [0, 0, 0, 0];      // nor threads
   return mat;
 }
 
@@ -468,7 +490,7 @@ export class Life {
       comb: { make: C.combJelly, pulse: 0.8, sway: 0, opacity: 0.6, scale: [0.6, 1.05], glow: 0, speed: 0.02, r: 0.2 },
       helmet: { make: C.helmetJelly, pulse: 1.5, sway: 0.03, opacity: 0.75, scale: [0.7, 1.4], glow: 0.08, speed: 0.04, r: 0.3 },
       atolla: { make: C.atolla, pulse: 2.4, sway: 0.06, opacity: 0.8, scale: [0.8, 1.1], glow: 0.1, speed: 0.04, r: 0.25 },
-      vampire: { make: C.vampireSquid, pulse: 0.9, sway: 0.03, opacity: 0.94, scale: [0.75, 1.05], glow: 0.05, speed: 0.03, r: 0.3, hollow: [-0.145, 0.1124, 0.9] },
+      vampire: { make: C.vampireSquid, pulse: 0.9, sway: 0.03, opacity: 0.94, scale: [0.75, 1.05], glow: 0.05, speed: 0.03, r: 0.3, drop: 0.52, hollow: [C.VAMPIRE.armY, C.VAMPIRE.armR, 0.9], flap: [0.55, 2.4] },
     };
     const d = defs[id];
     if (!this.jellyGeo[id]) this.jellyGeo[id] = d.make();
@@ -487,7 +509,7 @@ export class Life {
   // Put one midwater animal at a point, holding still. Used to check the models up close.
   place(id, x, y, z, scale) {
     const { d, geo } = this.jelly(id);
-    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: 0, pulse: d.pulse, sway: d.sway, opacity: d.opacity, glow: d.glow, hollow: d.hollow }));
+    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: 0, pulse: d.pulse, sway: d.sway, opacity: d.opacity, glow: d.glow, hollow: d.hollow, flap: d.flap }));
     const sc = scale || (d.scale[0] + d.scale[1]) / 2;
     mesh.scale.setScalar(sc);
     mesh.position.set(x, y, z);
@@ -506,7 +528,7 @@ export class Life {
     let pick = r() * total, id = w[0][0];
     for (const x of w) { pick -= x[1]; if (pick <= 0) { id = x[0]; break; } }
     const { d, geo } = this.jelly(id);
-    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: r() * 6.28, pulse: d.pulse * (0.8 + r() * 0.4), sway: d.sway, opacity: d.opacity, glow: d.glow, hollow: d.hollow }));
+    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: r() * 6.28, pulse: d.pulse * (0.8 + r() * 0.4), sway: d.sway, opacity: d.opacity, glow: d.glow, hollow: d.hollow, flap: d.flap }));
     const sc = d.scale[0] + (d.scale[1] - d.scale[0]) * r();
     mesh.scale.setScalar(sc);
     // Appear ahead of where the sub is going, far enough out to be unseen. The ring is thrown forward by

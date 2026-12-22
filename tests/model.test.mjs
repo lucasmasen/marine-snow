@@ -21,7 +21,7 @@ import { orbitElevation, FLASH, flashFor, flashStop, EYE, eyeLimit, litReach, HA
 import * as THREE from '../vendor/three.module.js';
 import { bakeWear, buildSub, LAMPS, FLASH_POS } from '../src/submodel.js';
 import { W } from '../src/water.js';
-import { combJelly } from '../src/creatures.js';
+import { combJelly, vampireSquid, VAMPIRE } from '../src/creatures.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -751,4 +751,50 @@ test('the lit water lights the bow, a third as much the flanks, and all but noth
     last = share;
   }
   assert.ok(HAZE.glow > 0 && HAZE.glow < 0.02, 'it is a little light: a hundredth of what the lamps give');
+});
+
+test('the vampire squid: ear fins that beat and nothing else does, no neck, arm tips clear of the web, and a feeler longer than the rest of it', () => {
+  const g = vampireSquid(), p = g.getAttribute('position'), mark = g.getAttribute('aAnim'), flap = g.getAttribute('aFlap'), thread = g.getAttribute('aThread');
+  assert.ok(flap && thread, 'every part carries the fin and thread marks, or merging the parts drops them');
+  const V = VAMPIRE, SKIN = 6;
+  let finReach = 0, sides = new Set(), feelerEnd = 0, hem = 0;
+  const widthAt = new Map(), lowest = { arm: 0, web: 0 };
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), f = flap.getX(i), r = thread.getW(i), kind = mark.getZ(i);
+    assert.ok(Number.isFinite(x + y + z), 'no point of it is nowhere');
+    if (f !== 0) {
+      assert.ok(Math.abs(x) > 0.04 && y > 0.07, `only the fins beat, and they are up near the tip of the mantle: ${x}, ${y}`);
+      assert.equal(Math.sign(f), Math.sign(x), 'each fin swings about its own side');
+      finReach = Math.max(finReach, Math.abs(f)); sides.add(Math.sign(x));
+    }
+    if (r > 0) {
+      near(Math.hypot(thread.getX(i), thread.getY(i), thread.getZ(i)), 1, 1e-3, 'the way out from the thread is a direction');
+      assert.ok(r < 0.002, 'the feeler is a thread, not a rope');
+      feelerEnd = Math.min(feelerEnd, y);
+      continue;
+    }
+    if (kind !== SKIN || f !== 0) continue;
+    // the outline of the body, read fore and aft, where there is no eye, fin or feeler on it
+    if (Math.abs(x) < 0.008 && y > 0.002 && y < 0.08) { const k = Math.round(y * 250); widthAt.set(k, Math.max(widthAt.get(k) || 0, Math.abs(z))); }
+    // the hem of the cloak: down an arm, and half way between two arms
+    const th = Math.atan2(z, x), R = Math.hypot(x, z);
+    if (R > 0.06 && Math.abs(th) < 0.04) { lowest.arm = Math.min(lowest.arm, y); if (y < V.armY + 0.0005) hem = Math.max(hem, R); }
+    if (R > 0.06 && Math.abs(th - Math.PI / 8) < 0.04) lowest.web = Math.min(lowest.web, y);
+  }
+  assert.deepEqual([...sides].sort(), [-1, 1], 'a fin on each side');
+  assert.ok(finReach > 0.04 && V.fin.long > V.mantleR, `the fins are paddles longer than the mantle is wide in the half: ${finReach}`);
+  const widths = [...widthAt.entries()].sort((a, b) => a[0] - b[0]).map(([, w]) => w);
+  assert.ok(widths.length > 10);
+  for (let i = 1; i < widths.length; i++) assert.ok(widths[i] >= widths[i - 1] - 2e-4, `no neck: the head runs into the mantle without drawing in (${widths[i - 1]} then ${widths[i]})`);
+  near(lowest.arm, V.armY, 1e-3, 'an arm reaches the hem;');
+  assert.ok(lowest.web > V.armY + 0.03, `the web stops well short of the arm tips: ${lowest.web}`);
+  near(hem, V.armR, 5e-4, 'the hem is where the shader is told it is;');
+  assert.ok(V.eye * 2 > 0.28 * V.mantleR * 2 && V.eye * 2 < 0.42 * V.mantleR * 2, 'eyes about a third as wide as the head');
+  near(-feelerEnd, V.feeler, 2e-3, 'the feeler ends where it is said to;');
+  assert.ok(-feelerEnd > V.mantleTop - V.armY, `and trails further than the animal is long: ${-feelerEnd}`);
+  // none of this moves or stays whole unless the shader acts on the marks
+  const shader = readFileSync(path.join(DATA, '..', 'src', 'life.js'), 'utf8');
+  assert.match(shader, /p\.z \+= abs\(aFlap\) \* sin\(fa\)/);
+  assert.match(shader, /float r = max\(aThread\.w \* size, 0\.8 \* px\)/);
+  assert.match(shader, /hollow: \[C\.VAMPIRE\.armY, C\.VAMPIRE\.armR/);
 });
