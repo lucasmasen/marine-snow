@@ -16,6 +16,7 @@ import { ClimbGauge } from '../src/hud.js';
 import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 import { SiltSim } from '../src/silt.js';
 import { profileScale } from '../src/screens.js';
+import { siltDepth } from '../src/targets.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -455,4 +456,27 @@ test('mud the sub throws up hangs over the bottom, spreads, thins and is gone, a
   assert.equal(sim.alive, 64, 'however long the thrusters blow, only so many puffs are ever drawn');
   sim.clear();
   assert.equal(sim.alive, 0);
+});
+
+test('silt on the container lies a finger deep between the cross members, deepest against the steel, and never over them', () => {
+  const L = 12.19, half = 2.44 / 2 - 0.1, step = (L - 0.6) / 37;
+  let n = 0, sum = 0, max = -1, min = 1, thin = 0, lee = 0, mid = 0, rows = 0;
+  for (let i = 0; i < 37; i++) {
+    const x0 = -L / 2 + 0.3 + i * step + 0.025, x1 = x0 + step - 0.05;
+    for (let b = 0; b <= 40; b++) {
+      const z = -half + 2 * half * b / 40;
+      lee += siltDepth(x1 - 0.005, z, x0, x1, half); mid += siltDepth((x0 + x1) / 2, z, x0, x1, half); rows++;
+      for (let a = 0; a <= 12; a++) {
+        const d = siltDepth(x0 + (x1 - x0) * a / 12, z, x0, x1, half);
+        n++; sum += d; max = Math.max(max, d); min = Math.min(min, d); if (d < 0.004) thin++;
+      }
+    }
+  }
+  assert.ok(sum / n > 0.012 && sum / n < 0.045, `it lies ${(sum / n * 100).toFixed(1)} cm deep on average`);
+  assert.ok(max < 0.11, `the cross members stand 12.5 cm proud and the deepest drift is ${(max * 100).toFixed(1)} cm`);
+  assert.ok(min > -0.008, 'a bare patch is the plate showing, not a hole');
+  assert.ok(thin > 0 && thin / n < 0.15, `the current has swept ${(thin / n * 100).toFixed(1)}% of it thin`);
+  assert.ok(lee / rows > 1.5 * (mid / rows), 'and it has drifted against the steel');
+  assert.equal(siltDepth(0, 2, -1, 1, half), 0, 'none outside the bay');
+  assert.equal(siltDepth(2, 0, -1, 1, half), 0);
 });

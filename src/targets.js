@@ -117,7 +117,8 @@ function rustLook(shader) {
       vec3 rustColor = mix(vec3(0.085, 0.03, 0.016), vec3(0.3, 0.095, 0.03), rustFine * 0.6 + rustSmall * 0.4);
       diffuseColor.rgb = mix(diffuseColor.rgb, rustColor, rusted * 0.92);
       diffuseColor.rgb *= (0.86 + 0.14 * rustGrain) * (1.0 - 0.4 * rusted * smoothstep(0.58, 0.85, rustFine));
-      float silted = max(smoothstep(0.3, 0.85, vRustUp) * (0.55 + 0.45 * rustSmall), 0.16 * rustMid);
+      // what faces up is dusted, in patches: the current keeps a narrow beam or a rail part swept
+      float silted = max(smoothstep(0.3, 0.85, vRustUp) * (0.22 + 0.78 * smoothstep(0.34, 0.7, rustSmall * 0.4 + rustMid * 0.6)), 0.16 * rustMid);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.29, 0.23), silted * 0.85);`);
 }
 rustLook.cacheKey = 'rust-look';
@@ -206,6 +207,74 @@ function corrugated(len, height, period = 0.277, depth = 0.036) {
   return g;
 }
 
+// Twenty-two years of snow have come down on the container. On the upturned floor it lies in the bays
+// between the cross members, which keep the current off it: a finger deep, deeper where it has drifted
+// against the steel, and swept thin in a few places. `x0` and `x1` are the faces of the steel either
+// side of the bay, `half` how far the bay runs each way from the centre line. Depth in metres above the plate;
+// a little below nothing where the plate is bare, so the edge of a bare patch is the plate cutting through.
+export function siltDepth(x, z, x0, x1, half) {
+  const a = x - x0, b = x1 - x, e = half - Math.abs(z);
+  if (a < 0 || b < 0 || e < 0) return 0;
+  let d = 0.014 + 0.016 * (0.5 + 0.5 * gnoise(x * 0.8 + 3.1, z * 0.8, 71));
+  d += 0.034 * Math.exp(-b / 0.045) + 0.012 * Math.exp(-a / 0.035);       // drifted against the steel, most on the side the current leaves it
+  d += 0.022 * Math.exp(-e / 0.07);                                       // and into the ends of the bay, under the rails
+  d += 0.007 * gnoise(x * 13.0, z * 13.0, 72) + 0.003 * gnoise(x * 37.0, z * 37.0, 73);       // lumps
+  const swept = smoothstep(0.1, 0.5, 0.5 + 0.5 * gnoise(x * 0.33 + 9.0, z * 1.1, 74));
+  return Math.min(0.1, d * (0.2 + 0.8 * swept) - 0.006 * (1 - swept));
+}
+
+// The bays of the upturned floor, for anything that lies in one: each [x0, x1] between two faces of steel.
+function floorBays(L) {
+  const step = (L - 0.6) / 37, bays = [[-L / 2 + 0.1, -L / 2 + 0.275]];
+  for (let i = 0; i < 37; i++) bays.push([-L / 2 + 0.3 + i * step + 0.025, -L / 2 + 0.3 + (i + 1) * step - 0.025]);
+  bays.push([L / 2 - 0.275, L / 2 - 0.1]);
+  return bays;
+}
+
+function siltDrape(L, Wd) {
+  const half = Wd / 2 - 0.1, NX = 8, NZ = 48, pos = [], idx = [];
+  for (const [x0, x1] of floorBays(L)) {
+    const base = pos.length / 3;
+    for (let i = 0; i <= NX; i++) for (let j = 0; j <= NZ; j++) {
+      const x = x0 + (x1 - x0) * i / NX, z = -half + 2 * half * j / NZ;
+      pos.push(x, siltDepth(x, z, x0, x1, half), z);      // height above the plate: the mesh is set down on it
+    }
+    for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
+      const p = base + i * (NZ + 1) + j, q = p + NZ + 1;
+      idx.push(p, p + 1, q, p + 1, q + 1, q);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// Settled snow is not one colour: paler and darker drifts, clumps, and pale flecks of shell and fresh fall.
+function drapeLook(shader) {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vDrapeP;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDrapeP = position;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+      varying vec3 vDrapeP;
+      ${NOISE3_GLSL}
+      float drapeLayer(vec3 p, float fw, float freq) { return mix(0.5, mNoise3(p), clamp(1.5 - fw * freq * 1.2, 0.0, 1.0)); }`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      float drapeFw = length(fwidth(vDrapeP));
+      float drapeBig = mNoise3(vDrapeP * 1.6 + 3.1);
+      float drapeMid = drapeLayer(vDrapeP * 8.0 + 1.7, drapeFw, 8.0);
+      float drapeClump = drapeLayer(vDrapeP * 46.0, drapeFw, 46.0);
+      float drapeGrain = drapeLayer(vDrapeP * 230.0, drapeFw, 230.0);
+      diffuseColor.rgb *= 0.7 + 0.5 * (drapeBig * 0.45 + drapeMid * 0.55);
+      diffuseColor.rgb *= (0.86 + 0.28 * drapeClump) * (0.92 + 0.16 * drapeGrain);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.68, 0.56), 0.4 * smoothstep(0.7, 0.84, drapeGrain) * smoothstep(0.35, 0.65, drapeClump));
+      // where it lies only millimetres thick the dark plate shows through it, in patches
+      diffuseColor.rgb = mix(vec3(0.085, 0.07, 0.058), diffuseColor.rgb, smoothstep(-0.003, 0.013, vDrapeP.y + (drapeClump - 0.5) * 0.01 + (drapeMid - 0.5) * 0.008));`);
+}
+drapeLook.cacheKey = 'silt-drape';
+
 function buildContainer() {
   const L = 12.19, Wd = 2.44, H = 2.59;
   const group = new THREE.Group();
@@ -270,6 +339,10 @@ function buildContainer() {
   roof.position.set(0, 0.03, 0);
   group.add(roof);
   group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const drape = new THREE.Mesh(siltDrape(L, Wd), waterize(new THREE.MeshStandardMaterial({ color: new THREE.Color(0.47, 0.445, 0.355), roughness: 1, metalness: 0 }), drapeLook));
+  drape.position.y = H - 0.14;
+  drape.receiveShadow = true;                                  // the cross members' shadows lie across it; it is too low to throw one
+  group.add(drape);
   // the side walls as built above, for anything that has to sit on them: `n` corrugations along `len`,
   // valleys `z` out from the centre line and rib crests `depth` further
   const wall = { len: L - 0.3, n: Math.round((L - 0.3) / 0.277), z: Wd / 2 - 0.03, depth: 0.036 };
@@ -644,7 +717,7 @@ export class Targets {
     this.clear.push({ x: 0, z: 0, r: 7.2 });
     this.main = { id: 'container', x: 0, y: y1 + 1.4, z: 0, r: 6.5 };
     const r = rng(5);
-    const period = wall.len / wall.n, step = (L - 0.6) / 37, clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    const period = wall.len / wall.n, step = (L - 0.6) / 37, clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v)), bays = floorBays(L);
     // `reach` is how far the animal spreads from its middle at full size. `soft` is a cluster of worm
     // tubes, which wallHug lays over whatever is under it. A shell is stiff: it has to be given a
     // flat place it fits on, or it hangs in the water over a hollow or sits half inside a rib.
@@ -682,7 +755,10 @@ export class Targets {
           if (!soft && Math.abs(off) < 0.03 && R <= 0.04) { const room = Math.max(0, 0.037 - R); lx = -L / 2 + 0.3 + k * step + clamp(off, -room, room); ly = H - 0.015; }
           else {
             const mid = -L / 2 + 0.3 + (clamp(Math.floor(g), 0, 36) + 0.5) * step, room = Math.max(0, step / 2 - 0.03 - R);
-            lx = mid + clamp(lx - mid, -room, room); ly = H - 0.14;
+            lx = mid + clamp(lx - mid, -room, room);
+            // on the silt that has settled in the bay, not under it
+            const bay = bays.find((b) => lx >= b[0] && lx <= b[1]);
+            ly = H - 0.14 + (bay ? Math.max(0, siltDepth(lx, lz, bay[0], bay[1], Wd / 2 - 0.1)) : 0);
           }
         }
         _q.setFromEuler(_e.set(rot[0], spin, rot[2], 'XZY'));
