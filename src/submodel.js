@@ -4,6 +4,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { lit, waterize, W } from './water.js';
 import { merge, tubeAlong } from './geo.js';
+import { NOISE3_GLSL } from './targets.js';
 
 const DEG = Math.PI / 180;
 
@@ -210,6 +211,88 @@ function podTexture() {
   });
 }
 
+// A boat that works for a living. Fresh from the mould every panel was one flat colour, and from
+// outside the sub read as a toy. This puts years of launches and landings on whatever it is given:
+// no two square metres weather alike; stains run down the walls from fastenings and gaps; what faces
+// the seabed carries a film of it; and on paint, rubs where the cradle and the tender's fenders
+// bear, chalky and matt, and chips down to the primer on the edges that meet things first. It is
+// worked out from where a point is on the boat (wearP and wearN, which bakeWear gives each part), so
+// nothing tiles and nothing slides when the boat moves. `kind` is 'foam' or 'paint'; `inner` is a
+// hook the material already had.
+function worn(kind, inner) {
+  const paint = kind === 'paint';
+  const hook = (shader) => {
+    if (inner) inner(shader);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 wearP;\nattribute vec3 wearN;\nvarying vec3 vWearP;\nvarying vec3 vWearN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n      vWearP = wearP; vWearN = wearN;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+      varying vec3 vWearP;
+      varying vec3 vWearN;
+      ${NOISE3_GLSL}
+      float wearLayer(vec3 p, float fw, float freq) { return mix(0.5, mNoise3(p), clamp(1.5 - fw * freq * 1.2, 0.0, 1.0)); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      float wearFw = length(fwidth(vWearP));
+      vec3 wearUp = normalize(vWearN);
+      float wearWall = 1.0 - abs(wearUp.y);
+      float wearBig = mNoise3(vWearP * 1.3 + 3.7);
+      float wearMid = wearLayer(vWearP * 5.5 + 1.9, wearFw, 5.5);
+      float wearFine = wearLayer(vWearP * 60.0, wearFw, 60.0);
+      diffuseColor.rgb *= 0.88 + 0.2 * (wearBig * 0.6 + wearMid * 0.4);
+      // runs: a centimetre wide, a hand or two long, in clusters, and only where water can run down
+      float wearRun = wearLayer(vec3(vWearP.x * 38.0, vWearP.y * 1.5, vWearP.z * 38.0), wearFw, 38.0);
+      float wearRunWide = wearLayer(vec3(vWearP.x * 11.0, vWearP.y * 1.1, vWearP.z * 11.0) + 4.0, wearFw, 11.0);
+      float wearWet = smoothstep(0.42, 0.7, wearLayer(vWearP * vec3(2.6, 1.0, 2.6) + 11.0, wearFw, 2.6));
+      float wearStain = (smoothstep(0.62, 0.8, wearRun) * 0.75 + smoothstep(0.6, 0.82, wearRunWide) * 0.25) * wearWet * smoothstep(0.3, 0.75, wearWall);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.6, 0.53, 0.4), min(1.0, wearStain) * ${paint ? '0.42' : '0.5'});
+      // what faces the seabed, and what rides lowest, keeps a film of it
+      float wearMud = clamp(smoothstep(0.1, -0.8, wearUp.y) * 0.55 + (1.0 - smoothstep(-0.95, -0.25, vWearP.y)) * 0.5, 0.0, 1.0) * (0.35 + 0.65 * wearMid) * (0.7 + 0.3 * wearFine);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.23, 0.21, 0.17), wearMud * 0.5);
+      // rubs run fore and aft; chips gather where the boat meets things
+      float wearRubAt = wearLayer(vWearP * vec3(6.0, 15.0, 2.4) + 5.1, wearFw, 15.0);
+      float wearRub = smoothstep(${paint ? '0.64' : '0.68'}, ${paint ? '0.78' : '0.8'}, wearRubAt) * (0.45 + 0.55 * wearFine) * (0.35 + 0.65 * wearWall);
+      float wearChip = 0.0;
+      ${paint ? `float wearChipAt = wearLayer(vWearP * 44.0 + 2.0, wearFw, 44.0);
+      float wearHard = smoothstep(0.5, 0.74, wearLayer(vWearP * 2.2 + 20.0, wearFw, 2.2) + 0.1 * smoothstep(-0.6, -1.5, vWearP.z));
+      wearChip = smoothstep(0.775, 0.81, wearChipAt) * wearHard;
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(0.82, 0.8, 0.7), 0.36), wearRub * 0.75);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.21, 0.2), wearChip * 0.85);` : `diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.8, 0.8, 0.78), wearRub * 0.7);`}
+      float wearMatt = clamp(wearRub * 0.8 + wearMud * 0.7 + wearChip + wearStain * 0.3, 0.0, 1.0);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor = clamp(roughnessFactor + 0.4 * wearMatt + 0.16 * (wearMid - 0.5), 0.05, 1.0);`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+      #ifdef USE_CLEARCOAT
+        material.clearcoat *= (1.0 - 0.85 * wearMatt) * (0.7 + 0.6 * wearBig);
+      #endif`);
+  };
+  hook.cacheKey = 'worn-' + kind + (inner ? '-' + inner.cacheKey : '');
+  return hook;
+}
+
+// A worn material, marked so bakeWear can find the parts that wear it.
+function wornMat(material, kind, inner) {
+  material.userData.worn = true;
+  return waterize(material, worn(kind, inner));
+}
+
+// Give every part that wears a worn material its place on the boat: wearP and wearN are its points
+// and normals in the boat's own frame (x to starboard, y up, z aft, metres).
+export function bakeWear(root) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), m = new THREE.Matrix4(), nm = new THREE.Matrix3();
+  let n = 0;
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material || !o.material.userData || !o.material.userData.worn) return;
+    if (o.geometry.getAttribute('wearP')) o.geometry = o.geometry.clone();
+    m.multiplyMatrices(inv, o.matrixWorld);
+    o.geometry.setAttribute('wearP', o.geometry.getAttribute('position').clone().applyMatrix4(m));
+    o.geometry.setAttribute('wearN', o.geometry.getAttribute('normal').clone().applyNormalMatrix(nm.getNormalMatrix(m)));
+    n++;
+  });
+  return n;
+}
+
 // A box with rounded edges, long axis along Z.
 function roundedBlock(w, h, d, r, mat) {
   const s = new THREE.Shape();
@@ -356,9 +439,9 @@ export function buildSub() {
   root.add(ext, cabin);
 
   const foamTex = foamTextures();
-  const foam = waterize(new THREE.MeshPhysicalMaterial({ color: 0xe9e4d2, map: foamTex.map, bumpMap: foamTex.bump, bumpScale: 0.7, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4 }));
-  const yellow = waterize(new THREE.MeshPhysicalMaterial({ color: 0xe2a312, roughness: 0.45, metalness: 0, clearcoat: 0.4, clearcoatRoughness: 0.4 }));
-  const podPaint = waterize(new THREE.MeshPhysicalMaterial({ color: 0xe2a312, map: podTexture(), roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4 }));
+  const foam = wornMat(new THREE.MeshPhysicalMaterial({ color: 0xe9e4d2, map: foamTex.map, bumpMap: foamTex.bump, bumpScale: 0.7, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4 }), 'foam');
+  const yellow = wornMat(new THREE.MeshPhysicalMaterial({ color: 0xe2a312, roughness: 0.45, metalness: 0, clearcoat: 0.4, clearcoatRoughness: 0.4 }), 'paint');
+  const podPaint = wornMat(new THREE.MeshPhysicalMaterial({ color: 0xe2a312, map: podTexture(), roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4 }), 'paint');
   const frame = lit({ color: 0x8f959b, roughness: 0.38, metalness: 0.85 });
   const dark = lit({ color: 0x16181b, roughness: 0.6, metalness: 0.3 });
   const shroudMat = lit({ color: 0x16181b, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide });
@@ -382,7 +465,7 @@ export function buildSub() {
         if (dot(vFromBall, vFromBall) < ${((BALL_R + 0.004) ** 2).toFixed(5)}) discard;`);
   };
   recess.cacheKey = 'foam-recess';
-  const foamRound = waterize(new THREE.MeshPhysicalMaterial({ color: 0xe9e4d2, map: foamTex.map, bumpMap: foamTex.bump, bumpScale: 0.7, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4 }), recess);
+  const foamRound = wornMat(new THREE.MeshPhysicalMaterial({ color: 0xe9e4d2, map: foamTex.map, bumpMap: foamTex.bump, bumpScale: 0.7, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4 }), 'foam', recess);
   const top = roundedBlock(2.5, 0.72, 2.75, 0.3, foamRound);
   top.position.set(...TOP_AT);
   ext.add(top);
@@ -1042,6 +1125,8 @@ export function buildSub() {
   socket.castShadow = false;
   // the grating's bars are finer than the shadow map can hold, and clear tubes throw no shadow to speak of
   grating.castShadow = false; coreGlass.castShadow = false;
+
+  bakeWear(root);
 
   const api = {
     root, ext, cabin, lamps, props, weights, strobe, screen,

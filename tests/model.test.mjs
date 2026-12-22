@@ -18,6 +18,8 @@ import { SiltSim } from '../src/silt.js';
 import { profileScale } from '../src/screens.js';
 import { siltDepth } from '../src/targets.js';
 import { orbitElevation } from '../src/camera.js';
+import * as THREE from '../vendor/three.module.js';
+import { bakeWear } from '../src/submodel.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -501,4 +503,35 @@ test('the outside camera keeps its distance: it swings only as high as the surfa
   assert.equal(orbitElevation(0.5, -898.65, -900, 9), 0.5);
   // pulled right back, the limits close in with the distance
   assert.ok(orbitElevation(1.3, -1.4, -900, 30) < orbitElevation(1.3, -1.4, -900, 9));
+});
+
+test('wear on the hull is laid out in the boat\'s own frame, so it stays put wherever the boat goes', () => {
+  const near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-6, `${what}: ${a} against ${b}`);
+  const root = new THREE.Group();
+  root.position.set(100, -400, 50); root.rotation.set(0.1, 1.1, -0.05);      // the boat is somewhere, heading somewhere, heeled a little
+  const worn = new THREE.MeshBasicMaterial(); worn.userData.worn = true;
+  const pattern = new THREE.BoxGeometry(0.8, 2.9, 0.8);
+  // two pods cut from one pattern, laid on their sides either side of the boat, one of them inside a holder
+  const stbd = new THREE.Mesh(pattern, worn); stbd.position.set(1.38, -0.5, 0.35); stbd.rotation.x = Math.PI / 2;
+  const port = new THREE.Mesh(pattern, worn); port.rotation.x = Math.PI / 2;
+  const holder = new THREE.Group(); holder.position.set(-1.38, -0.5, 0.35); holder.add(port);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  root.add(stbd, holder, frame);
+  assert.equal(bakeWear(root), 2, 'both pods are given their place');
+  assert.ok(!frame.geometry.getAttribute('wearP'), 'a part that does not wear is left alone');
+  assert.notEqual(stbd.geometry, port.geometry, 'two parts cut from one pattern each carry their own place');
+  for (const [mesh, x] of [[stbd, 1.38], [port, -1.38]]) {
+    const P = mesh.geometry.getAttribute('position'), N = mesh.geometry.getAttribute('normal');
+    const at = mesh.geometry.getAttribute('wearP'), up = mesh.geometry.getAttribute('wearN');
+    assert.equal(at.count, P.count);
+    for (let i = 0; i < P.count; i++) {      // laid over on its side: what was up the pattern now runs aft
+      near(at.getX(i), x + P.getX(i), 'x'); near(at.getY(i), -0.5 - P.getZ(i), 'y'); near(at.getZ(i), 0.35 + P.getY(i), 'z');
+      near(up.getX(i), N.getX(i), 'nx'); near(up.getY(i), -N.getZ(i), 'ny'); near(up.getZ(i), N.getY(i), 'nz');
+    }
+  }
+  // move the boat and bake again: nothing changes, because none of it was ever in the world's frame
+  const before = Array.from(stbd.geometry.getAttribute('wearP').array);
+  root.position.set(-30, -900, 7); root.rotation.set(0, -2, 0);
+  bakeWear(root);
+  Array.from(stbd.geometry.getAttribute('wearP').array).forEach((v, i) => near(v, before[i], 'after moving'));
 });
