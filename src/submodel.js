@@ -42,6 +42,14 @@ function tint(geo, hex) {
   return geo;
 }
 
+// Darken a tinted part by a factor worked out from where each point is: a cheap stand-in for the
+// shadow that gathers in corners.
+function shade(geo, fn) {
+  const p = geo.attributes.position, c = geo.attributes.color;
+  for (let i = 0; i < p.count; i++) { const k = fn(p.getX(i), p.getY(i), p.getZ(i)); c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k); }
+  return geo;
+}
+
 // Round off the shading where faces meet at a shallow angle, keep it crisp where they meet sharply.
 // (Extruded shapes come with one flat normal per triangle, which shows as stripes on every curve.)
 function soften(geo, creaseDeg = 44) {
@@ -279,10 +287,62 @@ export function buildSub() {
   const sail = roundedBlock(0.5, 0.42, 1.1, 0.14, yellow);
   sail.position.set(0, 1.62, 0.6);
   ext.add(sail);
-  // hatch trunk
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.4, 0.3, 24), titanium);
-  trunk.position.set(0, 1.27, -0.62);
-  ext.add(trunk);
+  // --- hatch on the crown of the sphere ---
+  // A seat ring clamped through the acrylic, a short coaming, and a domed lid with a handwheel on
+  // top. The foam fairing stands right behind it, so the lid hinges to starboard. The crew look
+  // straight up into it, so the inside is built as well: the clamp nuts under the ring, the painted
+  // bore, the underside of the lid, the inner handwheel on its spindle and the three dogs it throws
+  // out under the coaming. Two meshes: the bare metal, and the inside.
+  const hatch = new THREE.Group();
+  hatch.position.set(0, 1.1, -0.7);                // a touch ahead of the crown, so the bore stands clear of the fairing
+  {
+    const TI = 0xb1b5b8, STEEL = 0x8f959b, BLACK = 0x1d2023, RED = 0xa94a30;
+    const UNDER = 0x55595c, PAINT = 0x7d827f, DOG = 0x3f4346, NUT = 0x6c7074;      // the inside is lit from below, so it is kept darker
+    const metal = [], inside = [];
+    // a profile of [radius, height] points spun round the axis; faces look to the right of the way it is drawn
+    const spun = (pts, hex, seg = 48) => tint(soften(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg), 40), hex);
+    const post = (r, y0, y1, seg = 16) => new THREE.CylinderGeometry(r, r, y1 - y0, seg).translate(0, (y0 + y1) / 2, 0);
+    const wheel = (list, R, t, y, hex, turn) => {
+      list.push(tint(new THREE.TorusGeometry(R, t, 8, 28).rotateX(Math.PI / 2).translate(0, y, 0), hex));
+      for (let i = 0; i < 3; i++) { const a = turn + (i / 3) * Math.PI * 2; list.push(tint(tubeGeo([0, y, 0], [Math.cos(a) * R, y, Math.sin(a) * R], t * 0.8, 8), hex)); }
+    };
+    // seat ring with its bolts, the coaming, and the seal the lid closes on
+    metal.push(spun([[0.43, -0.04], [0.43, 0.04], [0.37, 0.04], [0.37, 0.19], [0.3, 0.19]], TI));
+    for (let i = 0; i < 16; i++) { const a = ((i + 0.5) / 16) * Math.PI * 2; metal.push(tint(post(0.014, 0.04, 0.052, 6).translate(Math.cos(a) * 0.4, 0, Math.sin(a) * 0.4), STEEL)); }
+    metal.push(tint(new THREE.CylinderGeometry(0.376, 0.376, 0.014, 48, 1, true).translate(0, 0.183, 0), BLACK));
+    // lid: a rim band and a shallow dome, a boss in the middle, the outside handwheel on its spindle
+    metal.push(spun([[0.37, 0.188], [0.385, 0.188], [0.385, 0.226], [0.36, 0.24], [0.3, 0.257], [0.22, 0.274], [0.12, 0.289], [0.001, 0.295]], TI));
+    metal.push(tint(post(0.06, 0.285, 0.305, 20), STEEL), tint(post(0.02, 0.3, 0.365, 12), STEEL));
+    wheel(metal, 0.12, 0.011, 0.35, STEEL, 0.5);
+    // hinge (built at the back, then swung round to starboard): two lugs standing on the ring, two arms
+    // off the lid, one pin through all four; and a lifting handle on the side across from it
+    const swing = [];
+    for (const sx of [-1, 1]) {
+      swing.push(tint(new THREE.BoxGeometry(0.03, 0.2, 0.06).translate(sx * 0.105, 0.13, 0.4), TI));
+      swing.push(tint(new THREE.BoxGeometry(0.03, 0.036, 0.17).translate(sx * 0.068, 0.222, 0.345), TI));
+      swing.push(tint(tubeGeo([sx * 0.06, 0.262, -0.25], [sx * 0.06, 0.312, -0.25], 0.008, 8), STEEL));
+    }
+    swing.push(tint(new THREE.CylinderGeometry(0.013, 0.013, 0.27, 10).rotateZ(Math.PI / 2).translate(0, 0.222, 0.415), STEEL));
+    swing.push(tint(tubeGeo([-0.068, 0.312, -0.25], [0.068, 0.312, -0.25], 0.008, 8), STEEL));
+    for (const g of swing) metal.push(g.rotateY(Math.PI / 2));
+    // inside: the underside of the ring with its clamp nuts, the bore, the underside of the lid.
+    // Corners are darkened by hand, since nothing here casts a shadow on anything else.
+    inside.push(shade(spun([[0.3, -0.04], [0.43, -0.04]], UNDER), (x, y, z) => 0.7 + 0.3 * Math.min(1, (Math.hypot(x, z) - 0.3) / 0.05)));
+    for (let i = 0; i < 16; i++) { const a = ((i + 0.5) / 16) * Math.PI * 2; inside.push(tint(post(0.017, -0.054, -0.04, 6).translate(Math.cos(a) * 0.385, 0, Math.sin(a) * 0.385), NUT)); }
+    inside.push(shade(spun([[0.3, 0.19], [0.3, -0.04]], PAINT), (x, y) => 0.45 + 0.55 * (0.19 - y) / 0.23));
+    inside.push(shade(spun([[0.001, 0.222], [0.15, 0.214], [0.24, 0.204], [0.3, 0.194]], PAINT), (x, y, z) => 1 - 0.5 * ((x * x + z * z) / 0.09)));
+    // the spindle comes through the lid to the inner handwheel; the hub under the lid throws three dogs
+    inside.push(tint(post(0.018, 0.1, 0.222, 12), STEEL), tint(post(0.04, 0.17, 0.21, 16), DOG), tint(post(0.026, 0.095, 0.125, 12), RED));
+    wheel(inside, 0.1, 0.01, 0.11, RED, 0.2);
+    for (let i = 0; i < 3; i++) {
+      const a = 1.25 + (i / 3) * Math.PI * 2;
+      inside.push(tint(new THREE.BoxGeometry(0.26, 0.014, 0.034).translate(0.165, 0.184, 0).rotateY(-a), DOG));
+      inside.push(tint(new THREE.BoxGeometry(0.05, 0.03, 0.06).translate(0.255, 0.186, 0).rotateY(-a), NUT));
+    }
+    hatch.add(new THREE.Mesh(merge(metal), lit({ color: 0xffffff, vertexColors: true, roughness: 0.42, metalness: 0.45 })));
+    hatch.add(new THREE.Mesh(merge(inside), lit({ color: 0xffffff, vertexColors: true, roughness: 0.6, metalness: 0.1 })));
+  }
+  ext.add(hatch);
 
   // --- side pods: batteries and ballast ---
   for (const sx of [-1, 1]) {
