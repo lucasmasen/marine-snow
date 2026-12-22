@@ -273,17 +273,47 @@ function buildContainer() {
 }
 
 // ------------------------------------------------------------------------- whale ----------
-// A flat bone blade standing on its root: `len` along X and `thick` across at the root, `h` tall,
-// narrowing to `taper` of that by the tip, which leans `sweep` along X. Whale vertebrae carry three
-// of these each (one up, one out to each side); as plain boxes they looked like toy bricks.
+// A bone blade standing on its root: `len` along X and `thick` across at the root, `h` tall, narrowing
+// to `taper` of that toward the tip, which leans `sweep` along X. Whale vertebrae carry three of these
+// each (one up, one out to each side). A real one is lens-shaped across, swells where it grows out of
+// the vertebra, and ends blunt and rounded. (As plain boxes they looked like toy bricks, and as
+// square-cut slabs like a row of fence slats.)
 function blade(len, h, thick, taper = 0.5, sweep = 0) {
-  const g = new THREE.CylinderGeometry(taper * 0.7071, 0.7071, h, 4, 3);
-  g.rotateY(Math.PI / 4);
-  g.scale(len, 1, thick);
-  g.translate(0, h / 2, 0);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) { const u = p.getY(i) / h; p.setX(i, p.getX(i) + sweep * u * u); }
+  const NV = 6, NA = 8, pos = [], idx = [];
+  for (let j = 0; j <= NV; j++) {
+    const v = j / NV;
+    const tip = Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, (v - 0.7) / 0.3), 2)));      // the last third rounds over
+    const a = 0.5 * len * (1 - (1 - taper) * v) * (0.5 + 0.5 * tip);
+    const b = 0.5 * thick * (1 + 0.9 * Math.pow(1 - Math.min(1, v / 0.25), 2)) * (1 - 0.45 * v) * (0.4 + 0.6 * tip);
+    const lean = sweep * v * (0.55 + 0.45 * v);
+    for (let i = 0; i < NA; i++) {
+      const th = (i / NA) * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
+      pos.push(Math.sign(c) * Math.pow(Math.abs(c), 0.8) * a + lean, h * (v - 0.035 * (1 - tip)), Math.sign(sn) * Math.pow(Math.abs(sn), 0.8) * b);
+    }
+  }
+  for (let j = 0; j < NV; j++) for (let i = 0; i < NA; i++) {
+    const i2 = (i + 1) % NA, p0 = j * NA + i, p1 = j * NA + i2;
+    idx.push(p0, p0 + NA, p1, p1, p0 + NA, p1 + NA);
+  }
+  const top = pos.length / 3;
+  pos.push(sweep, h, 0);
+  for (let i = 0; i < NA; i++) idx.push(NV * NA + i, top, NV * NA + (i + 1) % NA);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
   g.computeVertexNormals();
+  return g;
+}
+
+// The body of a vertebra, lying along X: a short drum with a waist, a raised rim at each end, and
+// end faces dished in where the disc of gristle sat. A plain cylinder as long as the gap to the next
+// one made the whole backbone one smooth pipe.
+function centrum(R, L) {
+  const h = L / 2;
+  const g = new THREE.LatheGeometry([[0.002, -0.86], [0.5, -0.93], [0.84, -1], [0.97, -0.9], [1, -0.72], [0.91, -0.4], [0.87, 0], [0.91, 0.4], [1, 0.72], [0.97, 0.9], [0.84, 1], [0.5, 0.93], [0.002, 0.86]]
+    .map(([r, y]) => new THREE.Vector2(r * R, y * h)), 12);
+  g.deleteAttribute('uv');
+  g.rotateZ(Math.PI / 2);
   return g;
 }
 
@@ -300,21 +330,22 @@ function buildWhale() {
   }
   for (let i = 0; i < N; i++) {
     const t = i / (N - 1), p = spine[i];
-    const size = 0.075 + 0.075 * Math.sin(Math.min(1, t * 1.9) * Math.PI * 0.55) * (1 - Math.pow(t, 3) * 0.86);
+    // A whale this long has vertebrae about a hand and a half across and two thirds as long. (They were
+    // twice as thick as that, and longer than the space each one had.)
+    const size = 0.062 + 0.05 * Math.sin(Math.min(1, t * 1.9) * Math.PI * 0.55) * (1 - Math.pow(t, 3) * 0.86) + 0.02 * Math.exp(-((t / 0.07) ** 2));      // the neck bones are broad
     const yaw = Math.atan2(spine[Math.min(N - 1, i + 1)].z - spine[Math.max(0, i - 1)].z, spine[Math.min(N - 1, i + 1)].x - spine[Math.max(0, i - 1)].x);
     const tumble = t > 0.55 ? (r() - 0.5) * 1.2 : (r() - 0.5) * 0.25;   // the tail end has fallen about
-    const body = new THREE.CylinderGeometry(size, size * 0.96, size * 1.25, 12);
-    body.rotateZ(Math.PI / 2);
-    const piece = [body];
+    const piece = [centrum(size, Math.min(0.114, Math.max(0.09, size * 1.15)))];
+    let tall = 0;
     if (t < 0.7) {
-      // the blade on top leans back toward the tail; the two at the sides droop a little
-      const tall = size * (1.5 + 1.6 * Math.sin(t * Math.PI)) * (0.85 + r() * 0.3);
-      const spineUp = blade(size * 0.8, tall, size * 0.24, 0.5, size * 0.75);
+      // the blade on top leans back toward the tail; the two at the sides are broad paddles that droop a little
+      tall = size * (1.3 + 1.3 * Math.sin(t * Math.PI)) * (0.85 + r() * 0.3);
+      const spineUp = blade(size * 0.8, tall, size * 0.26, 0.7, size * 0.75);
       spineUp.translate(0, size * 0.75, 0);
       piece.push(spineUp);
       const reach = size * (1.1 + 0.9 * Math.sin(Math.min(1, t * 1.6) * Math.PI)) * (0.85 + r() * 0.3);
       for (const sz of [-1, 1]) {
-        const wing = blade(size * 0.62, reach, size * 0.2, 0.6, size * 0.2);
+        const wing = blade(size * 0.72, reach, size * 0.18, 0.8, size * 0.2);
         wing.rotateX(sz * (Math.PI / 2 + 0.16));
         wing.translate(0, -size * 0.1, sz * size * 0.75);
         piece.push(wing);
@@ -325,7 +356,7 @@ function buildWhale() {
       bone(g, i % 3 === 0);
     }
     if (r() < 0.75) spots.push([p.x, size * 1.75, p.z]);
-    if (t < 0.7 && r() < 0.6) spots.push([p.x + 0.03, size * 3.2, p.z]);
+    if (t < 0.7 && r() < 0.6) { const lean = size * 0.75 * 0.49; spots.push([p.x + lean * Math.cos(yaw), size * 1.5 + tall * 0.6, p.z + lean * Math.sin(yaw)]); }      // on the blade, not in the water above it
     // ribs on the chest vertebrae
     if (i >= 6 && i <= 19) {
       const k = (i - 6) / 13, len = 0.75 + 0.55 * Math.sin(k * Math.PI);
@@ -441,12 +472,18 @@ function boneLook(shader) {
       ${NOISE3_GLSL}`)
     .replace('#include <color_fragment>', `#include <color_fragment>
       float blotch = mNoise3(vBoneP * 7.0) * 0.6 + mNoise3(vBoneP * 23.0) * 0.4;
-      float grain = mNoise3(vBoneP * vec3(160.0, 60.0, 60.0));
-      float pits = smoothstep(0.62, 0.9, mNoise3(vBoneP * 120.0));
+      // Pores and grain. Read straight off the noise grid they came out as little squares in rows, like
+      // a picture blown up too far. The grid is now turned off the bone's own axes and pulled about by a
+      // coarser noise, so a pit is a ragged hole, and both fade out once they are finer than a pixel.
+      float boneFw = length(fwidth(vBoneP));
+      vec3 bq = vBoneP + 0.011 * (vec3(mNoise3(vBoneP * 41.0), mNoise3(vBoneP * 41.0 + 9.1), mNoise3(vBoneP * 41.0 + 4.7)) - 0.5);
+      bq = vec3(dot(bq, vec3(0.36, 0.48, -0.8)), dot(bq, vec3(-0.8, 0.6, 0.0)), dot(bq, vec3(0.48, 0.64, 0.6)));
+      float grain = mix(0.5, mNoise3(bq * vec3(160.0, 60.0, 60.0)), clamp(1.5 - boneFw * 190.0, 0.0, 1.0));
+      float pits = smoothstep(0.57, 0.76, 0.62 * mNoise3(bq * 120.0) + 0.38 * mNoise3(bq * 270.0 + 3.3)) * clamp(1.5 - boneFw * 144.0, 0.0, 1.0);
       diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(0.3, 0.72, blotch)) * (0.86 + 0.14 * grain) * (1.0 - 0.45 * pits);
       diffuseColor.rgb *= vec3(1.0, 0.95, 0.84);`);
 }
-boneLook.cacheKey = 'bone-look';
+boneLook.cacheKey = 'bone-look-2';
 
 // ------------------------------------------------------------------------- class ----------
 export class Targets {
