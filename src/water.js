@@ -14,6 +14,9 @@ export const W = {
   uAbs: { value: new THREE.Vector3(0.36, 0.06, 0.03) },
   uScat: { value: 0.04 },
   uAmbE: { value: new THREE.Vector3() },
+  uKd: { value: new THREE.Vector3() },      // how fast daylight fades with depth here
+  uBounce: { value: new THREE.Vector3() }, // lamp light coming back off the seabed and out of the lit water
+  uBounceDir: { value: new THREE.Vector3(0, -1, 0) }, // which way the lit patch of seabed lies from the sub
   uExpose: { value: 1 },                   // the camera's exposure, for things that must not burn out
   uPx: { value: 800 },                     // how many pixels one metre covers at one metre from the camera
   tDepth: { value: null },

@@ -440,10 +440,12 @@ function tick(dt) {
   const t = Math.min(1, Math.max(0, (depth - 30) / 20));
   for (let i = 0; i < 3; i++) _Kd[i] = ocean.KD_SURFACE[i] * (1 - t) + ocean.KD_DEEP[i] * t;
   W.uAmbE.value.fromArray(_Ed);
+  W.uKd.value.fromArray(_Kd);
   W.uExpose.value = renderer.exposure * renderer.exposureBias;
   // light that reaches the hull second-hand: off the lit seabed and out of the lit water
   const lampOn = G.model._level;
   const bounce = lampOn * 0.11 * Math.max(0, 1 - s.altitude / 14), haze = lampOn * 0.006;
+  W.uBounce.value.set(bounce * 0.5 + haze * 0.4, bounce * 0.85 + haze * 0.9, bounce * 0.8 + haze);
   hemi.color.setRGB(_Ed[0] * 0.75 + haze * 0.4, _Ed[1] * 0.75 + haze * 0.9, _Ed[2] * 0.75 + haze);
   // A face on the hull's side sees about a third of the lit patch; the stern and the top see none of it.
   // One share has to do for both sides and stern, so they get the sides' third from every side below.
@@ -453,6 +455,7 @@ function tick(dt) {
   bounceLight.color.setRGB(bounce * 0.5, bounce * 0.85, bounce * 0.8);
   bounceLight.target.position.set(s.x, s.y, s.z);
   bounceLight.position.set(s.x + Math.sin(s.yaw) * ahead, s.y - Math.max(0.5, Math.min(14, s.altitude)), s.z - Math.cos(s.yaw) * ahead);
+  W.uBounceDir.value.set(Math.sin(s.yaw) * ahead, -Math.max(0.5, Math.min(14, s.altitude)), -Math.cos(s.yaw) * ahead).normalize();
   sun.color.setRGB(_Ed[0] * 0.55, _Ed[1] * 0.55, _Ed[2] * 0.55);
   sun.position.copy(camera.position).addScaledVector(SUN_W, 50);
   sun.target.position.copy(camera.position);

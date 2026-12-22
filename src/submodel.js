@@ -273,9 +273,42 @@ export function buildSub() {
 
   // --- upper hull: syntactic foam fairing behind the sphere. The bubble stands clear of it so
   // the crew can see up as well as out; lamps, camera and sonar ride on a bar across the front. ---
-  const top = roundedBlock(2.5, 0.72, 2.75, 0.3, foam);
-  top.position.set(0, 1.12, 1.0);
+  // The foam is moulded round the back of the sphere. The block is drawn whole and the part of it
+  // that would lie inside the ball is left out. (It used not to matter: nothing showed that the
+  // slab ran through the glass until the glass looked like glass.)
+  const BALL_C = [0, 0.1, -0.62], BALL_R = 1.08, TOP_AT = [0, 1.12, 1.0];
+  const recess = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFromBall;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vFromBall = position - vec3(${BALL_C.map((v, i) => (v - TOP_AT[i]).toFixed(4)).join(', ')});`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFromBall;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        if (dot(vFromBall, vFromBall) < ${((BALL_R + 0.004) ** 2).toFixed(5)}) discard;`);
+  };
+  recess.cacheKey = 'foam-recess';
+  const foamRound = waterize(new THREE.MeshPhysicalMaterial({ color: 0xe9e4d2, map: foamTex.map, bumpMap: foamTex.bump, bumpScale: 0.7, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4 }), recess);
+  const top = roundedBlock(2.5, 0.72, 2.75, 0.3, foamRound);
+  top.position.set(...TOP_AT);
   ext.add(top);
+  // The face of that recess, which the crew see over their shoulders: the ball's own curve, as far as the block reaches.
+  const socketCut = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vInBlock;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vInBlock = position - vec3(${TOP_AT.map((v, i) => (v - BALL_C[i]).toFixed(4)).join(', ')});`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vInBlock;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        vec3 blockQ = abs(vInBlock) - vec3(0.95, 0.06, 1.075);      // the block's half size, less its rounded edge
+        if (length(max(blockQ, 0.0)) + min(max(blockQ.x, max(blockQ.y, blockQ.z)), 0.0) > 0.3) discard;`);
+  };
+  socketCut.cacheKey = 'foam-socket';
+  const socket = new THREE.Mesh(new THREE.SphereGeometry(BALL_R + 0.004, 40, 28),
+    waterize(new THREE.MeshPhysicalMaterial({ color: 0xe9e4d2, map: foamTex.map, bumpMap: foamTex.bump, bumpScale: 0.7, roughness: 0.5, metalness: 0, clearcoat: 0.35, clearcoatRoughness: 0.4, side: THREE.BackSide }), socketCut));
+  socket.position.set(...BALL_C);
+  ext.add(socket);
   ext.add(tube([-1.42, 1.32, -1.42], [1.42, 1.32, -1.42], 0.045, frame, 14));
   for (const sx of [-1, 1]) {
     ext.add(tube([sx * 1.2, 1.32, -1.42], [sx * 1.08, 1.3, -0.3], 0.045, frame, 12));
@@ -746,15 +779,84 @@ export function buildSub() {
   });
 
   // --- pressure sphere and crew ---
-  const sphereC = new THREE.Vector3(0, 0.1, -0.62);
+  const sphereC = new THREE.Vector3(...BALL_C);
+  // From outside, a ball of air under water is a bubble. A ray that meets the acrylic at more than
+  // about 49 degrees cannot get out into the air inside and is turned back whole, so the outer
+  // quarter of the disc is a mirror of the water round it: bright above, where it shows the light
+  // coming down, and dark below. Only the middle is a window, and what shows through it behind the
+  // crew is the open water, spread wide, because an air ball bends light outward at both walls.
+  // (It was a faint even tint with the hull showing through, and the crew seemed to sit in open sea.)
+  const SEA_GLSL = /* glsl */ `
+    uniform vec3 uAbs, uAmbE, uKd, uBounce, uBounceDir;
+    uniform float uScat;
+    // what the open water sends from one direction: the water pass's own sum without the sun's glare,
+    // and, in the dark, the patch of seabed the lamps light ahead of the sub
+    vec3 seaFrom(vec3 d) {
+      vec3 k = max(uAbs + 0.18 * uScat - uKd * d.y, vec3(0.012));
+      float up = max(d.y, 0.0), lit = max(dot(d, uBounceDir), 0.0);
+      return uScat * uAmbE * 0.030 * (1.0 + 1.6 * up * up) / k + uBounce * (0.004 + 0.5 * lit * lit);
+    }`;
+  const seaUniforms = () => ({ uAbs: W.uAbs, uScat: W.uScat, uAmbE: W.uAmbE, uKd: W.uKd, uBounce: W.uBounce, uBounceDir: W.uBounceDir });
+  const bubble = (shader) => {
+    Object.assign(shader.uniforms, seaUniforms());
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + SEA_GLSL)
+      .replace('#include <opaque_fragment>', `
+        vec3 bubV = normalize(vViewPosition);
+        float bubC = clamp(dot(normal, bubV), 0.0, 1.0);
+        float bubS = sqrt(1.0 - bubC * bubC) * 1.333;      // sine of the angle the ray would take into the air inside
+        float bubR = 1.0;
+        if (bubS < 1.0) {
+          float cA = sqrt(1.0 - bubS * bubS), sG = bubS / 1.49, cG = sqrt(1.0 - sG * sG);
+          float rs = (1.49 * cG - cA) / (1.49 * cG + cA), rp = (1.49 * cA - cG) / (1.49 * cA + cG);
+          bubR = 0.5 * (rs * rs + rp * rp);
+        }
+        outgoingLight += bubR * seaFrom(inverseTransformDirection(reflect(-bubV, normal), viewMatrix));
+        diffuseColor.a = bubR;
+        #include <opaque_fragment>`);
+  };
+  bubble.cacheKey = 'bubble';
+  // the near wall: glints, and the mirror. It adds its light and hides what is behind by as much as it reflects.
   const acrylic = waterize(new THREE.MeshPhysicalMaterial({
-    color: 0xcfe9ee, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.16,
+    color: 0x000000, roughness: 0.04, metalness: 0, transparent: true,
     clearcoat: 1, clearcoatRoughness: 0.03, depthWrite: false, side: THREE.FrontSide,
-  }));
-  const sphere = new THREE.Mesh(new THREE.SphereGeometry(1.08, 48, 32), acrylic);
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  }), bubble);
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 48, 32), acrylic);
   sphere.position.copy(sphereC);
   sphere.renderOrder = 5;
   cabin.add(sphere);
+  // the far wall, from inside: the water beyond, as the two walls spread it
+  const beyond = new THREE.Mesh(new THREE.SphereGeometry(BALL_R - 0.006, 48, 32), new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms: { ...seaUniforms(), uBallR: { value: BALL_R } },
+    vertexShader: /* glsl */ `
+      varying vec3 vW;
+      varying vec3 vBallC;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vW = w.xyz;
+        vBallC = modelMatrix[3].xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vW;
+      varying vec3 vBallC;
+      uniform float uBallR;
+      ${SEA_GLSL}
+      void main() {
+        vec3 d = normalize(vW - cameraPosition);
+        vec3 oc = cameraPosition - vBallC;
+        float b = dot(oc, d), disc = b * b - dot(oc, oc) + uBallR * uBallR;
+        vec3 n = normalize(oc + d * (-b - sqrt(max(disc, 0.0))));      // the near wall's outward normal where this line of sight came in
+        float cw = clamp(-dot(n, d), 0.0, 1.0), sw = sqrt(1.0 - cw * cw);
+        float turn = 2.0 * (asin(min(sw * 1.333, 1.0)) - asin(sw));      // each wall turns the ray away from the middle
+        vec3 past = sw > 1e-4 ? normalize(d * cos(turn) + (n + d * cw) / sw * sin(turn)) : d;
+        gl_FragColor = vec4(seaFrom(past) * 0.9, 1.0);
+      }`,
+  }));
+  beyond.position.copy(sphereC);
+  cabin.add(beyond);
   const seatMat = lit({ color: 0x1b1d20, roughness: 0.8 });
   // The crew sit in the glow of their own screens: far too dim to see by day, plain in the dark.
   // The glow is worked out per vertex from where the instrument panel is, so faces and knees turned
@@ -808,6 +910,8 @@ export function buildSub() {
 
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   sphere.castShadow = false; sphere.receiveShadow = false;
+  beyond.castShadow = false; beyond.receiveShadow = false;
+  socket.castShadow = false;
   // the grating's bars are finer than the shadow map can hold, and clear tubes throw no shadow to speak of
   grating.castShadow = false; coreGlass.castShadow = false;
 
