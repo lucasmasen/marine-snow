@@ -11,6 +11,29 @@ const set = (node, text) => { if (node.textContent !== text) node.textContent = 
 const LIGHTS = ['off', 'floods', 'floods and spot'];
 const CARDINAL = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
 
+// The rate of climb, as a depth gauge works it out: how far the depth has changed over the last
+// moment, not the speed this instant. Afloat, the hull bobs a hand's width about every four seconds,
+// for minutes on end, and a reading of the instant swung from "down 6" to "up 6" for as long as the
+// sub sat there. Taken over one whole bob it reads 0. Once the hull is under there is no bob, and
+// the moment is kept short, so a landing is read as it happens.
+const BOB = 4.24;            // seconds the floating hull takes to bob once, tanks full of air
+export class ClimbGauge {
+  constructor() { this.t = []; this.y = []; this.rate = 0; }
+  // t: the sub's own clock, seconds. y: its height, metres (surface 0, up positive). Returns metres a minute.
+  read(t, y) {
+    const n = this.t.length;
+    // a new dive, or the sub was set down somewhere else: nothing before now counts
+    if (n && (t < this.t[n - 1] || Math.abs(y - this.y[n - 1]) > 5)) { this.t.length = 0; this.y.length = 0; }
+    if (!this.t.length || t > this.t[this.t.length - 1]) { this.t.push(t); this.y.push(y); }
+    const afloat = Math.min(1, Math.max(0, (3.5 + y) / 1.9));      // 1 while the top of the hull is out of the water, 0 from 3.5 m down
+    const span = 0.5 + (BOB - 0.5) * afloat;
+    while (this.t.length > 2 && this.t[1] <= t - span) { this.t.shift(); this.y.shift(); }
+    // before there is a whole moment to look back over, the sub is taken to have been at rest
+    this.rate = ((y - this.y[0]) / Math.max(span, t - this.t[0])) * 60;
+    return this.rate;
+  }
+}
+
 export class Hud {
   constructor(root) {
     this.root = root;
@@ -79,6 +102,7 @@ export class Hud {
     this.lines = [];
     this.slow = 0;
     this.toastT = 0;
+    this.climb = new ClimbGauge();
   }
 
   show(v) { this.root.hidden = !v; }
@@ -224,13 +248,13 @@ export class Hud {
     }
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.toastEl.classList.remove('on'); }
 
+    const rate = this.climb.read(s.t, s.y);
     this.slow -= dt;
     if (this.slow > 0) return;
     this.slow = 0.2;
     const alt = s.altitude;
     set(this.altNum, alt > 400 ? 'over 400' : alt < 10 ? fmt1.format(Math.max(0, alt)) : metres(alt));
     this.altNum.classList.toggle('warn', alt < 1.2 && !s.grounded && s.vy < -0.3);
-    const rate = s.vy * 60;
     set(this.rateNum, Math.abs(rate) < 0.5 ? '0' : `${rate > 0 ? 'up ' : 'down '}${fmt0.format(Math.abs(rate))}`);
     set(this.speedNum, fmt1.format(Math.hypot(s.vx, s.vz) / 0.5144));
     const wp = st.waypoint;

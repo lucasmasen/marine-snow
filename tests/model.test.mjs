@@ -12,6 +12,8 @@ import {
   dropDescentWeight, dropAscentWeight, terminalVerticalSpeed, toggleHover,
 } from '../src/subphysics.js';
 
+import { ClimbGauge } from '../src/hud.js';
+
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const flat = { heightAt: () => -5000 };
@@ -337,4 +339,29 @@ test('a full descent to the whale fall takes a believable time', () => {
   const minutes = t / 60;
   assert.ok(minutes > 60 && minutes < 150, `descent took ${minutes.toFixed(0)} minutes`);
   assert.ok(s.log.length > 100, 'dive profile is being logged');
+});
+
+test('the rate-of-climb reading sits at zero while the sub bobs afloat, and follows a real descent', () => {
+  // afloat, nudged so that it bobs: the speed of the instant swings, the reading does not
+  const s = createSub();
+  run(s, 20);
+  s.y -= 0.07;
+  const gauge = new ClimbGauge();
+  let swing = 0, worst = 0;
+  for (let t = 0; t < 30; t += 1 / 30) {
+    stepSub(s, {}, 1 / 30, flat);
+    const r = gauge.read(s.t, s.y);
+    if (t > 5) { swing = Math.max(swing, Math.abs(s.vy * 60)); worst = Math.max(worst, Math.abs(r)); }
+  }
+  assert.ok(swing > 2, `the floating sub should bob, peak ${swing.toFixed(2)} m/min`);
+  assert.ok(worst < 0.5, `the reading should stay at 0 afloat, got ${worst.toFixed(2)} m/min`);
+
+  // sinking under water: the reading is the sub's own speed, within the second
+  const d = submerged(300);
+  d.vb = 60;
+  const deep = new ClimbGauge();
+  let r = 0;
+  for (let t = 0; t < 60; t += 1 / 30) { stepSub(d, {}, 1 / 30, flat); r = deep.read(d.t, d.y); }
+  assert.ok(d.vy * 60 < -3, `the heavy sub should be sinking, ${(d.vy * 60).toFixed(1)} m/min`);
+  near(r, d.vy * 60, Math.abs(d.vy * 60) * 0.05, 'reading against the true rate of descent');
 });
