@@ -1167,22 +1167,54 @@ export function featherStar(seed = 6) {
   return merge(parts);
 }
 
-// A block fallen from the canyon wall: grey-brown mudstone, worn round, with mud settled on its top.
+// A block fallen from the canyon wall. The wall is bedded mudstone, and it lets go along its beds and
+// its joints, so what lands is a slab: two flat bedding faces, joint faces round the sides, a corner
+// or two knocked off, and every edge worn. (It used to be a ball pushed about with noise, and it read
+// as a lump of putty.) The beds lie across the slab's short axis, y, and weather back unevenly, so the
+// sides step in and out. Only the rock's broad blotches are painted here. Its beds, cracks, borings and
+// the mud lying on it are drawn by the rock look in life.js, which knows which way up each block has
+// come to rest.
 export function boulder(seed = 7) {
+  const r = rng(seed * 131 + 5);
   const g = new THREE.IcosahedronGeometry(1, 4);
-  const s = seed * 3.7;
-  roughen(g, 0.26, 1.4, (x, y, z) => gnoise(x + s, y * 1.3 - s, 5) + 0.5 * gnoise(x * 2.3 + z, y * 2.3 + z * 1.7, 6));
-  g.scale(1, 0.62, 0.85);
+  const faces = [];                                                  // [the way it faces, how far from the middle it lies]
+  const face = (x, y, z, h) => { const l = Math.hypot(x, y, z); faces.push([x / l, y / l, z / l, h]); };
+  face((r() - 0.5) * 0.16, 1, (r() - 0.5) * 0.16, 0.52);             // the two bedding faces, all but parallel
+  face((r() - 0.5) * 0.16, -1, (r() - 0.5) * 0.16, 0.5);
+  for (let j = 0; j < 6; j++) {                                      // joints: steep faces round the sides
+    const a = ((j + (r() - 0.5) * 0.8) / 6) * Math.PI * 2;
+    face(Math.cos(a), (r() - 0.5) * 0.5, Math.sin(a), 0.7 + 0.3 * r());
+  }
+  for (let j = 0; j < 3; j++) {                                      // corners knocked off in the fall
+    const a = r() * Math.PI * 2;
+    face(Math.cos(a), (r() < 0.5 ? -1 : 1) * (0.6 + 0.5 * r()), Math.sin(a), 0.76 + 0.1 * r());
+  }
+  // beds of uneven thickness, each standing a little proud of the slab's side or worn back into it
+  const tops = [-0.5], back = [r() * 2 - 1];
+  while (tops[tops.length - 1] < 0.4) { tops.push(tops[tops.length - 1] + 0.13 + 0.16 * r()); back.push(r() * 2 - 1); }
+  const bedAt = (y) => { let v = back[0]; for (let i = 1; i < back.length; i++) v += (back[i] - back[i - 1]) * sstep(tops[i] - 0.03, tops[i] + 0.03, y); return v; };
+  const p = g.attributes.position, s = seed * 3.7;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    // how far out the slab reaches this way: to the nearest face, with the edge between two faces rounded off
+    let sum = 0;
+    for (const f of faces) sum += Math.pow(Math.max(1e-4, x * f[0] + y * f[1] + z * f[2]) / f[3], 18);
+    const rad = Math.pow(sum, -1 / 18);
+    let px = x * rad, py = y * rad, pz = z * rad;
+    const side = 1 - sstep(0.38, 0.49, Math.abs(py));               // the bedding faces themselves stay flat
+    const chip = gnoise(px * 5 + pz * 3.1 + s, py * 5 - pz * 2.3, 6) + 0.5 * gnoise(px * 11 - pz * 6.7, py * 11 + pz * 5.1 + s, 8);
+    const k = 1 + side * (0.075 * bedAt(py) + 0.035 * chip);
+    px *= k; pz *= k; py *= 1 + (1 - side) * 0.035 * chip;
+    p.setXYZ(i, px, py, pz);
+  }
   smooth(g);
-  const p = g.attributes.position, n = g.attributes.normal, col = new Float32Array(p.count * 3);
-  const rock = new THREE.Color(0x6e685d), dark = new THREE.Color(0x3d3932), mud = new THREE.Color(0xa7a18c), c = new THREE.Color();
+  const col = new Float32Array(p.count * 3);
+  const rock = new THREE.Color(0x6c6454), dark = new THREE.Color(0x403a30), c = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
     const blotch = Math.min(1, Math.max(0, 0.5 + 0.9 * gnoise(x * 2.6 + s, z * 2.6 + y * 1.9, 9)));
-    const dust = Math.min(1, Math.max(0, (n.getY(i) - 0.35) / 0.45));       // mud lies where the rock faces up
-    c.copy(rock).lerp(dark, blotch * 0.7).lerp(mud, dust * dust * 0.85);
-    const foot = Math.min(1, Math.max(0, (y + 0.45) / 0.3));                // darker where it meets the seabed
-    col[i * 3] = c.r * (0.55 + 0.45 * foot); col[i * 3 + 1] = c.g * (0.55 + 0.45 * foot); col[i * 3 + 2] = c.b * (0.55 + 0.45 * foot);
+    c.copy(rock).lerp(dark, blotch * 0.7);
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;

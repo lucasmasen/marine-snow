@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.js';
 import { waterize, W, lampUniforms, depthUniforms } from './water.js';
 import { LAMP_GLSL, DEPTH_GLSL } from './shaders.js';
 import * as C from './creatures.js';
+import { NOISE3_GLSL } from './targets.js';
 import { hash2, rng } from './noise.js';
 import { CHUNK } from './terrain.js';
 
@@ -15,13 +16,14 @@ import { CHUNK } from './terrain.js';
 // light, so it only comes up as the eye opens to the dark. In the dark a disc is never drawn smaller than 1.6
 // pixels across, and what it gains in size it loses in strength, so a far one is a faint point, not a blob.
 // Under the lamps it stays its true size, or it would paint the belly's shadow over the bright flank.
-function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide, pores = 0, lights = 0 } = {}) {
+// rock: the mesh is a block of the canyon wall, not an animal (see the rock look below).
+function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide, pores = 0, lights = 0, rock = false } = {}) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0, side });
   const hook = (shader) => {
     shader.uniforms.uTime = W.uTime;
     if (lights) { shader.uniforms.uExpose = W.uExpose; shader.uniforms.uPx = W.uPx; }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uTime;${pores ? '\nvarying vec3 vPore;' : ''}${lights ? '\nuniform float uPx, uExpose;\nattribute vec3 aSpot;\nvarying vec3 vSpot;' : ''}`)
+      .replace('#include <common>', `#include <common>\nuniform float uTime;${pores ? '\nvarying vec3 vPore;' : ''}${rock ? '\nvarying vec3 vRockP;\nvarying vec3 vRockN;\nvarying float vRockSeed;' : ''}${lights ? '\nuniform float uPx, uExpose;\nattribute vec3 aSpot;\nvarying vec3 vSpot;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float lifePh = instanceMatrix[3].x * 1.31 + instanceMatrix[3].z * 1.73;
@@ -29,6 +31,14 @@ function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide
           float lifePh = modelMatrix[3].x * 1.31 + modelMatrix[3].z * 1.73;
         #endif
         ${pores ? `vPore = position * ${pores.toFixed(1)};` : ''}
+        ${rock ? `// where the point is on the block's own axes, in metres, so the rock's grain is the same size on a cobble and on a slab
+        #ifdef USE_INSTANCING
+          vRockP = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+          vRockSeed = fract(dot(instanceMatrix[3].xyz, vec3(0.7310, 0.3770, 0.5130))) * 40.0;
+        #else
+          vRockP = position; vRockSeed = 0.0;
+        #endif
+        vRockN = normal;` : ''}
         ${sway ? `float lifeBend = transformed.y * transformed.y * ${sway.toFixed(4)};
         transformed.x += sin(uTime * 0.7 + lifePh) * lifeBend;
         transformed.z += cos(uTime * 0.55 + lifePh * 1.3) * lifeBend;` : ''}
@@ -77,8 +87,77 @@ function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide
           pore = max(pore, 0.6 * spongePores(pq.zxy * 2.3 + 7.3) * clamp(1.7 - 5.5 * pw, 0.0, 1.0));
           diffuseColor.rgb *= 1.0 - 0.62 * pore;
         }`);
+    // Rock from the canyon wall: bedded mudstone. Seen from the side, each bed is its own shade, a few
+    // of them sandy, with a dark line where one lies on the next. It breaks along two sets of flat
+    // joints that stand across the bedding, so a crack is a nearly straight line: most joints are not
+    // open at all, and an open one stops where the beds change. Patches of it are riddled with the
+    // round holes that boring clams leave in soft rock. The mud that rains down lies on whatever faces
+    // up, whichever way the block came to rest. All of it is worked out from where the point is on the
+    // block, and each mark fades out once it is finer than a pixel. (The first cracks were the contour
+    // lines of a noise: closed loops of even width, like the outlines on a map.)
+    if (rock) shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vRockP;
+        varying vec3 vRockN;
+        varying float vRockSeed;
+        ${NOISE3_GLSL}
+        // open joints of one spacing: xy = how strongly each of the two sets shows here. A crack runs a
+        // little way and dies out, and it is never the same width for long.
+        vec2 rockJoints(vec2 u, float per, float open, float halfWidth, float px, float key, vec3 p) {
+          vec2 a = u * per, at = floor(a + 0.5);
+          vec2 off = abs(a - at) / per;
+          vec2 on = step(1.0 - open, fract(sin(at * vec2(91.7, 57.3) + key) * 43758.5453));
+          vec2 run = smoothstep(0.47, 0.6, vec2(mNoise3(p * 2.3 + at.x * 3.7), mNoise3(p * 2.3 + 9.0 + at.y * 5.3)));
+          vec2 w = halfWidth * (0.35 + 1.3 * vec2(mNoise3(p * 14.0), mNoise3(p * 14.0 + 3.0)));
+          return (1.0 - smoothstep(w, w + px, off)) * on * run * clamp(3.0 * halfWidth / max(px, 1e-5), 0.0, 1.0);
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float rkFw = length(fwidth(vRockP));
+        vec3 rkP = vRockP + vRockSeed;
+        float rkBig = mNoise3(rkP * 3.1);
+        float rkMid = mNoise3(rkP * 9.0 + 4.1);
+        float rkSide = 1.0 - smoothstep(0.5, 0.85, abs(normalize(vRockN).y));      // 0 on a bedding face, where one bed is all there is to see
+        float rkBedY = (vRockP.y + (mNoise3(rkP * 2.3 + 5.1) - 0.5) * 0.03) * 9.0 + vRockSeed * 3.7;
+        float rkBed = floor(rkBedY), rkBedF = rkBedY - rkBed;
+        float rkBedSeen = clamp(1.5 - rkFw * 11.0, 0.0, 1.0) * rkSide;
+        float rkKind = fract(sin(rkBed * 127.1 + 3.3) * 43758.5453);
+        float rkPart = (1.0 - smoothstep(0.0, 0.03 + rkFw * 9.0, min(rkBedF, 1.0 - rkBedF))) * rkBedSeen * step(0.35, fract(rkKind * 7.3));
+        float rkLam = mix(0.5, mNoise3(vec3(rkP.x * 2.0, vRockP.y * 150.0 + vRockSeed, rkP.z * 2.0)), clamp(1.5 - rkFw * 180.0, 0.0, 1.0) * (0.3 + 0.7 * rkSide));
+        float rkGrain = mix(0.5, mNoise3(rkP * 210.0), clamp(1.5 - rkFw * 250.0, 0.0, 1.0));
+        vec3 rkW = rkP + 0.05 * (vec3(mNoise3(rkP * 4.0), 0.0, mNoise3(rkP * 4.0 + 7.7)) - vec3(0.5, 0.0, 0.5))
+          + 0.008 * (vec3(mNoise3(rkP * 31.0), 0.0, mNoise3(rkP * 31.0 + 5.5)) - vec3(0.5, 0.0, 0.5));
+        vec2 rkU = vec2(dot(rkW.xz, vec2(0.94, 0.34)), dot(rkW.xz, vec2(-0.26, 0.966)));
+        vec2 rkWide = rockJoints(rkU, 3.1, 0.4, 0.0019, rkFw, floor(rkBedY / 3.3) * 13.1, rkP);
+        vec2 rkHair = rockJoints(rkU + 0.07, 8.3, 0.22, 0.0008, rkFw, rkBed * 7.7 + 3.0, rkP + 4.0);
+        float rkCrack = max(max(rkWide.x, rkWide.y), 0.6 * max(rkHair.x, rkHair.y));
+        // borings: round holes a centimetre or two across, crowded in some places and absent in most
+        vec3 rkQ = mat3(0.80, 0.36, -0.48, -0.60, 0.48, -0.64, 0.0, 0.8, 0.6) * (rkP * 26.0);
+        vec3 rkC = floor(rkQ);
+        vec3 rkH = fract(sin(vec3(dot(rkC, vec3(127.1, 311.7, 74.7)), dot(rkC, vec3(269.5, 183.3, 246.1)), dot(rkC, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+        float rkR = 0.12 + 0.17 * rkH.x;
+        float rkBore = (1.0 - smoothstep(rkR * 0.6, rkR, length(fract(rkQ) - 0.5 - (rkH - 0.5) * (0.9 - 2.0 * rkR))))
+          * step(mix(0.985, 0.5, smoothstep(0.5, 0.72, mNoise3(rkP * 1.7 + 2.0))), rkH.y) * (0.55 + 0.4 * rkH.z) * clamp(1.6 - rkFw * 55.0, 0.0, 1.0);
+        vec3 rkCol = diffuseColor.rgb * (0.78 + 0.44 * (rkBig * 0.6 + rkMid * 0.4));
+        rkCol *= mix(1.0, mix(0.7, 1.26, rkKind), rkBedSeen);
+        rkCol = mix(rkCol, rkCol * vec3(1.14, 1.04, 0.84), smoothstep(0.62, 0.9, rkKind) * rkBedSeen);
+        rkCol *= (0.88 + 0.24 * rkLam) * (0.9 + 0.2 * rkGrain);
+        rkCol *= (1.0 - 0.4 * rkPart) * (1.0 - 0.7 * rkCrack) * (1.0 - 0.9 * rkBore);
+        float rkUp = inverseTransformDirection(normalize(vNormal), viewMatrix).y;
+        float rkDust = smoothstep(0.3, 0.8, rkUp + (rkBig - 0.5) * 0.4 + (rkMid - 0.5) * 0.3);
+        rkCol = mix(rkCol, vec3(0.36, 0.34, 0.26) * (0.9 + 0.2 * rkGrain), rkDust * 0.93);
+        diffuseColor.rgb = rkCol;
+        // how far each mark is cut into the face, metres: the lamps pick out its edges
+        float rkDeep = (0.004 * rkCrack + 0.0015 * rkPart + 0.006 * rkBore - 0.0012 * (rkLam - 0.5)) * (1.0 - 0.9 * rkDust);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {
+          vec3 rkDx = dFdx(-vViewPosition), rkDy = dFdy(-vViewPosition);
+          vec3 rkR1 = cross(rkDy, normal), rkR2 = cross(normal, rkDx);
+          float rkDet = dot(rkDx, rkR1);
+          vec3 rkGrad = sign(rkDet) * (dFdx(-rkDeep) * rkR1 + dFdy(-rkDeep) * rkR2);
+          normal = normalize(abs(rkDet) * normal - rkGrad);
+        }`);
   };
-  hook.cacheKey = `flesh-${sway}-${fish}-${pores}-${lights}`;
+  hook.cacheKey = `flesh-${sway}-${fish}-${pores}-${lights}-${rock ? 'rock3' : ''}`;
   return waterize(mat, hook);
 }
 
@@ -245,7 +324,7 @@ export class Life {
     this.group = new THREE.Group();
     scene.add(this.group);
     this.benthic = BENTHIC.map((def) => {
-      const mat = fleshMaterial({ sway: def.sway || 0, rough: def.rough || 0.62, side: def.side || THREE.FrontSide, pores: def.pores || 0 });
+      const mat = fleshMaterial({ sway: def.sway || 0, rough: def.rough || 0.62, side: def.side || THREE.FrontSide, pores: def.pores || 0, rock: def.id === 'boulder' });
       const mesh = new THREE.InstancedMesh(def.make(), mat, def.cap);
       mesh.count = 0; mesh.frustumCulled = false;
       mesh.castShadow = def.shadow !== false; mesh.receiveShadow = true;
@@ -296,7 +375,10 @@ export class Life {
         _q.multiply(_q2);
         if (def.id === 'boulder') { _q2.setFromAxisAngle(_s.set(1, 0, 0), hash2(i, chunk.cx, seed + 5) * 6.28); _q.multiply(_q2); }
         const y = h + (def.lift || 0) * sc - (def.sink || 0) * sc;
-        _m.compose(_p.set(x, y, z), _q, _s.set(sc, sc, sc));
+        _s.set(sc, sc, sc);
+        // one block, many slabs: each is stretched its own way, so no two look cut from the same mould
+        if (def.id === 'boulder') _s.set(sc * (0.75 + 0.5 * hash2(i, chunk.cz, seed + 7)), sc * (0.8 + 0.45 * hash2(i, chunk.cx, seed + 8)), sc * (0.75 + 0.5 * hash2(i, chunk.cx + chunk.cz, seed + 9)));
+        _m.compose(_p.set(x, y, z), _q, _s);
         list.push({ id: def.id, di, x, y: y + 0.05, z, r: (def.radius || 0) * sc, m: _m.clone(), tint: def.tint ? def.tint[Math.floor(hash2(i, chunk.cx, seed + 6) * def.tint.length)] : 0xffffff });
       }
     });

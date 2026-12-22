@@ -65,7 +65,7 @@ function containerTexture(wide, tall, markings) {
 }
 
 // Smooth 3D noise for the surface looks below, shared so each look need not carry its own copy.
-const NOISE3_GLSL = `
+export const NOISE3_GLSL = `
   float mHash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
   float mNoise3(vec3 x) {
     vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
