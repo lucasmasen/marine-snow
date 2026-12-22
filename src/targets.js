@@ -270,7 +270,42 @@ function buildContainer() {
   roof.position.set(0, 0.03, 0);
   group.add(roof);
   group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return { group, L, Wd, H };
+  // the side walls as built above, for anything that has to sit on them: `n` corrugations along `len`,
+  // valleys `z` out from the centre line and rib crests `depth` further
+  const wall = { len: L - 0.3, n: Math.round((L - 0.3) / 0.277), z: Wd / 2 - 0.03, depth: 0.036 };
+  return { group, L, Wd, H, wall };
+}
+
+// Tube worms cement their tubes to whatever they settle on, and the container's side walls are
+// corrugated: ribs 3.6 cm proud, one every 28 cm. Each point of a worm cluster carries the spot it is
+// stuck down at (aHug, set in creatures.js), and this seats it on the steel under that spot, so a tube
+// that crosses a rib climbs over it. (Set down as one stiff piece on a flat plane just clear of the
+// ribs, more than half the clusters hung in the water 4 cm off the wall.) Clusters on the flat faces,
+// the doors and the upturned floor, are left as they were placed.
+const HUG = { turn: { value: new THREE.Matrix3() }, at: { value: new THREE.Vector3() } };
+function wallHug(wall, postZ) {
+  const f = (v) => v.toFixed(5);
+  const hug = (shader) => {
+    shader.uniforms.uHugTurn = HUG.turn;
+    shader.uniforms.uHugAt = HUG.at;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aHug;\nuniform mat3 uHugTurn;\nuniform vec3 uHugAt;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 hugUp = uHugTurn * instanceMatrix[1].xyz;                        // the way the cluster's base faces, in the box's own frame
+          float hugS = length(hugUp);
+          if (abs(hugUp.z) > 0.9 * hugS) {                                      // sideways: it is on a side wall
+            vec3 hugMid = uHugTurn * (instanceMatrix[3].xyz - uHugAt);          // the middle of the cluster
+            float hugX = abs(hugMid.x + (uHugTurn * (mat3(instanceMatrix) * vec3(aHug.x, 0.0, aHug.y))).x);
+            float hugF = fract((hugX + ${f(wall.len / 2)}) / ${f(wall.len / wall.n)});       // how far across its corrugation
+            float hugRib = clamp((hugF - 0.27) / 0.1, 0.0, 1.0) * clamp((0.73 - hugF) / 0.1, 0.0, 1.0);
+            float hugWant = hugX > ${f(wall.len / 2)} ? ${f(postZ)} : ${f(wall.z)} + ${f(wall.depth)} * hugRib;   // past the wall's end is the corner post
+            transformed.y += (hugWant - abs(hugMid.z)) / hugS;
+          }
+        #endif`);
+  };
+  hug.cacheKey = 'wall-hug';
+  return hug;
 }
 
 // ------------------------------------------------------------------------- whale ----------
@@ -505,7 +540,7 @@ export class Targets {
   }
 
   container() {
-    const sb = this.seabed, { group, L, Wd, H } = buildContainer();
+    const sb = this.seabed, { group, L, Wd, H, wall } = buildContainer();
     const yaw = 0.62, y = sb.height(0, 0) - 0.32;
     group.position.set(0, y, 0);
     group.rotation.set(0.035, yaw, -0.045, 'YXZ');
@@ -525,31 +560,65 @@ export class Targets {
     this.clear.push({ x: 0, z: 0, r: 7.2 });
     this.main = { id: 'container', x: 0, y: y1 + 1.4, z: 0, r: 6.5 };
     const r = rng(5);
-    const onBox = (list, n, sideBias) => {
+    const period = wall.len / wall.n, step = (L - 0.6) / 37, clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    // `reach` is how far the animal spreads from its middle at full size. `soft` is a cluster of worm
+    // tubes, which wallHug lays over whatever is under it. A shell is stiff: it has to be given a
+    // flat place it fits on, or it hangs in the water over a hollow or sits half inside a rib.
+    const onBox = (list, n, sideBias, reach, soft = false) => {
       for (let i = 0; i < n; i++) {
         const face = r();
-        let lx, ly, lz, rot;
-        if (face < sideBias) { const sz = r() < 0.5 ? -1 : 1; lx = (r() - 0.5) * (L - 0.6); ly = 0.5 + r() * (H - 0.8); lz = sz * (Wd / 2 + 0.01); rot = [sz * Math.PI / 2, 0, 0]; }
+        let lx, ly, lz, rot, sz = 0;
+        if (face < sideBias) { sz = r() < 0.5 ? -1 : 1; lx = (r() - 0.5) * (L - 0.6); ly = 0.5 + r() * (H - 0.8); rot = [sz * Math.PI / 2, 0, 0]; }
         else if (face < sideBias + 0.1) { lx = L / 2 - 0.015; ly = 0.5 + r() * (H - 0.8); lz = (r() - 0.5) * (Wd - 0.5); rot = [0, 0, -Math.PI / 2]; }
-        else {
-          // the upward face is the floor plate with cross members standing 13 cm proud of it:
-          // an animal sits on whichever of the two is under it, not in the water between them
-          lx = (r() - 0.5) * (L - 0.5); lz = (r() - 0.5) * (Wd - 0.4); rot = [0, 0, 0];
-          const step = (L - 0.6) / 37, k = Math.round((lx + L / 2 - 0.3) / step);
-          ly = k >= 0 && k <= 37 && Math.abs(lx - (-L / 2 + 0.3 + k * step)) < 0.03 ? H - 0.015 : H - 0.14;
+        else { lx = (r() - 0.5) * (L - 0.5); lz = (r() - 0.5) * (Wd - 0.4); rot = [0, 0, 0]; }
+        const spin = r() * 6.28, sc = 0.7 + r() * 0.9, R = reach * sc;
+        if (sz) {
+          // a side wall: rib crests 7 cm wide, 15 cm valleys between them, a sloping flank either side
+          const across = (lx + wall.len / 2) / period, c = Math.floor(across), f = across - c;
+          let rib = clamp((f - 0.27) / 0.1, 0, 1) * clamp((0.73 - f) / 0.1, 0, 1);
+          if (!soft) {
+            rib = Math.abs(f - 0.5) < 0.18 && R <= 0.13 * period + 0.008 ? 1 : 0;       // on a crest only if it is small enough to fit there
+            const mid = rib ? c + 0.5 : Math.round(across), room = Math.max(0, (rib ? 0.13 : 0.27) * period - R);
+            lx = -wall.len / 2 + (mid + clamp(across - mid, -room / period, room / period)) * period;
+          }
+          lz = sz * (wall.z + wall.depth * rib + (soft ? 0 : 0.001));
+        } else if (rot[2]) {
+          // the door end: clear of the four lock rods, and of the handles, which stand 3 cm off the doors
+          for (const sd of [-1, 1]) for (const off of [0.28, 0.72]) {
+            const rodZ = sd * (Wd / 2 - 0.1) * off * 1.3;
+            if (Math.abs(lz - rodZ) < R + 0.025) lz = rodZ + (lz < rodZ ? -1 : 1) * (R + 0.025);
+          }
+          const handles = H * 0.42 + 0.1;
+          if (Math.abs(ly - handles) < 0.07 + R) ly = handles + (ly < handles ? -1 : 1) * (0.07 + R);
+        } else {
+          // the upward face is the floor plate with cross members 5 cm wide standing 12.5 cm proud of it,
+          // one every 31 cm: an animal sits on the plate between two of them, or, if it is a shell small
+          // enough to balance there, on top of one. Never in the water between, and never half in a beam.
+          const g = (lx + L / 2 - 0.3) / step, k = clamp(Math.round(g), 0, 37), off = (g - k) * step;
+          if (!soft && Math.abs(off) < 0.03 && R <= 0.04) { const room = Math.max(0, 0.037 - R); lx = -L / 2 + 0.3 + k * step + clamp(off, -room, room); ly = H - 0.015; }
+          else {
+            const mid = -L / 2 + 0.3 + (clamp(Math.floor(g), 0, 36) + 0.5) * step, room = Math.max(0, step / 2 - 0.03 - R);
+            lx = mid + clamp(lx - mid, -room, room); ly = H - 0.14;
+          }
         }
-        _q.setFromEuler(_e.set(rot[0], r() * 6.28, rot[2], 'XZY'));
-        const sc = 0.7 + r() * 0.9;
+        _q.setFromEuler(_e.set(rot[0], spin, rot[2], 'XZY'));
         const m = new THREE.Matrix4().compose(_p.set(lx, ly, lz), _q, _s.set(sc, sc, sc)).premultiply(group.matrixWorld);
         list.push(m);
       }
     };
     const worms = [], scallops = [], whelks = [];
-    onBox(worms, 420, 0.62); onBox(scallops, 70, 0.3); onBox(whelks, 34, 0.75);
+    onBox(worms, 420, 0.62, 0.08, true); onBox(scallops, 70, 0.3, 0.032); onBox(whelks, 34, 0.75, 0.05);
     const flesh = waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
     const flat = instanced(C.scallop(), flesh, scallops);
     flat.castShadow = false;                                   // a scallop lies too flat to throw a shadow worth drawing
-    this.group.add(instanced(C.tubeWorm(8), flesh, worms), flat, instanced(C.whelk(), flesh, whelks));
+    const hug = wallHug(wall, Wd / 2);
+    HUG.turn.value.setFromMatrix4(_m.copy(group.matrixWorld).invert());
+    HUG.at.value.setFromMatrixPosition(group.matrixWorld);
+    const tubes = instanced(C.tubeWorm(8), waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), hug), worms);
+    tubes.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });      // the lamps' shadows fall from where the tubes really lie
+    tubes.customDepthMaterial.onBeforeCompile = hug;
+    tubes.customDepthMaterial.customProgramCacheKey = () => hug.cacheKey;
+    this.group.add(tubes, flat, instanced(C.whelk(), flesh, whelks));
     const pick = (list, id, n, rad) => { for (let i = 0; i < n; i++) { const m = list[Math.floor(r() * list.length)]; _p.setFromMatrixPosition(m); this.subjects.push({ id, x: _p.x, y: _p.y, z: _p.z, r: rad }); } };
     pick(worms, 'tubeworm', 40, 0.25); pick(scallops, 'scallop', 30, 0.15); pick(whelks, 'whelk', 20, 0.15);
     // dark, scoured mud around the base

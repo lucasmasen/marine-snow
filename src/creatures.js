@@ -1204,12 +1204,22 @@ export function tubeWorm(seed = 8) {
     const pts = new THREE.CatmullRomCurve3(ctl).getPoints(NP - 1);
     pts.forEach((p, k) => { p.y += rad(k / (NP - 1)); });     // it lies on the steel, not half in it
     // chalk white, greyer with silt along the older end and underneath
-    parts.push(paint(tubeAlong(pts, rad, 5, false, true), 0xa9a698, 0xf4f1e6, 0, 0.01));
+    parts.push(stuck(paint(tubeAlong(pts, rad, 5, false, true), 0xa9a698, 0xf4f1e6, 0, 0.01), (v) => pts[Math.floor(v / 5)]));
     const mouth = pts[NP - 1], ax = mouth.clone().sub(pts[NP - 2]).normalize().lerp(up, 0.3).normalize();
     // one worm in five has pulled back into its tube, and shows only the dark mouth of it
-    parts.push(crownOfTentacles(mouth, ax, rad(1), i === 3 ? 0 : 0.0105 + r() * 0.0045, r() * 6.28, CROWNS[i], r));
+    parts.push(stuck(crownOfTentacles(mouth, ax, rad(1), i === 3 ? 0 : 0.0105 + r() * 0.0045, r() * 6.28, CROWNS[i], r), () => mouth));
   }
   return merge(parts);
+}
+
+// Marks where each point of a tube is cemented down: `at(v)` is the spot on the surface that vertex v
+// rides on (the middle of its ring of the tube; for a crown, the tube mouth it grows from). Whatever
+// the cluster is set on can then seat every ring on the surface under it. See wallHug in targets.js.
+function stuck(g, at) {
+  const n = g.attributes.position.count, a = new Float32Array(n * 2);
+  for (let v = 0; v < n; v++) { const p = at(v); a[v * 2] = p.x; a[v * 2 + 1] = p.z; }
+  g.setAttribute('aHug', new THREE.BufferAttribute(a, 2));
+  return g;
 }
 
 // The mouth of a tube and the feeding crown held out of it: a funnel of fine feathered arms, each drawn
