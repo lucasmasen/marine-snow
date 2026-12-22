@@ -557,6 +557,21 @@ export function buildSub() {
   const cordZ = bz - 0.08, cordX = 0.192;
   for (const [a, b] of [[[bx - 0.172, deck + 0.09, cordZ], [bx - cordX, lidY + 0.012, cordZ]], [[bx - cordX, lidY + 0.012, cordZ], [bx + cordX, lidY + 0.012, cordZ]],
     [[bx + cordX, lidY + 0.012, cordZ], [bx + 0.172, deck + 0.09, cordZ]]]) plastic.push(tint(tubeGeo(a, b, 0.005, 6), RUBBER));
+  // still camera: a housing with a zoom lens on a pan and tilt head, up on a post off the starboard rail where
+  // nothing on the sub stands between it and the seabed ahead. The photographs are taken from here. It sits a
+  // little back from the basket's front, so the lens stays outside whatever the nose is pressed against.
+  {
+    const HOUSING = 0x1b1e21, HEAD = 0x2a2e32, BEZEL = 0x8d9297, LENS = 0x05090c;
+    const px = hx, pz = -0.12, top = 0.4, cy = top + 0.085, cz2 = pz - 0.015;
+    metal.push(tubeGeo([px, rimY, pz], [px, top, pz], 0.012, 10));
+    plastic.push(tint(new THREE.CylinderGeometry(0.026, 0.03, 0.045, 14).translate(px, top + 0.02, pz), HEAD));
+    plastic.push(tint(new THREE.BoxGeometry(0.03, 0.05, 0.05).translate(px + 0.052, cy - 0.005, pz + 0.01), HEAD));
+    plastic.push(tint(new THREE.CylinderGeometry(0.04, 0.04, 0.16, 20).rotateX(Math.PI / 2).translate(px, cy, cz2), HOUSING));
+    plastic.push(tint(new THREE.CylinderGeometry(0.044, 0.044, 0.022, 20).rotateX(Math.PI / 2).translate(px, cy, cz2 - 0.08), BEZEL));
+    plastic.push(tint(new THREE.CircleGeometry(0.034, 20).rotateY(Math.PI).translate(px, cy, cz2 - 0.0915), LENS));
+    plastic.push(tint(new THREE.CylinderGeometry(0.044, 0.044, 0.016, 20).rotateX(Math.PI / 2).translate(px, cy, cz2 + 0.08), BEZEL));
+    plastic.push(tint(tubeGeo([px, cy, cz2 + 0.088], [px - 0.02, cy - 0.06, cz2 + 0.13], 0.007, 6), 0x15171a));
+  }
   basket.add(new THREE.Mesh(merge(metal), frame));
   basket.add(new THREE.Mesh(merge(plastic), lit({ color: 0xffffff, vertexColors: true, roughness: 0.55, side: THREE.DoubleSide })));
   const coreGlass = new THREE.Mesh(merge(glass), waterize(new THREE.MeshPhysicalMaterial({
@@ -791,6 +806,9 @@ export function buildSub() {
   const api = {
     root, ext, cabin, lamps, props, weights, strobe, screen,
     eye: new THREE.Vector3(0, 0.26, -0.72),        // pilot's eye point
+    still: new THREE.Vector3(0.70, -0.595, -2.2),   // the still camera's lens, on its post beside the basket
+    // the sample basket and what stands in it, as a box: its mesh floor lets light through but not a clear picture
+    basket: new THREE.Box3(new THREE.Vector3(-0.42, -1.1, -2.27), new THREE.Vector3(0.72, -0.78, -1.63)),
     lampLevel: 0, _level: 0,
     warmFrames: 0,       // frames still to draw with the lamp lights in the scene, dark, so their shadow shaders exist
 

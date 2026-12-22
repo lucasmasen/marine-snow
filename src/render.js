@@ -34,6 +34,25 @@ void main() {
   gl_FragColor = vec4(floor(e) / 255.0, fract(e), 0.0, 1.0);
 }`;
 
+// The distance to the nearest solid thing at the middle of the frame, for the still camera to know whether
+// it can see what it was turned to. The farthest of five readings set close together, so that something thin
+// across the middle (a stalk, a claw) does not count as being in the way. Packed into two bytes, 0 to 64 m.
+const PROBE_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D tDepth;
+uniform vec2 uNearFar;
+float dist(vec2 uv) {
+  float d = texture2D(tDepth, uv).x;
+  return (uNearFar.x * uNearFar.y) / (uNearFar.y - (uNearFar.y - uNearFar.x) * d);
+}
+void main() {
+  float m = dist(vec2(0.5));
+  m = max(m, max(max(dist(vec2(0.47, 0.5)), dist(vec2(0.53, 0.5))), max(dist(vec2(0.5, 0.45)), dist(vec2(0.5, 0.55)))));
+  float e = clamp(m / 64.0, 0.0, 1.0) * 65535.0;
+  float hi = floor(e / 256.0);
+  gl_FragColor = vec4(hi / 255.0, floor(e - hi * 256.0) / 255.0, 0.0, 1.0);
+}`;
+
 const METER_W = 32, METER_H = 18, BLOOM_LEVELS = 6;
 
 // How bright the eye should find a scene of a given luminance: daylight water looks bright,
@@ -90,6 +109,9 @@ export class Renderer {
     this.up = new Pass(SH.BLOOM_UP_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } },
       { blending: THREE.AdditiveBlending, transparent: true });
     this.meter = new Pass(METER_FRAG, { tSrc: { value: null } });
+    this.probe = new Pass(PROBE_FRAG, { tDepth: W.tDepth, uNearFar: W.uNearFar });
+    this.probeRT = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.probeBuf = new Uint8Array(4);
     this.composite = new Pass(SH.COMPOSITE_FRAG, {
       tColor: { value: null }, tBloom: { value: null },
       uExposure: { value: 1 }, uBloom: { value: 0.05 }, uTime: W.uTime, uAspect: { value: 1 },
@@ -193,6 +215,16 @@ export class Renderer {
     cu.uFade.value = view.fade || 0;
     if (view.wb) cu.uWB.value.fromArray(view.wb);
     this.composite.render(gl, null);
+  }
+
+  // How far off, in metres along the view, the nearest solid thing is at the middle of the frame just drawn.
+  centreDistance() {
+    const gl = this.gl;
+    if (!this.sceneRT) return 64;
+    this.probe.render(gl, this.probeRT);
+    gl.readRenderTargetPixels(this.probeRT, 0, 0, 1, 1, this.probeBuf);
+    gl.setRenderTarget(null);
+    return ((this.probeBuf[0] * 256 + this.probeBuf[1]) / 65535) * 64;
   }
 
   // Read a tiny copy of the frame and move the exposure toward what the eye would settle on.

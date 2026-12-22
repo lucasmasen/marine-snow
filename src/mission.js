@@ -52,7 +52,7 @@ export function findSubject(camera, life, targets) {
     const ang = Math.acos(Math.min(1, dot));
     if (ang > Math.max(Math.atan2(r, d) * 1.15, 0.07)) return;
     const score = r * 3 + ang;
-    if (!best || score < best.score) best = { id, d, r, score };
+    if (!best || score < best.score) best = { id, d, r, score, x, y, z };
   };
   life.each(test);
   targets.each(test);
@@ -238,6 +238,9 @@ export class Mission {
     const hit = lit ? findSubject(ctx.camera, this.life, this.targets) : null;
     return hit || null;
   }
+
+  // The camera fired, but neither it nor the window had a clear line to what was in the brackets.
+  blocked() { this.hud.say(null, 'Something is in the way of the camera. Move the sub for a clear view.'); }
 
   // Called once the frame holding the photograph has been drawn.
   record(hit, thumb) {

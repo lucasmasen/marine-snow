@@ -246,18 +246,90 @@ function onSubEvent(e) {
   else if (e.type === 'hover') audio.switch();
 }
 
-// A photograph: the middle of the window, as a small picture for the logbook.
+// A photograph, as a small picture for the logbook. The still camera rides on a pan and tilt head at the front
+// corner of the sample basket, outside the sphere and clear of everything the pilot has to look past. It
+// turns to whatever is in the brackets and zooms until that fills the picture. What it cannot do that for
+// (something abeam or behind it, or hidden from down there) is taken through the window instead, and what is
+// too big to fill a picture (the container, the wall) is taken wide, as the middle of the window. Gives back
+// the picture, null if one could not be kept, or false if neither had a clear line to the subject: the pilot's
+// brackets do not know what stands in the way, and a picture of the sub's own hull is not a photograph of a crab.
 const thumbCanvas = document.createElement('canvas');
 thumbCanvas.width = 384; thumbCanvas.height = 216;
-function grabThumb() {
-  try {
-    // the middle of the window, cut to the picture's own shape so nothing is squeezed in a tall or wide window
-    const g = thumbCanvas.getContext('2d'), w = canvas.width, h = canvas.height;
-    let sh = h * 0.56, sw = (sh * 16) / 9;
-    if (sw > w) { sw = w; sh = (sw * 9) / 16; }
-    g.drawImage(canvas, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, 384, 216);
-    return thumbCanvas.toDataURL('image/jpeg', 0.82);
-  } catch (err) { return null; }
+const stillCam = new THREE.PerspectiveCamera(30, 1, 0.08, 3000);
+// per kind: how far above the point it is listed at its middle is, and how much of it to frame (both in radii)
+const STILL = {
+  seapen: [0.85, 0.75], thorny: [0.1, 0.55], crab: [0, 0.9], pompom: [0.25, 0.85], seapig: [0.3, 0.95],
+  nettle: [-0.9, 1.5], nanomia: [-0.35, 0.55], comb: [0, 0.55], helmet: [-0.15, 0.7], atolla: [-0.2, 0.8], vampire: [0, 0.75],
+};
+const FILL = 0.7;                      // how much of the picture's height the subject spans
+const STOP = 0.6;                      // the still camera's exposure under the lamps, against the eye's
+const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sf = new THREE.Vector3(), _sh = new THREE.Vector3();
+const _sray = new THREE.Ray(), _sinv = new THREE.Matrix4();
+function takeStill(hit, view) {
+  const w = canvas.width, h = canvas.height;
+  if (!w || !h || (camera.view && camera.view.enabled)) return null;
+  // the picture is cut from the middle of the frame to its own shape, so nothing is squeezed in a tall window
+  const pw = Math.min(w, (h * 16) / 9), ph = (pw * 9) / 16;
+  const [lift, size] = STILL[hit.id] || [0, 1];
+  const tx = hit.x, ty = hit.y + hit.r * lift, tz = hit.z, r = hit.r * size;
+  const su = snow.material.uniforms, px = su.uPx.value, bias = renderer.exposureBias, ue = W.uExpose.value;
+  const root = G.model.root.matrixWorld;
+  _sp.copy(G.model.still).applyMatrix4(root);
+  _sd.set(tx, ty, tz).sub(_sp);
+  const d = _sd.length();
+  const ahead = _sd.dot(_sf.set(0, 0, -1).transformDirection(root)) / Math.max(d, 1e-3);
+  const up = _sd.dot(_sf.set(0, 1, 0).transformDirection(root)) / Math.max(d, 1e-3);
+  const small = hit.r < 1.5, margin = Math.max(0.3, hit.r * 1.5);
+  let taken = false;
+  // within 60 degrees of dead ahead it is clear of the frame and the lamps; steeply down it is clear of them
+  // further round, as long as it looks out past the front of the basket and not across it
+  if (small && d > 0.4 && (ahead > 0.5 || (ahead > 0.2 && up < -0.5))) {
+    // tan of half the picture's height, from widest (about what the eye takes in at a glance) to a long lens
+    const t = Math.min(0.5, Math.max(0.035, r / d / FILL));
+    stillCam.position.copy(_sp);
+    stillCam.lookAt(tx, ty, tz);
+    stillCam.fov = (Math.atan((t * h) / ph) * 360) / Math.PI;
+    stillCam.aspect = camera.aspect;
+    stillCam.updateProjectionMatrix();
+    stillCam.updateMatrixWorld(true);
+    su.uPx.value = ph / (2 * t);
+    // exposed for the subject, a stop or so under what the eye has settled on for the whole lit seabed
+    if (G.model._level > 0.15) { renderer.exposureBias = bias * STOP; W.uExpose.value = ue * STOP; }
+    renderer.render(scene, postScene, stillCam, { ...view, port: 0, flash: 0 }, 0);
+    renderer.exposureBias = bias; W.uExpose.value = ue;
+    // the pilot sits higher than this camera: what is plain from the sphere can be behind a wall or a ledge from here
+    taken = renderer.centreDistance() > d - margin;
+  }
+  if (!taken) {
+    const wide = pw / Math.min(w, (0.56 * h * 16) / 9);          // the widest: the middle of the window
+    _sd.set(tx, ty, tz).project(camera);
+    const rPx = (r / hit.d) * (h / (2 * Math.tan((camera.fov * Math.PI) / 360)));
+    const k = Math.min(12, Math.max(wide, (FILL * ph) / (2 * rPx)));
+    const vw = w / k, vh = h / k;
+    camera.setViewOffset(w, h, Math.max(0, Math.min(w - vw, (_sd.x * 0.5 + 0.5) * w - vw / 2)), Math.max(0, Math.min(h - vh, (0.5 - _sd.y * 0.5) * h - vh / 2)), vw, vh);
+    su.uPx.value = px * k;
+    renderer.render(scene, postScene, camera, { ...view, port: k > wide * 1.01 ? 0 : view.port, flash: 0 }, 0);
+    camera.clearViewOffset();
+    taken = !small || renderer.centreDistance() > hit.d - margin;
+    if (taken && small) {          // the basket's mesh floor passes that test: look for it on the line of sight
+      _sinv.copy(root).invert();
+      _sray.origin.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_sinv);
+      _sray.direction.set(tx, ty, tz).applyMatrix4(_sinv).sub(_sray.origin).normalize();
+      const at = _sray.intersectBox(G.model.basket, _sh);
+      if (at && at.distanceTo(_sray.origin) < hit.d) taken = false;
+    }
+  }
+  let thumb = false;
+  if (taken) {
+    try {
+      thumbCanvas.getContext('2d').drawImage(canvas, (w - pw) / 2, (h - ph) / 2, pw, ph, 0, 0, 384, 216);
+      thumb = thumbCanvas.toDataURL('image/jpeg', 0.82);
+    } catch (err) { thumb = null; }
+  }
+  // and the pilot's own view goes back on the glass
+  su.uPx.value = px;
+  renderer.render(scene, postScene, camera, view, 0);
+  return thumb;
 }
 
 function placeCamera() {
@@ -398,17 +470,22 @@ function tick(dt) {
   const k = lampLum / (lampLum + ambLum + 1e-6);
   _wb[0] = 1 + 1.25 * k; _wb[1] = 1; _wb[2] = 1 - 0.04 * k;
   renderer.keyMax = 1 - 0.77 * k;
-  renderer.render(scene, postScene, camera, {
+  const frameView = {
     Ed: _Ed, Kd: _Kd, rays: Math.max(0, 1 - depth / 90), port: G.view === 'pilot' ? 1 : 0,
     flash: G.flash, fade: G.fade, march: 34, wb: _wb,
-  }, dt);
+  };
+  renderer.render(scene, postScene, camera, frameView, dt);
 
   if (!G.paused) {
     const ctx = { camera, lampLevel: G.model._level, warp: G.warp, view: G.view };
     if (G.shot) {
       G.shot = false;
       const hit = G.mission.shoot(ctx);
-      if (hit !== undefined) { G.mission.record(hit, grabThumb()); G.flash = 1; audio.shutter(); }
+      if (hit !== undefined) {
+        const thumb = hit ? takeStill(hit, frameView) : null;
+        if (thumb === false) G.mission.blocked(); else G.mission.record(hit, thumb);
+        G.flash = 1; audio.shutter();
+      }
     }
     G.mission.update(dt, ctx);
     hud.update(dt, { sub: s, heightAt: env.heightAt, waypoint: G.mission.waypoint(), warp: G.warp, bright: (renderer.meterLum || 0) * renderer.exposure });
