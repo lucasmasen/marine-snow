@@ -970,6 +970,7 @@ export function buildSub() {
   const api = {
     root, ext, cabin, lamps, props, weights, strobe, screen,
     eye: new THREE.Vector3(0, 0.26, -0.72),        // pilot's eye point
+    ball: sphereC.clone(), ballR: BALL_R,          // the pressure sphere: sea outside it, cabin air inside
     still: new THREE.Vector3(0.70, -0.595, -2.2),   // the still camera's lens, on its post beside the basket
     // the sample basket and what stands in it, as a box: its mesh floor lets light through but not a clear picture
     basket: new THREE.Box3(new THREE.Vector3(-0.42, -1.1, -2.27), new THREE.Vector3(0.72, -0.78, -1.63)),

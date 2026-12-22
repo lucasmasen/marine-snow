@@ -349,9 +349,11 @@ uniform float uDensity;
 uniform float uSpark;
 uniform float uExpose;
 uniform vec3 uFlow;
+uniform vec4 uHull;      // the pressure sphere: its centre, and its radius
 varying vec3 vCol;
 varying float vViewZ;
-varying float vBlur;
+varying vec2 vSoft;      // how far out of focus the flake is, and how much of its own shape shows
+varying vec4 vShape;     // cos and sin of its lean, how much longer it is than wide, and a number of its own
 ${LAMP_GLSL}
 void main() {
   float w = aSeed.w;
@@ -360,15 +362,14 @@ void main() {
   p = mod(p - uCamPos + uBox * 0.5, uBox) - uBox * 0.5 + uCamPos;
   vec4 mv = viewMatrix * vec4(p, 1.0);
   float d = length(mv.xyz);
-  float size = mix(0.0009, 0.0065, w * w * w * w);
+  // Most of it is specks a millimetre or two across. One flake in fifty is a real aggregate, a ragged
+  // clump or a string of mucus up to a few centimetres long: the ones the eye picks out as they go by.
+  float clump = smoothstep(0.98, 1.0, w);
+  float size = mix(0.0009, 0.0065, w * w * w * w) + 0.012 * clump * clump;
   float truePx = uPx * size * 2.0 / max(-mv.z, 0.04);
   float blur = smoothstep(1.4, 0.12, d);
-  float drawPx = clamp(truePx + blur * 16.0, 1.4, 54.0);
-  float energy = (truePx * truePx) / (drawPx * drawPx);
-  vec3 e = lampE(p) + uAmbE * 0.35;
-  float fadeEdge = smoothstep(uBox * 0.5, uBox * 0.38, d);
-  float on = step(fract(w * 7.31 + aSeed.x * 3.1), uDensity);
-  vCol = e * 0.19 * energy * exp(-uExt * d) * fadeEdge * on;
+  // The snow is in the sea, not in the cabin: none of it inside the sphere the crew sit in.
+  float outside = smoothstep(uHull.w, uHull.w + 0.06, distance(p, uHull.xyz));
   // Lamps off in the dark: a few of the specks are living plankton, and the ones the sub's passing
   // disturbs answer with a blink of blue light. Brightness is set against the camera's exposure,
   // the way a dark-adapted eye would see it.
@@ -376,26 +377,55 @@ void main() {
   float ph = fract(uTime * (0.2 + 0.3 * aSeed.x) + aSeed.z * 23.0);
   float blink = pick * smoothstep(0.0, 0.015, ph) * smoothstep(0.16, 0.03, ph);
   float nearSub = smoothstep(6.0, 0.8, d);
-  float spark = blink * nearSub;
+  float spark = blink * nearSub * outside;
+  // A flake is a clump or a string of mucus and dead plankton, not a ball. Each has its own length and
+  // its own lean, and turns over as it sinks, so it shows now its length and now its end. One too
+  // small or too far out of focus to show a shape is a round speck, and so is a spark.
+  float longest = 1.0 + 2.4 * pow(fract(w * 91.7 + aSeed.y * 13.3), 2.5);
+  float turned = 0.55 + 0.45 * sin(uTime * (0.15 + 0.3 * fract(w * 61.3 + aSeed.z * 3.7)) + aSeed.x * 40.0);
+  float shows = smoothstep(2.0, 4.5, truePx * sqrt(longest)) * (1.0 - blur) * (1.0 - step(0.001, spark));
+  float stretch = 1.0 + (longest - 1.0) * turned * shows;
+  float lean = aSeed.z * 6.2832 + uTime * (fract(w * 17.3 + aSeed.x * 5.1) - 0.5) * 0.6;
+  vShape = vec4(cos(lean), sin(lean), stretch, fract(w * 29.3 + aSeed.z * 7.7));
+  float drawPx = clamp(truePx * sqrt(stretch) + blur * 16.0, 1.4, 54.0);
+  float energy = (truePx * truePx * stretch) / (drawPx * drawPx);
+  drawPx *= 1.0 + 0.3 * shows;          // room for a ragged outline, which only ever cuts in
+  vec3 e = lampE(p) + uAmbE * 0.35;
+  float fadeEdge = smoothstep(uBox * 0.5, uBox * 0.38, d);
+  float on = step(fract(w * 7.31 + aSeed.x * 3.1), uDensity) * outside;
+  // most of it is pale fluff; some is denser and browner
+  vec3 stuff = mix(vec3(0.58, 0.50, 0.38), vec3(1.0), smoothstep(0.0, 0.5, fract(w * 43.1 + aSeed.y * 9.7)));
+  // and a big loose clump is mostly water: it does not shine like a solid grain
+  vCol = e * stuff * 0.21 * (1.0 - 0.5 * clump) * energy * exp(-uExt * d) * fadeEdge * on;
   vCol += vec3(0.05, 0.4, 1.0) * spark * (3.0 / max(uExpose, 1.0)) / (1.0 + blur * 4.0);
   vViewZ = mv.z;
-  vBlur = blur;
+  vSoft = vec2(blur, shows);
   gl_PointSize = max(drawPx, uPx * (0.005 + 0.009 * nearSub) * step(0.001, spark));
   gl_Position = projectionMatrix * mv;
-  if (-mv.z < 0.05) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  if (-mv.z < 0.05 || outside <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }
 `;
 export const SNOW_FRAG = /* glsl */ `
 precision highp float;
 varying vec3 vCol;
 varying float vViewZ;
-varying float vBlur;
+varying vec2 vSoft;
+varying vec4 vShape;
 ${DEPTH_GLSL}
 void main() {
   if (vViewZ < sceneViewZ()) discard;
-  vec2 c = gl_PointCoord - 0.5;
-  float r = length(c) * 2.0;
-  float a = mix(smoothstep(1.0, 0.25, r), smoothstep(1.0, 0.82, r) * 0.7, vBlur);
+  vec2 c = (gl_PointCoord - 0.5) * 2.0;
+  // along the flake, and across it
+  vec2 q = vec2(c.x * vShape.x + c.y * vShape.y, (c.y * vShape.x - c.x * vShape.y) * vShape.z);
+  float ang = atan(q.y, abs(q.x) < 1e-5 ? 1e-5 : q.x);
+  // a ragged outline, lobed its own way: it cuts into the round speck and never reaches past it
+  float lump = 1.0 + vSoft.y * (0.22 * (1.0 + sin(ang * 2.0 + vShape.w * 37.0)) + 0.13 * (1.0 + sin(ang * 3.0 + vShape.w * 71.0)));
+  float r = length(q) * lump;
+  // In focus, a soft-edged fleck. Out of focus, close to the glass, a smudge that fades away to its
+  // rim: a flat disc with a hard edge is what a camera's iris draws, and reads as a mark on the lens.
+  float a = mix(smoothstep(1.0, 0.25, r), smoothstep(1.0, 0.0, r), vSoft.x);
+  // one big enough to see into is thick in places and thin in others
+  a *= 1.0 - 0.45 * vSoft.y * (0.5 + 0.5 * sin(q.x * 6.3 + vShape.w * 53.0) * sin(q.y * 7.9 + vShape.w * 19.0));
   gl_FragColor = vec4(vCol * a, 1.0);
 }
 `;

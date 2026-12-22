@@ -484,6 +484,8 @@ function tick(dt) {
   su.uCamPos.value.copy(camera.position);
   su.uPx.value = renderer.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
   su.uFlow.value.copy(G.flow);
+  _sp.copy(G.model.ball).applyMatrix4(G.model.root.matrixWorld);
+  su.uHull.value.set(_sp.x, _sp.y, _sp.z, G.model.ballR);
   su.uDensity.value = 0.45 + 0.55 * Math.max(Math.max(0, 1 - depth / 120), Math.max(0, 1 - alt / 25));
   // lamps off where the sun does not reach: the faster the sub moves, the more plankton it sets blinking
   const sparkAim = (G.model._level < 0.02 ? 1 : 0) * Math.min(1, Math.max(0, (depth - 120) / 150))
