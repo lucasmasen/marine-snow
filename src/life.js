@@ -9,25 +9,47 @@ import { CHUNK } from './terrain.js';
 
 // ---- materials -----------------------------------------------------------------------------
 // Lit material for seafloor animals; tall soft ones lean and sway in the current.
-function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide } = {}) {
+// pores: cells per metre of a sponge's sieve of dark pores; 0 for everything that is not a sponge.
+function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide, pores = 0 } = {}) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0, side });
   const hook = (shader) => {
     shader.uniforms.uTime = W.uTime;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <common>', `#include <common>\nuniform float uTime;${pores ? '\nvarying vec3 vPore;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float lifePh = instanceMatrix[3].x * 1.31 + instanceMatrix[3].z * 1.73;
         #else
           float lifePh = modelMatrix[3].x * 1.31 + modelMatrix[3].z * 1.73;
         #endif
+        ${pores ? `vPore = position * ${pores.toFixed(1)};` : ''}
         ${sway ? `float lifeBend = transformed.y * transformed.y * ${sway.toFixed(4)};
         transformed.x += sin(uTime * 0.7 + lifePh) * lifeBend;
         transformed.z += cos(uTime * 0.55 + lifePh * 1.3) * lifeBend;` : ''}
         ${fish ? `float lifeTail = max(0.0, transformed.z + ${(fish * 0.2).toFixed(4)}) / ${fish.toFixed(4)};
         transformed.x += sin(uTime * 3.2 + lifePh - transformed.z * ${(5 / fish).toFixed(3)}) * lifeTail * lifeTail * ${(fish * 0.16).toFixed(4)};` : ''}`);
+    // A sponge's wall is a sieve. Its pores are dark, uneven in size and in spacing, and too fine to
+    // see from far off. They are dots scattered through space and cut by the surface, on a grid turned
+    // away from the body's own axes so that no rows show.
+    if (pores) shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vPore;
+        float spongePores(vec3 q) {
+          vec3 pc = floor(q);
+          vec3 ph = fract(sin(vec3(dot(pc, vec3(127.1, 311.7, 74.7)), dot(pc, vec3(269.5, 183.3, 246.1)), dot(pc, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+          float pr = 0.14 + 0.2 * ph.x * ph.x;      // most pores are small, a few are wide
+          return (1.0 - smoothstep(pr * 0.55, pr, length(fract(q) - 0.5 - (ph - 0.5) * (0.9 - 2.0 * pr)))) * step(0.22, ph.y);
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec3 pq = mat3(0.80, 0.36, -0.48, -0.60, 0.48, -0.64, 0.0, 0.8, 0.6) * vPore;
+          float pw = length(fwidth(vPore));
+          float pore = spongePores(pq) * clamp(1.7 - 2.4 * pw, 0.0, 1.0);
+          pore = max(pore, 0.6 * spongePores(pq.zxy * 2.3 + 7.3) * clamp(1.7 - 5.5 * pw, 0.0, 1.0));
+          diffuseColor.rgb *= 1.0 - 0.62 * pore;
+        }`);
   };
-  hook.cacheKey = `flesh-${sway}-${fish}`;
+  hook.cacheKey = `flesh-${sway}-${fish}-${pores}`;
   return waterize(mat, hook);
 }
 
@@ -147,9 +169,13 @@ const BENTHIC = [
   { id: 'seapen', see: 30, make: C.seaPen, cap: 300, scale: [0.7, 1.5], ground: 'mud', radius: 0.5, sway: 0.11, sink: 0.02, upright: true, side: THREE.DoubleSide, count: (c) => (c.depth > 200 ? 11 * (c.site === 'container' ? 1 - 0.8 * Math.exp(-c.near / 12) : 1) : 0) },
   { id: 'crab', see: 28, make: C.crab, cap: 200, scale: [0.8, 1.3], ground: 'any', radius: 0.3, count: (c) => (c.depth < 1950 && c.depth > 300 ? 2.2 + (c.site === 'clamfield' ? 4 * Math.exp(-c.near / 30) : 0) : 0) },
   { id: 'thorny', see: 28, make: C.thornyhead, cap: 200, scale: [0.7, 1.6], ground: 'any', radius: 0.25, side: THREE.DoubleSide, lift: 0.045, count: (c) => (c.depth < 1500 && c.depth > 200 ? 2.5 + (c.site === 'container' ? 9 * Math.exp(-c.near / 12) : 0) : 0) },
-  { id: 'sponge', see: 32, make: () => C.sponge(5), cap: 800, scale: [0.6, 1.9], ground: 'rock', radius: 0.25, tint: [0xffffff, 0xffe9a8, 0xffc9a0], count: (c) => (c.depth < 1400 ? 60 : 12) },
+  { id: 'sponge', see: 32, make: () => C.sponge(5, 0), cap: 400, scale: [0.6, 1.9], ground: 'rock', radius: 0.25, rough: 0.95, pores: 120, tint: [0xffffff, 0xfff6dc, 0xffeccf], count: (c) => (c.depth < 1400 ? 24 : 5) },
   { id: 'featherstar', see: 22, shadow: false, make: () => C.featherStar(6), cap: 400, scale: [0.7, 1.4], ground: 'rock', radius: 0.2, sway: 0.5, side: THREE.DoubleSide, count: (c) => (c.depth < 1400 ? 26 : 4) },
   { id: 'boulder', see: 60, make: () => C.boulder(7), cap: 2500, scale: [0.1, 0.75], ground: 'rock', radius: 0, sink: 0.3, rough: 0.9, count: () => 90, extra: (c) => 5 },
+  // The other two sponge shapes. They sit at the end of the list because each entry's place in it seeds
+  // where its animals land: adding them here moves nothing that was already on the seabed.
+  { id: 'sponge', see: 32, make: () => C.sponge(21, 1), cap: 320, scale: [0.7, 1.7], ground: 'rock', radius: 0.25, rough: 0.95, pores: 120, tint: [0xffffff, 0xeee4cc, 0xd9d2c4], count: (c) => (c.depth < 1400 ? 20 : 4) },
+  { id: 'sponge', see: 32, make: () => C.sponge(34, 2), cap: 280, scale: [0.6, 1.6], ground: 'rock', radius: 0.28, rough: 0.95, pores: 120, tint: [0xffffff, 0xfff6dc, 0xfff0c8], count: (c) => (c.depth < 1400 ? 16 : 3) },
 ];
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _n = new THREE.Vector3(), _q2 = new THREE.Quaternion(), _col = new THREE.Color();
@@ -161,7 +187,7 @@ export class Life {
     this.group = new THREE.Group();
     scene.add(this.group);
     this.benthic = BENTHIC.map((def) => {
-      const mat = fleshMaterial({ sway: def.sway || 0, rough: def.rough || 0.62, side: def.side || THREE.FrontSide });
+      const mat = fleshMaterial({ sway: def.sway || 0, rough: def.rough || 0.62, side: def.side || THREE.FrontSide, pores: def.pores || 0 });
       const mesh = new THREE.InstancedMesh(def.make(), mat, def.cap);
       mesh.count = 0; mesh.frustumCulled = false;
       mesh.castShadow = def.shadow !== false; mesh.receiveShadow = true;

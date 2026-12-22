@@ -328,11 +328,84 @@ export function osedax(seed = 4) {
   return merge(parts);
 }
 
-export function sponge(seed = 5) {
-  const r = rng(seed), h = 0.22 + r() * 0.14, w = 0.07 + r() * 0.05;
-  const g = lathe([[0.012, 0], [w * 0.45, h * 0.18], [w * 0.8, h * 0.5], [w, h * 0.85], [w * 0.93, h], [w * 0.72, h * 0.97], [w * 0.6, h * 0.6], [w * 0.3, h * 0.25]], 14);
-  roughen(g, 0.06, 2.3, noise3);
-  return paint(g, 0xb9a880, 0xe9e2c6, 0, h);
+// One hollow sponge body: a foot on the rock, a wall that follows a leaning line, and an opening at
+// the top. The wall has a thickness, so the rim reads as a lip and the inside falls away into the
+// dark. radius(u, th) is the outside of the wall at height u (0 at the foot, 1 at the rim).
+function spongeBody({ NT, NU, NI, H, foot = [0, 0], lean = [0, 0], radius, rim = () => 0, wall = 0.014, floor = 0.3, low, high, lip, deep, r }) {
+  const pos = [], col = [], idx = [];
+  const cLow = new THREE.Color(low), cHigh = new THREE.Color(high), cLip = new THREE.Color(lip), cDeep = new THREE.Color(deep), c = new THREE.Color();
+  const put = (u, th, inset, k, lift = 0) => {
+    const bend = Math.pow(u, 1.7) * H, R = Math.max(0.003, radius(u, th) - inset);
+    pos.push(foot[0] + lean[0] * bend + Math.cos(th) * R, H * u * (1 + rim(th) * u * u * u) - 0.03 + lift, foot[1] + lean[1] * bend + Math.sin(th) * R);
+    col.push(c.r * k, c.g * k, c.b * k);
+  };
+  for (let j = 0; j <= NU; j++) {
+    const u = j / NU;
+    c.copy(cLow).lerp(cHigh, Math.min(1, u * 1.5)).lerp(cLip, Math.max(0, (u - 0.8) / 0.2));
+    for (let k = 0; k < NT; k++) put(u, (k / NT) * Math.PI * 2, 0, 0.84 + 0.16 * r());
+  }
+  c.copy(cLip);
+  for (let k = 0; k < NT; k++) put(1, (k / NT) * Math.PI * 2, wall * 0.3, 1, wall * 0.22);      // the crown of the lip, so the rim is a rounded bead and not a knife edge
+  for (let j = 0; j <= NI; j++) {
+    const t = j / NI, u = 1 - (1 - floor) * t;
+    c.copy(cLip).lerp(cDeep, Math.pow(t, 0.6));
+    for (let k = 0; k < NT; k++) put(u, (k / NT) * Math.PI * 2, wall * (0.6 + 0.4 * t), 1 - 0.6 * t);
+  }
+  const rows = NU + NI + 3;
+  for (let j = 0; j < rows - 1; j++) for (let k = 0; k < NT; k++) {
+    const a = j * NT + k, b = j * NT + (k + 1) % NT;
+    idx.push(a, a + NT, b, b, a + NT, b + NT);
+  }
+  // the bottom of the cup
+  const bend = Math.pow(floor, 1.7) * H, last = (rows - 1) * NT, mid = pos.length / 3;
+  pos.push(foot[0] + lean[0] * bend, H * floor - 0.04, foot[1] + lean[1] * bend);
+  col.push(cDeep.r * 0.25, cDeep.g * 0.25, cDeep.b * 0.25);
+  for (let k = 0; k < NT; k++) idx.push(last + k, mid, last + (k + 1) % NT);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// Glass sponges of the canyon walls, in three shapes: a ruffled goblet on a stalk (form 0), a stand
+// of tall boot-shaped tubes (1), and a squat barrel with a bud at its foot (2). All are pale: white to
+// cream, greyer where silt has settled low on them. The pores are drawn by the material.
+export function sponge(seed = 5, form = 0) {
+  const r = rng(seed), parts = [], TAU = Math.PI * 2;
+  const lumps = (u, th, f, s) => noise3(Math.cos(th) * f + s, u * f * 1.6, Math.sin(th) * f - s);
+  if (form === 0) {
+    const p1 = r() * TAU, p2 = r() * TAU;
+    parts.push(spongeBody({
+      NT: 28, NU: 12, NI: 4, H: 0.3, lean: [0.2, 0.07], wall: 0.021, floor: 0.34, r,
+      radius: (u, th) => (0.02 + 0.074 * Math.pow(u, 1.25) + 0.02 * Math.pow(u, 8))
+        * (1 + 0.1 * u * Math.cos(2 * th + p1) + 0.07 * Math.pow(u, 2.5) * Math.sin(4 * th + p2) + 0.09 * lumps(u, th, 2.2, 3)),
+      rim: (th) => 0.06 * Math.sin(2 * th + p1) + 0.035 * Math.sin(4 * th + p2 + 1.0),
+      low: 0xb5ad96, high: 0xece6d2, lip: 0xfaf6ea, deep: 0x6f6850,
+    }));
+  } else if (form === 1) {
+    [[0, 0, 0.36, 0.05, 0.06, -0.05], [0.07, 0.03, 0.25, 0.043, 0.3, 0.16], [-0.035, 0.07, 0.16, 0.036, -0.18, 0.4]].forEach(([x, z, H, rr, lx, lz], i) => {
+      const p1 = r() * TAU;
+      parts.push(spongeBody({
+        NT: 14, NU: 7, NI: 3, H, foot: [x, z], lean: [lx, lz], wall: rr * 0.36, floor: 0.45, r,
+        radius: (u, th) => rr * (0.5 + 0.62 * Math.sin(Math.PI * (0.08 + 0.66 * u))) * (1 + 0.1 * Math.cos(2 * th + p1) + 0.13 * lumps(u, th, 2.6, i * 7 + 1)),
+        rim: (th) => 0.05 * Math.sin(2 * th + p1) + 0.025 * Math.sin(3 * th),
+        low: 0x9c9682, high: 0xd9d3bf, lip: 0xf1ecdd, deep: 0x5c5644,
+      }));
+    });
+  } else {
+    [[0, 0, 0.24, 0.095, 0.05, 0.03, 24, 9], [0.13, 0.04, 0.11, 0.045, 0.22, 0.08, 12, 5]].forEach(([x, z, H, rr, lx, lz, NT, NU], i) => {
+      const p1 = r() * TAU;
+      parts.push(spongeBody({
+        NT, NU, NI: 3, H, foot: [x, z], lean: [lx, lz], wall: rr * 0.34, floor: 0.38, r,
+        radius: (u, th) => rr * (0.62 + 0.5 * Math.sin(Math.PI * (0.06 + 0.72 * u))) * (1 + 0.07 * Math.cos(2 * th + p1) + 0.05 * u * Math.sin(3 * th + p1) + 0.14 * lumps(u, th, 2.0, i * 5 + 2)),
+        rim: (th) => 0.06 * Math.sin(2 * th + p1) + 0.03 * Math.sin(3 * th + p1 * 2),
+        low: 0xb9b199, high: 0xf0ead8, lip: 0xfdfaf0, deep: 0x77705a,
+      }));
+    });
+  }
+  return merge(parts);
 }
 
 export function featherStar(seed = 6) {
