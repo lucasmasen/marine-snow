@@ -54,6 +54,7 @@ void main() {
 }`;
 
 const METER_W = 32, METER_H = 18, BLOOM_LEVELS = 6;
+const MID_KEY = 0.23;      // where the median of the picture may sit at most, linear (0.23 = the lamp-lit key)
 
 // How bright the eye should find a scene of a given luminance: daylight water looks bright,
 // twilight looks dim even after the eye has adapted.
@@ -117,6 +118,7 @@ export class Renderer {
       uExposure: { value: 1 }, uBloom: { value: 0.05 }, uTime: W.uTime, uAspect: { value: 1 },
       uPort: { value: 1 }, uFlash: { value: 0 }, uFade: { value: 0 }, uGrain: { value: 1 },
       uWB: { value: new THREE.Vector3(1, 1, 1) },
+      uAdapt: { value: new THREE.Matrix3() },
     });
   }
 
@@ -214,6 +216,7 @@ export class Renderer {
     cu.uFlash.value = view.flash || 0;
     cu.uFade.value = view.fade || 0;
     if (view.wb) cu.uWB.value.fromArray(view.wb);
+    if (view.adapt) { const m = view.adapt; cu.uAdapt.value.set(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]); } else cu.uAdapt.value.identity();
     this.composite.render(gl, null);
   }
 
@@ -240,7 +243,13 @@ export class Renderer {
     const p95 = Math.pow(2, v[Math.floor(v.length * 0.95)]);
     const ref = p50 * 0.25 + p95 * 0.75;
     this.meterLum = ref;
-    const target = Math.min(this.maxExposure, Math.max(0.004, Math.min(keyFor(ref), this.keyMax) / Math.max(ref, 1e-8)));
+    this.meterMid = p50;
+    // The key is set for the highlights. A frame that is all open water has none: every pixel is
+    // about as bright as the brightest, so the whole picture would sit up at the highlight key and
+    // wash out to pastel. Hold the middle of the picture at a mid-tone, the same one a lamp-lit
+    // scene gets, and let only real highlights (the surface, a sunlit hull) rise above it.
+    const target = Math.min(this.maxExposure, Math.max(0.004, Math.min(
+      Math.min(keyFor(ref), this.keyMax) / Math.max(ref, 1e-8), MID_KEY / Math.max(p50, 1e-8))));
     const rate = target < this.exposure ? 3.2 : 1.7;
     const k = 1 - Math.exp(-dt * rate);
     this.exposure = Math.exp(Math.log(this.exposure) + (Math.log(target) - Math.log(this.exposure)) * k);

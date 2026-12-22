@@ -63,6 +63,33 @@ test('water gets colder, denser and darker with depth', () => {
   assert.ok(o.a[0] > o.a[1] && o.a[1] > o.a[2], 'red is absorbed first, blue last');
 });
 
+test('the eye settles toward green water without changing how bright it is', () => {
+  const apply = (m, v) => [0, 1, 2].map((r) => m[r * 3] * v[0] + m[r * 3 + 1] * v[1] + m[r * 3 + 2] * v[2]);
+  const lum = (v) => 0.2126729 * v[0] + 0.7151522 * v[1] + 0.072175 * v[2];
+  const identity = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const green = ocean.downwellingAt(30);                 // sunlight at 30 m: almost no red left
+  assert.ok(green[0] < green[1] * 1e-3, 'red is gone by 30 m');
+  // not adapting at all, or having no light to adapt to, changes nothing
+  assert.deepEqual(ocean.adaptationMatrix(green, 0), identity);
+  assert.deepEqual(ocean.adaptationMatrix([0, 0, 0], 0.5), identity);
+  // white daylight is already neutral: nothing to do
+  ocean.adaptationMatrix([1, 1, 1], 0.7).forEach((v, i) => near(v, identity[i], 1e-3, 'daylight'));
+  // all the way: the ambient light itself comes out grey, at the same brightness
+  const full = apply(ocean.adaptationMatrix(green, 1), green);
+  near(full[0], full[1], lum(green) * 1e-3, 'grey r=g'); near(full[2], full[1], lum(green) * 1e-3, 'grey b=g');
+  near(lum(full), lum(green), lum(green) * 1e-3, 'brightness kept');
+  // part of the way: still green, but red is back on the screen and the brightness has not moved
+  const part = apply(ocean.adaptationMatrix(green, 0.3), green);
+  near(lum(part), lum(green), lum(green) * 1e-3, 'brightness kept part-way');
+  assert.ok(part[1] > part[0] && part[1] > part[2], 'still green');
+  assert.ok(part[0] > 0.15 * part[1], 'no longer one pure screen colour');
+  // the deep blue of the dark zone is handled the same way, and no cone signal is pushed without limit
+  for (const w of [[0, 0.1, 1], [0, 1, 0], [1, 0, 0]]) {
+    const m = ocean.adaptationMatrix(w, 1);
+    assert.ok(m.every((v) => Number.isFinite(v) && Math.abs(v) < 40), 'bounded');
+  }
+});
+
 test('noise is deterministic and bounded', () => {
   assert.equal(hash2(12, -7, 3), hash2(12, -7, 3));
   assert.notEqual(hash2(12, -7, 3), hash2(13, -7, 3));

@@ -111,6 +111,48 @@ export function lightFractionAt(depth) {
   return Math.max(e[1] / SUN_E0[1], e[2] / SUN_E0[2]);
 }
 
+// ---- The eye ----------------------------------------------------------------------------
+// Sight settles toward the light it is living in, and a camera's white balance does the same: a
+// diver in green water stops seeing green on everything. This is the von Kries rule, worked on
+// the eye's three cone signals rather than on screen colours, because light that is "all green"
+// to a screen still reaches the long-wave cones. Each cone signal is turned up or down until the
+// ambient light `white` (linear sRGB) would look neutral; `degree` says how far along that road
+// to go (0 = not at all, 1 = all the way). Returns a 3x3 matrix, row by row, that multiplies
+// linear sRGB. The ambient light keeps its brightness: it only moves toward grey.
+const mul3 = (a, b) => {
+  const o = new Array(9);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c];
+  return o;
+};
+const inv3 = (m) => {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const A = e * i - f * h, B = f * g - d * i, C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  return [A, c * h - b * i, b * f - c * e, B, a * i - c * g, c * d - a * f, C, b * g - a * h, a * e - b * d].map((v) => v / det);
+};
+const RGB_XYZ = [0.4124564, 0.3575761, 0.1804375, 0.2126729, 0.7151522, 0.0721750, 0.0193339, 0.1191920, 0.9503041];
+const XYZ_LMS = [0.4002, 0.7076, -0.0808, -0.2263, 1.1653, 0.0457, 0, 0, 0.9182];   // Hunt-Pointer-Estevez, daylight white = (1,1,1)
+const RGB_LMS = mul3(XYZ_LMS, RGB_XYZ), LMS_RGB = inv3(RGB_LMS);
+const MAX_CONE_GAIN = 12;
+
+export function adaptationMatrix(white, degree, out = new Array(9)) {
+  const Y = RGB_XYZ[3] * white[0] + RGB_XYZ[4] * white[1] + RGB_XYZ[5] * white[2];
+  if (!(degree > 0) || !(Y > 0)) {
+    for (let i = 0; i < 9; i++) out[i] = i % 4 === 0 ? 1 : 0;
+    return out;
+  }
+  const D = Math.min(1, degree);
+  const scaled = RGB_LMS.slice();
+  for (let r = 0; r < 3; r++) {
+    const cone = RGB_LMS[r * 3] * white[0] + RGB_LMS[r * 3 + 1] * white[1] + RGB_LMS[r * 3 + 2] * white[2];
+    const gain = 1 + D * (Y / Math.max(cone, Y / MAX_CONE_GAIN) - 1);
+    for (let c = 0; c < 3; c++) scaled[r * 3 + c] *= gain;
+  }
+  const m = mul3(LMS_RGB, scaled);
+  for (let i = 0; i < 9; i++) out[i] = m[i];
+  return out;
+}
+
 // Inherent optical properties used by the renderer: absorption a (rgb) and scattering b.
 // altitude = metres above the seabed (a thin murky layer hugs the bottom).
 export function waterOptics(depth, altitude = 1e9) {

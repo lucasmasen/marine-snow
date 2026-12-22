@@ -283,6 +283,7 @@ uniform float uFlash;
 uniform float uFade;      // 0..1 fade to black
 uniform float uGrain;
 uniform vec3 uWB;       // the eye's colour adaptation to the light it is living in
+uniform mat3 uAdapt;    // the same, for sunlight: worked on cone signals (see ocean.adaptationMatrix)
 varying vec2 vUv;
 
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -301,6 +302,7 @@ void main() {
   vec3 col = vec3(texture2D(tColor, uvR).r, texture2D(tColor, uvG).g, texture2D(tColor, uvB).b);
   col += texture2D(tBloom, uvG).rgb * uBloom;
   col *= uExposure * uWB;
+  col = max(uAdapt * col, vec3(0.0));
   col += uFlash * vec3(0.9, 0.95, 1.0);
   col = aces(col);
   // vignette: the rim of the viewport, or the lens outside

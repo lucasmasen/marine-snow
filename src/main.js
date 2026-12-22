@@ -396,7 +396,9 @@ function frame(now) {
 // Run game time forward without waiting for the display (used by the automated checks).
 G.advance = (seconds, step = 1 / 30) => { for (let t = 0; t < seconds; t += step) tick(step); return G.time; };
 
+const SUN_ADAPT = 0.3;       // how far the eye settles toward the colour of sunlit water (0..1)
 const _wb = [1, 1, 1];
+const _adapt = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 function tick(dt) {
   if (G.state !== 'dive') return;
   const s = G.sub;
@@ -470,10 +472,17 @@ function tick(dt) {
   const ambLum = _Ed[1] * 0.02, lampLum = lampOn * 0.05;
   const k = lampLum / (lampLum + ambLum + 1e-6);
   _wb[0] = 1 + 1.25 * k; _wb[1] = 1; _wb[2] = 1 - 0.04 * k;
+  // ...and in sunlit water it settles toward the green of the sunlight that is left. Without this
+  // the screen paints the whole upper ocean in one pure primary, a neon no diver or camera sees.
+  // The lamp switch has no say in it: in open water the lamps light nothing, and the eye goes on
+  // living in the daylight. It fades out with the last of that daylight, below about 110 m, so
+  // the dark zone and every lamp-lit dive site (all far deeper) keep the colours they had.
+  const day = Math.min(1, Math.max(0, (Math.log10(Math.max(_Ed[1], 1e-9)) + 3.2) / 1.6));
+  ocean.adaptationMatrix(_Ed, (G.adapt ?? SUN_ADAPT) * day * day * (3 - 2 * day), _adapt);
   renderer.keyMax = 1 - 0.77 * k;
   const frameView = {
     Ed: _Ed, Kd: _Kd, rays: Math.max(0, 1 - depth / 90), port: G.view === 'pilot' ? 1 : 0,
-    flash: G.flash, fade: G.fade, march: 34, wb: _wb,
+    flash: G.flash, fade: G.fade, march: 34, wb: _wb, adapt: _adapt,
   };
   renderer.render(scene, postScene, camera, frameView, dt);
 
