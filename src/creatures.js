@@ -1366,17 +1366,6 @@ export function whelk() {
 }
 
 // ---------------------------------------------------------------- midwater animals ----------
-function bell(r, h, segs, pointed, color, rim) {
-  const prof = [], K = 14;
-  for (let i = 0; i <= K; i++) {
-    const t = i / K, a = t * Math.PI / 2;
-    prof.push([Math.sin(a) * r * (1 + 0.06 * Math.sin(t * Math.PI)), Math.cos(a) * h + (pointed ? Math.pow(1 - t, 3) * h * pointed : 0)]);
-  }
-  const g = lathe(prof.reverse(), segs);
-  paint(g, rim, color, 0, h);
-  return anim(g, (x, y) => [Math.min(1, Math.max(0, 1 - y / h)), 0]);
-}
-
 function trail(parts, x, y, z, len, width, color, tip, wob, r, flat = true) {
   const pts = [];
   for (let k = 0; k <= 10; k++) { const t = k / 10; pts.push(V(x * (1 + 0.15 * t) + Math.sin(t * 5 + wob) * len * 0.03, y - t * len, z * (1 + 0.15 * t) + Math.cos(t * 4 + wob) * len * 0.03)); }
@@ -1393,8 +1382,16 @@ export function seaNettle() {
   // into a loose spiral. (The arms used to be four flat tapes, and the tentacles kinked at every
   // joint, because each ring of a tentacle chose its own way to face.)
   const r = rng(21), parts = [];
-  const R = 0.14, H = 0.11;
-  const dome = bell(R, H, 48, 0, 0xb26a26, 0x6a3a14);
+  const R = 0.14, H = 0.128;
+  const beat = (y) => Math.min(1, Math.max(0, 1 - y / H));      // how much of the pulse reaches this height
+  // The bell is jelly dyed right through, thick over the crown: a dome with some shoulder to it, and
+  // solid to look at. (It used to be a thin shell that showed only where the eye skimmed it, so it
+  // read as a hoop with the arms standing up through it.) It goes on last of all, at the end, so that
+  // from outside it covers what hangs inside it.
+  const domeProf = [];
+  for (let i = 0; i <= 18; i++) { const a = (1 - i / 18) * Math.PI / 2; domeProf.push([R * Math.pow(Math.sin(a), 0.8), H * Math.pow(Math.cos(a), 0.9)]); }
+  const dome = lathe(domeProf, 48);
+  paint(dome, 0x6a3a14, 0xb26a26, 0, H);
   {
     // sixteen faint spokes, where the stomach pouches show through, strongest toward the rim
     const p = dome.attributes.position, c = dome.attributes.color;
@@ -1404,7 +1401,15 @@ export function seaNettle() {
       c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k);
     }
   }
-  parts.push(dome, bell(0.11, 0.07, 24, 0, 0x8a4a1c, 0x5a2c10));
+  anim(dome, (x, y) => [beat(y), 0, 5.2]);
+  // the hollow under it, which is what shows from below: the underside of the rim, then the roof. The
+  // same dyed jelly, facing into the hollow (the profile runs downward, which turns it inside out), so
+  // through the near wall it is a denser middle to the bell and not a dark hole in it.
+  const hollowProf = [[R * 0.985, 0], [0.124, 0.006]];
+  for (let i = 0; i <= 10; i++) { const a = (1 - i / 10) * Math.PI / 2; hollowProf.push([0.108 * Math.pow(Math.sin(a), 0.85), 0.012 + 0.066 * Math.cos(a)]); }
+  const hollow = lathe(hollowProf.reverse(), 32);
+  paint(hollow, 0x6a3a14, 0xa05a22, 0, 0.078);
+  parts.push(anim(hollow, (x, y) => [beat(y), 0, 4.8]));
   {
     // the rim: thirty-two rounded flaps with a notch between each pair
     const NA = 128, pos = [], col = [], idx = [], c0 = new THREE.Color(0x6a3a14), c1 = new THREE.Color(0x4e220e);
@@ -1450,7 +1455,7 @@ export function seaNettle() {
         // the four trail together in one lazy bend, as anything soft does in moving water
         const cx = Math.cos(th) * rho + 0.07 * t * Math.sin(t * L * 1.9 + 1), cz = Math.sin(th) * rho + 0.06 * t * Math.sin(t * L * 1.5 + 2.5), cy = y0 - t * L;
         const phi = a0 + leaf * Math.PI / 2 + turns * Math.PI * 2 * t;         // the curtain turns as it falls
-        const W = (0.05 * Math.pow(1 - t, 0.8) + 0.007) * (leaf ? 0.7 : 1);
+        const W = (0.05 * Math.pow(1 - t, 0.8) + 0.007) * (leaf ? 0.7 : 1) * Math.min(1, 0.2 + t / 0.07);      // narrow where it leaves the mouth
         for (let m = 0; m <= M; m++) {
           const s = (m / M) * 2 - 1, e = Math.pow(Math.abs(s), 1.4);
           // the frill: each edge thrown into folds of its own, about one every 10 cm, flat along the middle
@@ -1470,6 +1475,7 @@ export function seaNettle() {
       parts.push(anim(g, (px, py) => [Math.max(0, 1 - (y0 - py) / 0.12), Math.min(1, Math.max(0, (y0 - py) / L))]));
     }
   }
+  parts.push(dome);
   return merge(parts);
 }
 

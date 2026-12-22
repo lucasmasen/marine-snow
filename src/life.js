@@ -162,10 +162,15 @@ void main() {
   if (vKind > 4.5 && vKind < 5.5) {
     // jelly dyed right through: the near wall only, deep colour face-on, paler where the eye skims it, and wet
     if (dot(n, v) < 0.0) discard;
+    // Two more of the same. 5.2 is a thick bell, which lets little through. 4.8 is the roof of the hollow
+    // under one, mostly seen through the bell's own near wall, where shading would draw a second bell
+    // inside the first. Neither shines: on a broad smooth dome the two lamps come back as two pale spots
+    // side by side, and a bell with a pair of eyes is not a jellyfish.
+    float skin = step(4.9, vKind), thick = step(5.1, vKind);
     float wet = 0.0;
     for (int i = 0; i < NL; i++) wet += pow(max(dot(n, normalize(normalize(uLampPos[i] - vWorld) + v)), 0.0), 120.0);
-    col = vCol * e * (0.1 + 0.16 * ndv + 0.5 * fres) + e * wet * 0.075;
-    a = 0.6 + 0.32 * fres;
+    col = vCol * e * (mix(0.17, 0.1 + 0.16 * ndv, skin) + 0.5 * fres * skin) + e * wet * 0.075 * skin * (1.0 - thick);
+    a = mix(0.6, 0.82, thick) + mix(0.32, 0.14, thick) * fres * skin;
   }
   if (vKind > 5.5 && vKind < 6.5) {
     // skin: solid, so only the side that faces the eye is drawn. Soft at the edges, where light comes through, and wet
