@@ -7,6 +7,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const CONTOURS = [20, 50, 100, 200, 500, 1000, 1500, 2000, 2500, 3000];
 const TINTS = [[20, 166, 211, 231], [50, 189, 224, 238], [100, 207, 233, 242], [200, 222, 240, 245], [1000, 235, 245, 246], [1e9, 246, 248, 243]];
 const PLACES = [['Santa Cruz', 36.974, -122.030, 'left'], ['Moss Landing', 36.804, -121.787, 'left'], ['Monterey', 36.600, -121.894, 'right']];
+const SEAS = [['Monterey Bay', -121.945, 36.872, 25, 0, 7], ['Monterey Canyon', -122.165, 36.742, 19, -0.3, 5]];      // name, lon, lat, size, slant, letter spacing
 const CENTRE = { lon: -122.175, lat: 36.725 };
 
 export class Chart {
@@ -24,8 +25,8 @@ export class Chart {
       b.type = 'button';
       b.setAttribute('aria-label', `${s.name}, ${metres(s.targetDepth)} metres`);
       b.addEventListener('click', () => this.select(s));
-      const tag = el('div', 'tag', s.name);
-      tag.append(el('small', '', `${metres(s.targetDepth)} m`));
+      const tag = el('div', 'tag');
+      tag.append(el('span', 'name', s.name), el('small', '', `${metres(s.targetDepth)} m`));
       m.append(b, el('div', 'bar'), tag);
       this.map.append(m);
       return m;
@@ -140,72 +141,134 @@ export class Chart {
     ctx.putImageData(img, 0, 0);
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
-    // 3. graticule every six minutes of arc
+    // 3. Lay out everything that carries words before any of it is drawn, so that nothing is printed over
+    // anything else. `taken` holds the boxes already spoken for, as [x0, y0, x1, y1].
+    const taken = [];
+    const free = (q) => !taken.some((t) => q[0] < t[2] && q[2] > t[0] && q[1] < t[3] && q[3] > t[1]);
+    const SERIF = '"Libre Caslon Text", Georgia, serif', MONO = '10px "B612 Mono", ui-monospace, Menlo, monospace';
+    const PLACE = '12px "B612", "Avenir Next", sans-serif';
+
+    // dive-site marks come first: they are where they are
+    const spots = this.sites.map((s) => this.toXY(s.lon, s.lat));
+    for (const [x, y] of spots) taken.push([x - 19, y - 19, x + 19, y + 19]);
+    // towns: the name goes on its usual side, or the other if that is taken; a dot alone if neither is clear
+    ctx.font = PLACE;
+    const towns = [];
+    for (const [name, lat, lon, side] of PLACES) {
+      const [x, y] = this.toXY(lon, lat);
+      if (y < 12 || y > ch - 12 || x < 4 || x > cw - 4) continue;
+      const wd = ctx.measureText(name).width;
+      const box = (sd) => (sd === 'left' ? [x - 11 - wd, y - 8, x + 5, y + 8] : [x - 5, y - 8, x + 11 + wd, y + 8]);
+      const fits = (q) => q[0] >= 2 && q[2] <= cw - 2 && free(q);
+      const other = side === 'left' ? 'right' : 'left', at = fits(box(side)) ? side : fits(box(other)) ? other : null;
+      towns.push([name, x, y, at]);
+      taken.push(at ? box(at) : [x - 5, y - 5, x + 5, y + 5]);
+    }
+    // dive-site labels: to the right of the mark, or to the left if the right is taken or off the chart
+    this.sites.forEach((s, i) => {
+      const [x, y] = spots[i], m = this.marks[i], tag = m.querySelector('.tag');
+      m.style.left = `${x}px`; m.style.top = `${y}px`;
+      const tw = tag.offsetWidth, th = tag.offsetHeight;
+      const right = [x + 20, y - 12, x + 26 + tw, y - 6 + th], left = [x - 26 - tw, y - 12, x - 20, y - 6 + th];
+      const offRight = right[2] > cw - 6, goLeft = (offRight || !free(right)) && (offRight || (left[0] >= 6 && free(left)));
+      m.classList.toggle('left', goLeft);
+      taken.push(goLeft ? left : right);
+    });
+    // names on the water run at a slant, so each takes a row of small boxes along its length. One that does
+    // not fit is slid along its own line, then set smaller, then left off.
+    const seas = [];
+    for (const [text, lon, lat, size0, rot, spacing0] of SEAS) {
+      const [x0, y0] = this.toXY(lon, lat), ux = Math.cos(rot), uy = Math.sin(rot);
+      place: for (const k of [1, 0.82, 0.66]) {
+        const size = size0 * k, spacing = spacing0 * k;
+        ctx.save();
+        ctx.font = `italic ${size}px ${SERIF}`;
+        if ('letterSpacing' in ctx) ctx.letterSpacing = `${spacing}px`;
+        const half = ctx.measureText(text).width / 2 + 4, r = size * 0.62, reach = half * ux + r + 4;
+        ctx.restore();
+        for (const slide of [0, -18, 18, -36, 36]) {
+          const x = Math.max(reach, Math.min(cw - reach, x0 + ux * slide)), y = y0 + uy * (x - x0) / ux, boxes = [];
+          for (let t = -half; t <= half; t += r) boxes.push([x + ux * t - r, y + uy * t - r, x + ux * t + r, y + uy * t + r]);
+          if (!boxes.every((q) => q[0] >= 0 && q[2] <= cw && q[1] >= 0 && q[3] <= ch && free(q))) continue;
+          taken.push(...boxes); seas.push([text, x, y, size, rot, spacing]);
+          break place;
+        }
+      }
+    }
+    // scale bar
+    const km = v.mPerPx > 80 ? 10 : 5, len = (km * 1000) / v.mPerPx, sx = cw - 28 - len, sy = ch - 30;
+    taken.push([sx - 8, sy - 24, sx + len + 8, sy + 8]);
+
+    // 4. graticule every six minutes of arc. Longitudes are named along the foot, latitudes down both sides.
     ctx.strokeStyle = 'rgba(35, 50, 58, 0.16)'; ctx.lineWidth = 1;
     ctx.fillStyle = 'rgba(35, 50, 58, 0.7)';
-    ctx.font = '10px "B612 Mono", ui-monospace, Menlo, monospace';
+    ctx.font = MONO;
+    ctx.textBaseline = 'bottom';
     const dm = (deg, pos, neg) => { const a = Math.abs(deg) + 1e-9, d = Math.floor(a), m = Math.round((a - d) * 60); return `${d}°${String(m).padStart(2, '0')}′${deg >= 0 ? pos : neg}`; };
+    const label = (text, x, y, align) => {
+      const wd = ctx.measureText(text).width, x0 = align === 'right' ? x - wd : x, q = [x0 - 3, y - 13, x0 + wd + 3, y + 1];
+      if (q[0] < 0 || q[2] > cw || !free(q)) return;
+      ctx.textAlign = align; ctx.fillText(text, x, y); taken.push(q);
+    };
     ctx.beginPath();
     for (let lon = Math.ceil(v.lonW * 10) / 10; lon < v.lonW + v.dLon; lon += 0.1) {
       const [x] = this.toXY(lon, 0);
-      ctx.moveTo(Math.round(x) + 0.5, 0); ctx.lineTo(Math.round(x) + 0.5, ch);
-      ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-      ctx.fillText(dm(lon, 'E', 'W'), x + 4, ch - 5);
+      const lx = Math.round(x) + 0.5;
+      ctx.moveTo(lx, 0);
+      if (lx > sx - 8 && lx < sx + len + 8) { ctx.lineTo(lx, sy - 24); ctx.moveTo(lx, sy + 8); }      // not through the scale bar
+      ctx.lineTo(lx, ch);
+      label(dm(lon, 'E', 'W'), x + 4, ch - 5, 'left');
     }
     for (let lat = Math.ceil((v.latN - v.dLat) * 10) / 10; lat < v.latN; lat += 0.1) {
       const [, y] = this.toXY(0, lat);
       ctx.moveTo(0, Math.round(y) + 0.5); ctx.lineTo(cw, Math.round(y) + 0.5);
-      ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
-      ctx.fillText(dm(lat, 'N', 'S'), cw - 8, y - 3);
+      if (y < 16) continue;
+      label(dm(lat, 'N', 'S'), cw - 8, y - 3, 'right');
+      label(dm(lat, 'N', 'S'), 8, y - 3, 'left');
     }
     ctx.stroke();
 
-    // 4. soundings, kept clear of the title block
-    ctx.font = 'italic 11px "Libre Caslon Text", Georgia, serif';
+    // 5. soundings, on a loose grid. One that would land on a name or a mark moves to the nearest clear water.
+    ctx.font = `italic 11px ${SERIF}`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(35, 50, 58, 0.62)';
-    const step = 92;
+    const step = 92, TRY = [[0, 0], [-26, 0], [26, 0], [0, -22], [0, 22], [-30, -20], [30, 20], [30, -20], [-30, 20]];
     for (let yy = step * 0.6, row = 0; yy < ch - 26; yy += step, row++) for (let xx = step * (row % 2 ? 0.5 : 1); xx < cw - 30; xx += step) {
-      const e = E[Math.min(h - 1, Math.round(yy * scale)) * w + Math.min(w - 1, Math.round(xx * scale))];
-      if (e < -3) ctx.fillText(metres(-e), xx, yy);
+      for (const [ox, oy] of TRY) {
+        const px = xx + ox, py = yy + oy;
+        if (px < 16 || px > cw - 16 || py < 12 || py > ch - 12) continue;
+        const e = E[Math.min(h - 1, Math.round(py * scale)) * w + Math.min(w - 1, Math.round(px * scale))];
+        if (e >= -3) continue;
+        const text = metres(-e), hw = ctx.measureText(text).width / 2 + 5, q = [px - hw, py - 9, px + hw, py + 9];
+        if (q[0] < 4 || q[2] > cw - 4 || !free(q)) continue;
+        ctx.fillText(text, px, py); taken.push(q);
+        break;
+      }
     }
 
-    // 5. names: water in italics, places on land upright
-    const water = (text, lon, lat, size, rot, spacing) => {
-      const [x, y] = this.toXY(lon, lat);
+    // 6. names: water in italics, places on land upright
+    for (const [text, x, y, size, rot, spacing] of seas) {
       ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
-      ctx.font = `italic ${size}px "Libre Caslon Text", Georgia, serif`;
+      ctx.font = `italic ${size}px ${SERIF}`;
       if ('letterSpacing' in ctx) ctx.letterSpacing = `${spacing}px`;
       ctx.fillStyle = 'rgba(40, 78, 110, 0.78)';
       ctx.textAlign = 'center';
       ctx.fillText(text, 0, 0);
       ctx.restore();
-    };
-    water('Monterey Bay', -121.945, 36.872, 25, 0, 7);
-    water('Monterey Canyon', -122.165, 36.742, 19, -0.3, 5);
-    ctx.font = '12px "B612", "Avenir Next", sans-serif';
-    for (const [name, lat, lon, side] of PLACES) {
-      const [x, y] = this.toXY(lon, lat);
-      if (y < 12 || y > ch - 12) continue;
+    }
+    ctx.font = PLACE;
+    for (const [name, x, y, side] of towns) {
       ctx.fillStyle = '#23323a';
       ctx.beginPath(); ctx.arc(x, y, 2.6, 0, 6.3); ctx.fill();
+      if (!side) continue;
       ctx.textAlign = side === 'left' ? 'right' : 'left';
       ctx.fillText(name, x + (side === 'left' ? -8 : 8), y);
     }
 
-    // 6. scale bar
-    const km = v.mPerPx > 80 ? 10 : 5, len = (km * 1000) / v.mPerPx, sx = cw - 28 - len, sy = ch - 30;
+    // 7. scale bar
     ctx.strokeStyle = '#23323a'; ctx.fillStyle = '#23323a'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(sx, sy - 5); ctx.lineTo(sx, sy); ctx.lineTo(sx + len, sy); ctx.lineTo(sx + len, sy - 5); ctx.moveTo(sx + len / 2, sy); ctx.lineTo(sx + len / 2, sy - 4); ctx.stroke();
-    ctx.font = '10px "B612 Mono", ui-monospace, Menlo, monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.font = MONO; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
     ctx.fillText(`${km} km`, sx + len / 2, sy - 7);
-
-    this.sites.forEach((s, i) => {
-      const [x, y] = this.toXY(s.lon, s.lat), m = this.marks[i];
-      m.style.left = `${x}px`; m.style.top = `${y}px`;
-      // a label that would run off the chart's right edge sits to the left of its mark instead
-      const tag = m.querySelector('.tag');
-      m.classList.toggle('left', x + 22 + tag.offsetWidth > this.map.clientWidth - 6);
-    });
   }
 }

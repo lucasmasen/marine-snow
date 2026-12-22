@@ -140,7 +140,7 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
 .site-mark .tag { position: absolute; left: 22px; top: -9px; white-space: nowrap; font: italic 15px/1.2 var(--serif); color: var(--magenta); pointer-events: none; text-shadow: 0 0 3px var(--paper), 0 0 3px var(--paper), 0 0 6px var(--paper); }
 .site-mark .tag small { display: block; font: 11px/1.3 var(--mono); }
 .site-mark.left .tag { left: auto; right: 22px; text-align: right; }
-.site-mark.done .tag::after { content: " \2713"; font-style: normal; }
+.site-mark.done .tag .name::after { content: " \2713"; font-style: normal; }
 
 .cartouche { position: relative; padding: clamp(20px, 3vw, 40px) clamp(20px, 2.6vw, 36px) 18px; display: flex; flex-direction: column; overflow-y: auto; min-height: 0; }
 .cartouche h1 { margin: 0; font: italic 400 clamp(46px, 5.4vw, 84px)/0.92 var(--serif); letter-spacing: -0.015em; color: #152a35; }
