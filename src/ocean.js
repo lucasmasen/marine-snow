@@ -197,6 +197,20 @@ export function waterOptics(depth, altitude = 1e9) {
   return { a, b, c: [a[0] + b, a[1] + b, a[2] + b] };
 }
 
+// All the water between a depth and the surface, averaged: how fast daylight fades in it (k, per
+// metre, rgb) and how fast a narrow beam does (c). The surface is seen through every metre of that
+// water, the murky green top layer included, and not only through the clear water at the eye.
+const _colE = [0, 0, 0];
+export function columnAbove(depth, out = { k: [0, 0, 0], c: [0, 0, 0] }) {
+  const z = Math.max(0.5, depth), E = downwellingAt(z, _colE), N = 24;
+  for (let i = 0; i < 3; i++) { out.k[i] = Math.log(SUN_E0[i] / E[i]) / z; out.c[i] = 0; }
+  for (let j = 0; j < N; j++) {
+    const c = waterOptics(((j + 0.5) / N) * z).c;
+    for (let i = 0; i < 3; i++) out.c[i] += c[i] / N;
+  }
+  return out;
+}
+
 export const ZONES = [
   { name: 'Sunlight zone', top: 0, bottom: 200 },
   { name: 'Twilight zone', top: 200, bottom: 1000 },

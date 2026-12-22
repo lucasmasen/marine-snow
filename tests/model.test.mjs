@@ -63,6 +63,24 @@ test('water gets colder, denser and darker with depth', () => {
   assert.ok(o.a[0] > o.a[1] && o.a[1] > o.a[2], 'red is absorbed first, blue last');
 });
 
+test('the water above a depth, averaged, is the water daylight and a beam really came through', () => {
+  for (const d of [3, 30, 60, 120]) {
+    const col = ocean.columnAbove(d), E = ocean.downwellingAt(d);
+    for (let i = 0; i < 3; i++) {
+      // fading at the column's rate over the whole depth gives back the daylight model exactly
+      assert.ok(Math.abs(ocean.SUN_E0[i] * Math.exp(-col.k[i] * d) / E[i] - 1) < 1e-9, `daylight at ${d} m, channel ${i}`);
+      // a beam always fades at least as fast as the glow, and the murky top layer counts against a deep eye
+      assert.ok(col.c[i] > col.k[i] * 0.95, `beam against glow at ${d} m, channel ${i}`);
+      assert.ok(col.c[i] >= ocean.waterOptics(d).c[i] - 1e-9, `column against the water at the eye, ${d} m, channel ${i}`);
+    }
+  }
+  const top = ocean.columnAbove(0), here = ocean.waterOptics(0.25);
+  for (let i = 0; i < 3; i++) assert.ok(Math.abs(top.c[i] - here.c[i]) < 0.002, 'just under the surface the column is the water at the eye');
+  // looking up from 60 m, blue has lost more than green on the way down: the surface must not glow blue
+  const deep = ocean.columnAbove(60);
+  assert.ok(deep.k[2] > deep.k[1], 'the column takes more blue than green');
+});
+
 test('the eye settles toward green water without changing how bright it is', () => {
   const apply = (m, v) => [0, 1, 2].map((r) => m[r * 3] * v[0] + m[r * 3 + 1] * v[1] + m[r * 3 + 2] * v[2]);
   const lum = (v) => 0.2126729 * v[0] + 0.7151522 * v[1] + 0.072175 * v[2];

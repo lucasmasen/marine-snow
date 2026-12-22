@@ -419,12 +419,41 @@ uniform vec3 uGlow;      // daylight the water sends back toward the eye, before
 uniform vec3 uFade;      // how fast that glow fades along a level line of sight
 uniform vec3 uKd;        // how fast daylight fades with depth
 uniform float uScat;
+uniform vec3 uExt;       // how fast a narrow beam fades in the water at the eye: what the water pass will take off
+uniform vec3 uColK;      // how fast daylight fades, averaged over all the water between the eye and the surface
+uniform vec3 uColC;      // how fast a narrow beam fades, averaged over the same water
+uniform float uShow;     // 1 while the surface can still be made out, falling to 0 by the depth it is put away at
 varying vec3 vWorld;
 // How much light gets out through a facet, given the sine of the angle it would leave at. It falls
 // to nothing at the critical angle (sine of 1), where the surface becomes a mirror of the deep.
 float leak(float sinT) {
   float c = sqrt(max(1.0 - sinT * sinT, 0.0));
   return 1.0 - (0.02 + 0.98 * pow(1.0 - c, 5.0));
+}
+// A patch of sea from below, facing n and seen along vdir: sky where light leaks through it, a mirror
+// of the water where none can. w is how far the ripples too small to draw tip its facets either side
+// of the critical angle; the sun is a disc of sharpness sunPow and strength sunGain. With soft above
+// zero the edge of the window is not a line at all but a blur that wide (in the sine of the angle).
+vec3 underside(vec3 vdir, vec3 n, float w, float soft, float sunPow, float sunGain, float glare) {
+  float cosI = clamp(dot(vdir, -n), 0.0, 1.0);
+  float sinT = 1.333 * sqrt(1.0 - cosI * cosI);
+  float through = soft > 0.0
+    ? 0.975 * (1.0 - smoothstep(0.975 - 1.9 * soft, 0.975 + 1.9 * soft, sinT))
+    : 0.25 * leak(sinT - w) + 0.5 * leak(sinT) + 0.25 * leak(sinT + w);
+  vec3 refr = refract(vdir, n, 1.333);
+  if (dot(refr, refr) < 0.5) refr = normalize(vec3(vdir.x, 0.03, vdir.z));   // past the critical angle: skimming the sea
+  float up = clamp(refr.y, 0.0, 1.0);
+  vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(up, 0.6));
+  float s = max(dot(refr, uSunDir), 0.0);
+  sky += vec3(1.0, 0.96, 0.88) * (pow(s, sunPow) * sunGain + pow(s, 40.0) * glare);
+  // Where no sky gets through, the surface is a mirror, and what it mirrors is the water under it.
+  // A facet that throws the eye's line out level shows water as bright as the water ahead; one that
+  // throws it down shows the darker deep. So the mirror is rippled silk, not one flat colour, and it
+  // runs into the open water at the horizon without a seam. (It used to be the straight-down colour
+  // everywhere: half as bright as the water it met, which drew a line across the picture.)
+  vec3 back = reflect(vdir, n);
+  vec3 deep = uGlow / (uFade + uKd * clamp(-back.y, 0.0, 1.0));
+  return mix(deep, sky, through);
 }
 void main() {
   vec2 p = vWorld.xz;
@@ -436,6 +465,7 @@ void main() {
   // breeze. Two or three equal trains, as before, cross in a lattice that looks like camouflage.
   vec2 g = vec2(0.0);       // slope of the sea here
   float lost = 0.0;         // slope the pixel cannot show, kept as roughness
+  float rough = 0.0;        // all the slope there is, shown or not
   float k = 0.32;
   for (int i = 0; i < 16; i++) {
     float fi = float(i);
@@ -455,34 +485,39 @@ void main() {
     float ph = along + bend + u3 * 6.2832 + uTime * sqrt(9.81 * k);
     g += (dir + perp * (0.3 * cos(bendAt))) * (cos(ph) * steep * keep);
     lost += 0.5 * steep * steep * (1.0 - keep * keep);
+    rough += 0.5 * steep * steep;
     k *= 1.5;
   }
   vec3 n = normalize(vec3(-g.x, -1.0, -g.y));          // facing down, toward the diver
   vec3 vdir = normalize(vWorld - cameraPosition);        // travelling up
-  float cosI = clamp(dot(vdir, -n), 0.0, 1.0);
-  float sinT = 1.333 * sqrt(1.0 - cosI * cosI);
-  // the ripples a pixel cannot show still tip some of its facets either side of the critical angle
-  float w = 1.2 * sqrt(lost);
-  float through = 0.25 * leak(sinT - w) + 0.5 * leak(sinT) + 0.25 * leak(sinT + w);
-  vec3 refr = refract(vdir, n, 1.333);
-  if (dot(refr, refr) < 0.5) refr = normalize(vec3(vdir.x, 0.03, vdir.z));   // past the critical angle: skimming the sea
-  float up = clamp(refr.y, 0.0, 1.0);
-  vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(up, 0.6));
-  float s = max(dot(refr, uSunDir), 0.0);
-  sky += vec3(1.0, 0.96, 0.88) * (pow(s, 600.0) * 900.0 + pow(s, 40.0) * 6.0);
-  // Where no sky gets through, the surface is a mirror, and what it mirrors is the water under it.
-  // A facet that throws the eye's line out level shows water as bright as the water ahead; one that
-  // throws it down shows the darker deep. So the mirror is rippled silk, not one flat colour, and it
-  // runs into the open water at the horizon without a seam. (It used to be the straight-down colour
-  // everywhere: half as bright as the water it met, which drew a line across the picture.)
-  vec3 back = reflect(vdir, n);
-  vec3 deep = uGlow / (uFade + uKd * clamp(-back.y, 0.0, 1.0));
-  // The water pass fades whatever it is handed at the rate a narrow beam fades. That is right for
-  // the outline of a thing, and wrong for a sheet of light as wide as the sea: what scatters out of
-  // one line of sight is made up from the lines beside it, so a broad glow fades only as fast as
-  // the water absorbs it. Hand over that much more, or the mirror goes dark in the middle distance.
-  float far = min(length(vWorld - cameraPosition), 60.0);
-  gl_FragColor = vec4(min(mix(deep, sky, through) * exp(0.82 * uScat * far), vec3(3.0e4)), 1.0);
+  // the sea as it is, wave by wave
+  float dist = length(vWorld - cameraPosition), far = min(dist, 60.0);
+  vec3 seen = underside(vdir, n, 1.2 * sqrt(lost), 0.0, 600.0, 900.0, 6.0);
+  // and the same sea with its waves averaged away: a level sheet, all its slope turned to roughness,
+  // the sun's disc spread into the patch of glitter the waves make of it (the same light, wider).
+  // Averaged over the waves, the rim of the window onto the sky is a soft band, and the water between
+  // blurs it further the more of it there is: from deep down there is no rim, only light overhead.
+  float soft = length(vec2(0.75 * sqrt(rough), 0.04 * uColC.g * far));
+  vec3 calm = underside(vdir, vec3(0.0, -1.0, 0.0), 0.0, soft, 33.0, 55.0, 0.0);
+  // The water pass fades whatever it is handed at the rate a narrow beam fades in the water at the eye.
+  // That is right for the outline of a thing. Two things about the surface it cannot know:
+  // - A sheet of light as wide as the sea does not fade like a beam. What scatters out of one line of
+  //   sight is made up from the lines beside it, so the broad glow fades only as daylight does: and
+  //   through all the water it crossed, the green layer at the top included, not just the clear water
+  //   round a deep eye. (Faded by the water at the eye alone, the surface shone violet-blue from 100 m.)
+  // - The waves are outlines, and do fade like a beam, through that same water. From 60 m down they are
+  //   gone and only the glow is left. (They used to be carried as far as the glow, and showed from 120 m.)
+  // So the glow and the waves are handed over separately, each with what the water pass will get wrong
+  // put right in advance. Where that means handing over more (near the surface, where the water at the
+  // eye is the murkiest there is) it is done for 60 m of water and no further, or a level look along
+  // the sea would ask for more light than there are numbers for. Where it means handing over less (a
+  // deep eye in clear water under a murky lid) it is done all the way.
+  vec3 moreK = uExt - uColK, moreC = uExt - uColC;
+  vec3 glow = calm * exp(min(moreK * dist, moreK * far));
+  vec3 waves = (seen - calm) * exp(min(moreC * dist, moreC * far));
+  // Far down, the last of this light is handed to the water's own glow before the sheet is put away,
+  // so nothing winks out as the sub sinks past that depth.
+  gl_FragColor = vec4(clamp(glow + waves, vec3(0.0), vec3(3.0e4)) * uShow, 1.0);
 }
 `;
 

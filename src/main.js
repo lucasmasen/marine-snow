@@ -73,7 +73,7 @@ const surface = new THREE.Mesh(
       uTime: W.uTime, uSunDir: { value: SUN_DIR },
       uSkyZenith: { value: new THREE.Vector3(1.6, 3.4, 7.5) }, uSkyHorizon: { value: new THREE.Vector3(7, 9, 11) },
       uGlow: { value: new THREE.Vector3() }, uFade: { value: new THREE.Vector3(1, 1, 1) }, uKd: { value: new THREE.Vector3() },
-      uScat: W.uScat,
+      uScat: W.uScat, uExt: W.uExt, uColK: { value: new THREE.Vector3() }, uColC: { value: new THREE.Vector3() }, uShow: { value: 1 },
     },
   }));
 surface.rotation.x = Math.PI / 2;
@@ -362,7 +362,7 @@ function placeCamera() {
 }
 
 let last = performance.now(), fpsT = 0, fpsN = 0, fps = 0;
-const _Ed = [0, 0, 0], _Kd = [0, 0, 0];
+const _Ed = [0, 0, 0], _Kd = [0, 0, 0], _col = { k: [0, 0, 0], c: [0, 0, 0] };
 
 let perfT = 0, perfN = 0, perfBase = null, perfLocked = false;
 let lastDpr = window.devicePixelRatio;
@@ -468,6 +468,11 @@ function tick(dt) {
     top.uFade.value.setComponent(i, opt.a[i] + 0.18 * opt.b);
     top.uKd.value.setComponent(i, _Kd[i]);
   }
+  // and what its light has come down through to reach the eye
+  ocean.columnAbove(depth, _col);
+  top.uColK.value.fromArray(_col.k); top.uColC.value.fromArray(_col.c);
+  const sink = Math.min(1, Math.max(0, (depth - 100) / 60));
+  top.uShow.value = 1 - sink * sink * (3 - 2 * sink);
   W.uCaus.value.set(SUN_W.x / SUN_W.y, SUN_W.z / SUN_W.y, W.uTime.value, Math.max(0, 1 - depth / 45));
 
   G.model.updateLamps(s.lights, dt, s.battery > 0);
