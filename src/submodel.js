@@ -309,6 +309,49 @@ function roundedBlock(w, h, d, r, mat) {
   return new THREE.Mesh(soften(g), mat);
 }
 
+// One skin over a stack of oval sections, each [height, half-width, half-depth], lowest first; `ahead(y)`
+// is how far forward (z) the section at that height stands. The sections are joined by a smooth curve
+// and the top is closed. A trunk is one of these.
+export function skinOver(rings, ahead = () => 0, seg = 20) {
+  const line = new THREE.CatmullRomCurve3(rings.map(([y, a, b]) => new THREE.Vector3(a, y, b))).getPoints(rings.length * 3);
+  const pos = [], idx = [], n = line.length;
+  for (const c of line) for (let k = 0; k < seg; k++) {
+    const th = (k / seg) * Math.PI * 2;
+    pos.push(Math.cos(th) * c.x, c.y, Math.sin(th) * c.z + ahead(c.y));
+  }
+  for (let j = 0; j < n - 1; j++) for (let k = 0; k < seg; k++) {
+    const p0 = j * seg + k, p1 = p0 + seg, p2 = j * seg + (k + 1) % seg, p3 = p2 + seg;
+    idx.push(p0, p1, p2, p2, p1, p3);
+  }
+  const top = pos.length / 3, last = line[n - 1];
+  pos.push(0, last.y + 0.004, ahead(last.y));
+  for (let k = 0; k < seg; k++) idx.push((n - 1) * seg + k, top, (n - 1) * seg + (k + 1) % seg);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g.toNonIndexed();
+}
+
+// Where someone is looking `t` seconds into the dive: [how far the head is turned, how far it nods],
+// radians. `gaze` is the short list of things they look at, the first of them nearly half the time, and
+// `every` is how many seconds they give each. The head takes most of a second to swing from one to the
+// next, then holds, and is never quite still: it rides the breath. `who` puts each person out of step
+// with the others. (Three heads that never moved in a whole dive were three shop dummies.)
+export function gazeAt(gaze, every, t, who = 0) {
+  if (gaze.length < 2) return [gaze[0][0], gaze[0][1]];
+  const pick = (slot) => {
+    const h = Math.abs(Math.sin((slot + 1) * 12.9898 + who * 78.233) * 43758.5453) % 1;
+    return gaze[h < 0.45 ? 0 : 1 + Math.min(gaze.length - 2, Math.floor((h - 0.45) / 0.55 * (gaze.length - 1)))];
+  };
+  const u = t / every + who * 0.37, slot = Math.floor(u), into = (u - slot) * every;      // seconds into this look
+  const a = pick(slot - 1), b = pick(slot), k = Math.min(1, into / 0.9), e = k * k * (3 - 2 * k);
+  return [a[0] + (b[0] - a[0]) * e + 0.008 * Math.sin(t * 0.43 + who), a[1] + (b[1] - a[1]) * e + 0.012 * Math.sin(t * 1.5 + who * 2.1)];
+}
+
+// The head turns on the top of the neck, this far below and behind its middle.
+const NECK_UP = 0.08, NECK_BACK = 0.012;
+
 // A seated crew member, built around the hip point. Forward is -Z and the person's right is +X.
 // Every part comes back tinted, so the whole crew is one mesh. `p` says who this is: how tall and
 // broad, how far they lean, what they wear, their hair, where each elbow and wrist is, and where
@@ -344,12 +387,12 @@ function seatedPerson(p) {
   };
   const { tall, broad, lean } = p;
   const sh = 0.44 * tall, shZ = lean;                   // shoulder height, and how far ahead of the hips they are
-  // trunk: waist, chest, and a rounded top where the shoulders are; the hips are in the trousers
-  const trunk = new THREE.CylinderGeometry(0.15, 0.125, sh - 0.02, 14, 3);
-  trunk.scale(1.12 * broad, 1, 0.66);
-  trunk.applyMatrix4(new THREE.Matrix4().makeShear(0, 0, 0, lean / (sh - 0.02), 0, 0));   // z follows y
-  trunk.translate(0, (sh - 0.02) / 2, lean / 2);
-  add(p.top, trunk, ball([0, sh - 0.035, shZ], 0.15, 1.34 * broad, 0.46, 0.68));
+  // trunk: one skin from the waist up over the ribs and the shoulders and in to the collar; the hips are
+  // in the trousers. (It was a drum with a flattened ball on top for shoulders, and the rim of the drum
+  // showed through the ball as a crease right round the chest, like the edge of a bib.)
+  add(p.top, skinOver([[0, 0.136 * broad, 0.086], [0.1 * tall, 0.139 * broad, 0.089], [0.22 * tall, 0.156 * broad, 0.098], [sh - 0.1, 0.177 * broad, 0.104],
+    [sh - 0.045, 0.19 * broad, 0.1], [sh - 0.012, 0.166 * broad, 0.088], [sh + 0.012, 0.106 * broad, 0.07], [sh + 0.026, 0.06, 0.056]],
+  (y) => lean * Math.min(1, Math.max(0, y / (sh - 0.02)))));
   add(p.legs, ball([0, 0.02, 0.01], 0.135, 1.1 * broad, 0.7, 0.8));
   for (const sx of [-1, 1]) {
     const [elbow, wrist] = p.arms[sx < 0 ? 0 : 1];
@@ -371,12 +414,13 @@ function seatedPerson(p) {
     boot.translate(ankle[0], ankle[1] - 0.025, ankle[2] - 0.045);
     add(0x1b1a19, boot);
   }
-  // collar, neck and head; the head turns and nods on its own
+  // collar, neck and head. The head is its own piece, built about the top of the neck, the point it
+  // turns on, and comes back apart from the body (out.head, out.neck) so that it can turn and nod.
   add(p.top, limb([0, sh - 0.01, shZ], [0, sh + 0.035, shZ - 0.004], 0.062, 0.05));
   add(p.skin, limb([0, sh + 0.01, shZ - 0.004], [0, sh + 0.1, shZ - 0.012], 0.044, 0.042));
   const headAt = new THREE.Vector3(0, sh + 0.185, shZ - 0.02);
-  const hm = new THREE.Matrix4().compose(headAt, new THREE.Quaternion().setFromEuler(new THREE.Euler(p.nod, p.look, 0, 'YXZ')), one);
-  const onHead = (hex, ...geos) => { for (const g of geos) out.push(tint(g.applyMatrix4(hm), hex)); };
+  const head = [];
+  const onHead = (hex, ...geos) => { for (const g of geos) head.push(tint(g.translate(0, NECK_UP, -NECK_BACK), hex)); };
   onHead(p.skin, ball([0, 0, 0], 0.092, 0.86, 1.1, 0.98), ball([0, -0.047, -0.021], 0.062, 0.88, 0.95, 1.0),   // skull, jaw
     ball([0, -0.02, -0.087], 0.013, 0.85, 1.45, 1), ball([-0.08, -0.012, 0.005], 0.02, 0.5, 1.3, 0.9), ball([0.08, -0.012, 0.005], 0.02, 0.5, 1.3, 0.9));
   // a face: without eyes, brows and a mouth it is an egg
@@ -432,6 +476,8 @@ function seatedPerson(p) {
     const clip = new THREE.BoxGeometry(0.07, 0.012, 0.022); clip.translate(0, 0.01, -0.118);
     add(0x7d8086, place(clip));
   }
+  out.head = head;
+  out.neck = new THREE.Vector3(headAt.x, headAt.y - NECK_UP, headAt.z + NECK_BACK);
   return out;
 }
 
@@ -1108,17 +1154,20 @@ export function buildSub() {
   // flying it from a hand controller, one scientist leaning forward to watch the seabed, the other
   // keeping the dive log. Different people, dressed for the cold, each doing their own job.
   const people = [
-    { x: 0, z: 0.22, turn: 0, look: 0, nod: -0.1, tall: 1, broad: 1.02, lean: -0.07,
+    { x: 0, z: 0.22, turn: 0, tall: 1, broad: 1.02, lean: -0.07,
+      gaze: [[0, -0.1], [0, -0.4], [0.5, -0.16], [-0.5, -0.14], [0.14, 0.1], [-0.2, -0.3]], every: 5.3,      // ahead; the controller; out to port, to starboard; up at the light bar; the console
       top: 0x1d3552, legs: 0x1d3552, skin: 0xb98c6f, hair: 0x17140f, style: 'crop', headset: true, holds: 'controller',
       arms: [[[-0.225, 0.185, -0.11], [-0.075, 0.2, -0.31]], [[0.225, 0.185, -0.11], [0.075, 0.2, -0.31]]] },
-    { x: -0.46, z: -0.12, turn: 0.3, look: 0.55, nod: -0.3, tall: 1.04, broad: 1.08, lean: -0.2,
+    { x: -0.46, z: -0.12, turn: 0.3, tall: 1.04, broad: 1.08, lean: -0.2,
+      gaze: [[0.55, -0.3], [0.2, -0.36], [0.8, -0.2], [-0.25, -0.34], [-0.7, -0.08], [0.5, -0.05]], every: 6.7,      // the seabed out to port; ahead; further aft; the basket; across to the others; the water
       top: 0x8f3a27, legs: 0x2b2e34, skin: 0x8a5a3e, hair: 0x14110e, style: 'beanie', hat: 0x3d6f93,
       arms: [[[-0.165, 0.215, -0.25], [-0.04, 0.2, -0.47]], [[0.165, 0.215, -0.25], [0.04, 0.2, -0.47]]] },
-    { x: 0.46, z: -0.12, turn: -0.25, look: -0.12, nod: -0.42, tall: 0.94, broad: 0.9, lean: -0.04,
+    { x: 0.46, z: -0.12, turn: -0.25, tall: 0.94, broad: 0.9, lean: -0.04,
+      gaze: [[-0.12, -0.42], [-0.55, -0.16], [0.1, -0.2], [0.6, -0.1], [-0.1, -0.5], [-0.3, 0.05]], every: 7.9,      // the dive log; out to starboard; ahead; across to the pilot; the log again; up
       top: 0x6b7784, legs: 0x33415c, skin: 0xd0a98f, hair: 0x6a3f22, style: 'tied', holds: 'board',
       arms: [[[-0.2, 0.17, -0.06], [-0.11, 0.21, -0.25]], [[0.2, 0.18, -0.08], [0.07, 0.25, -0.24]]] },
   ];
-  const crew = [];
+  const crew = [], heads = [];
   for (const st of people) {
     const seat = roundedBlock(0.4, 0.5, 0.14, 0.05, seatMat);
     seat.position.set(sphereC.x + st.x, sphereC.y - 0.2, sphereC.z + st.z + 0.2);
@@ -1126,7 +1175,12 @@ export function buildSub() {
     const m = new THREE.Matrix4().compose(
       new THREE.Vector3(sphereC.x + st.x, sphereC.y - 0.37, sphereC.z + st.z + 0.06),
       new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), st.turn), new THREE.Vector3(1, 1, 1));
-    for (const g of seatedPerson(st)) crew.push(g.applyMatrix4(m));
+    const parts = seatedPerson(st);
+    for (const g of parts) crew.push(g.applyMatrix4(m));
+    const head = new THREE.Mesh(merge(parts.head), crewMat);
+    head.position.copy(parts.neck).applyMatrix4(m);
+    cabin.add(head);
+    heads.push({ mesh: head, turn: st.turn, gaze: st.gaze, every: st.every });
   }
   cabin.add(new THREE.Mesh(merge(crew), crewMat));
   const consoleMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.004, 0.011, 0.01) });
@@ -1219,6 +1273,15 @@ export function buildSub() {
       L.updateMatrixWorld(true); L.target.updateMatrixWorld(true);
       W.uLampPos.value[i].copy(f.uPos); W.uLampDir.value[i].copy(f.uDir); W.uLampCol.value[i].copy(f.uCol); W.uLampCone.value[i].copy(f.uCone);
       W.uLampBack.value[i] = f.uBack;
+    },
+
+    // The crew look about them: each head goes from one thing to the next in its own time (gazeAt).
+    heads,
+    crewLife(t) {
+      heads.forEach((h, i) => {
+        const [look, nod] = gazeAt(h.gaze, h.every, t, i);
+        h.mesh.rotation.set(nod, h.turn + look, 0, 'YXZ');
+      });
     },
 
     spinProps(thr, dt) {

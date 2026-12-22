@@ -537,6 +537,7 @@ function tick(dt) {
   renderer.maxExposure = G.view === 'pilot' || !(G.model._level > 0.02) ? eyeLimit('pilot', G.model._level)
     : eyeLimit(G.view, G.model._level, litReach(env.heightAt, s.x, s.y, s.z, s.yaw));
   G.model.spinProps({ fwd: s.thrF, yaw: s.thrY, vert: s.thrV, side: s.thrS }, dt);
+  G.model.crewLife(W.uTime.value);
   G.model.setWeights(s.descentWeights, s.ascentWeights);
 
   const su = snow.material.uniforms;

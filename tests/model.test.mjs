@@ -19,7 +19,7 @@ import { profileScale } from '../src/screens.js';
 import { siltDepth, flipper, WORM_CLUSTERS } from '../src/targets.js';
 import { orbitElevation, FLASH, flashFor, flashStop, EYE, eyeLimit, litReach, HAZE, hazeShare } from '../src/camera.js';
 import * as THREE from '../vendor/three.module.js';
-import { bakeWear, buildSub, LAMPS, FLASH_POS } from '../src/submodel.js';
+import { bakeWear, buildSub, LAMPS, FLASH_POS, skinOver, gazeAt } from '../src/submodel.js';
 import { W } from '../src/water.js';
 import { combJelly, vampireSquid, VAMPIRE, tubeWorm } from '../src/creatures.js';
 
@@ -834,4 +834,70 @@ test('the worms on the container: eight clusters from one worm to a tangle, no t
   const src = readFileSync(path.join(DATA, '..', 'src', 'targets.js'), 'utf8');
   assert.match(src, /onBox\(list, n, 0\.62, reach, true, 0\.62, settled\)/);
   assert.match(src, /for \(const \[count, seed, n\] of WORM_CLUSTERS\)/);
+});
+
+test('the crew: a trunk in one smooth skin, and heads that look from one thing to the next, each in its own time', () => {
+  // the trunk: every face looks outward, it widens to the shoulders and closes in to the collar with no rim or step, and it is closed on top
+  const lean = (y) => -0.1 * Math.min(1, y / 0.42);
+  const g = skinOver([[0, 0.136, 0.086], [0.1, 0.139, 0.089], [0.22, 0.156, 0.098], [0.34, 0.177, 0.104], [0.395, 0.19, 0.1], [0.428, 0.166, 0.088], [0.452, 0.106, 0.07], [0.466, 0.06, 0.056]], lean);
+  const p = g.getAttribute('position'), nr = g.getAttribute('normal'), wide = new Map();
+  let top = -Infinity, capped = false;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i) - lean(y);
+    assert.ok(Number.isFinite(x + y + z));
+    if (Math.hypot(x, z) > 0.03 && y < 0.44) assert.ok(nr.getX(i) * x + nr.getZ(i) * z > 0, `the skin faces outward at ${x}, ${y}, ${z}`);
+    const k = Math.round(y * 200); wide.set(k, Math.max(wide.get(k) || 0, Math.abs(x)));
+    top = Math.max(top, y); if (Math.hypot(x, z) < 1e-6) capped = true;
+  }
+  assert.ok(capped, 'closed on top');
+  const levels = [...wide.entries()].sort((a, b) => a[0] - b[0]), widths = levels.map(([, w]) => w), peak = widths.indexOf(Math.max(...widths));
+  assert.ok(levels[peak][0] / 200 > 0.75 * top && peak < widths.length - 3, `widest at the shoulders, near the top: ${levels[peak][0] / 200} of ${top}`);
+  for (let i = 1; i <= peak; i++) assert.ok(widths[i] >= widths[i - 1] - 0.0015, `no rim on the way up to the shoulders: ${widths[i - 1]} then ${widths[i]}`);
+  for (let i = peak + 1; i < widths.length; i++) assert.ok(widths[i] <= widths[i - 1] + 0.0015, 'and it only narrows from there to the collar');
+
+  // a head: goes to each thing it looks at and holds there, never snaps, never stops dead, and rests most on the first
+  const gaze = [[0, -0.1], [0, -0.4], [0.5, -0.16], [-0.5, -0.14], [0.14, 0.1], [-0.2, -0.3]], dt = 0.05;
+  const held = new Array(gaze.length).fill(0);
+  let still = 0, n = 0, last = gazeAt(gaze, 5.3, 0, 0);
+  for (let t = dt; t < 900; t += dt, n++) {
+    const now = gazeAt(gaze, 5.3, t, 0), step = Math.hypot(now[0] - last[0], now[1] - last[1]);
+    assert.ok(step < 0.16, `no snap: ${step} radians in a twentieth of a second at ${t}`);
+    assert.ok(Math.abs(now[0]) < 0.95 && now[1] > -0.6 && now[1] < 0.2, `a head turns only as far as a neck does: ${now}`);
+    if (step < 0.003) { still++; const near = gaze.map((q) => Math.hypot(q[0] - now[0], q[1] - now[1])); held[near.indexOf(Math.min(...near))]++; }
+    last = now;
+  }
+  assert.ok(still / n > 0.6 && still / n < 0.97, `it holds each look, and moves between them: still ${still / n} of the time`);
+  assert.ok(held.every((h) => h > 0), `it gets round to everything on its list: ${held}`);
+  assert.equal(held.indexOf(Math.max(...held)), 0, 'and rests most on the first thing');
+  assert.deepEqual(gazeAt(gaze, 5.3, 123.4, 0), gazeAt(gaze, 5.3, 123.4, 0), 'the same moment, the same look');
+  assert.notDeepEqual(gazeAt(gaze, 5.3, 0, 0), gazeAt(gaze, 5.3, 0, 0.5 + 0.5), 'the breath alone moves it: two people are never in step');
+
+  // on the sub: three heads apart from the bodies, in the cabin, each turning on its own neck
+  // (the sub's decals are drawn on a canvas: out of a browser, a canvas that draws nothing will do)
+  const ctx = new Proxy({}, {
+    get: (t, k) => (k in t ? t[k] : k === 'measureText' ? () => ({ width: 10 })
+      : k === 'getImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) })
+        : /Gradient$/.test(String(k)) ? () => ({ addColorStop() {} }) : () => {}),
+    set: (t, k, v) => { t[k] = v; return true; },
+  });
+  const had = globalThis.document;
+  globalThis.document = { createElement: () => ({ width: 0, height: 0, style: {}, getContext: () => ctx }) };
+  let sub;
+  try { sub = buildSub(); } finally { if (had === undefined) delete globalThis.document; else globalThis.document = had; }
+  assert.equal(sub.heads.length, 3);
+  for (const h of sub.heads) { assert.equal(h.mesh.parent, sub.cabin); assert.ok(h.gaze.length >= 4 && h.every > 3); }
+  sub.crewLife(0);
+  const before = sub.heads.map((h) => h.mesh.quaternion.clone());
+  let moved = 0, together = 0;
+  for (let t = 0.25; t < 240; t += 0.25) {
+    const prev = sub.heads.map((h) => h.mesh.quaternion.clone());
+    sub.crewLife(t);
+    const turning = sub.heads.filter((h, i) => h.mesh.quaternion.angleTo(prev[i]) > 0.02).length;
+    if (turning) moved++;
+    if (turning === 3) together++;
+  }
+  assert.ok(sub.heads.every((h, i) => h.mesh.quaternion.angleTo(before[i]) >= 0), 'they are somewhere');
+  assert.ok(moved > 60, `somebody looks round every few seconds: ${moved}`);
+  assert.ok(together < moved * 0.1, `and they do not all turn at once: ${together} of ${moved}`);
+  assert.match(readFileSync(path.join(DATA, '..', 'src', 'main.js'), 'utf8'), /G\.model\.crewLife\(W\.uTime\.value\)/);
 });
