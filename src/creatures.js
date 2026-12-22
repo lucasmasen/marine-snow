@@ -396,38 +396,6 @@ export function crab() {
   return merge(parts);
 }
 
-// A fish facing -Z. spec: len, depth (half height), width (half), profile fn t->radius 0..1, colours.
-function fish(spec) {
-  const { len, hh, hw, prof, back, belly } = spec, parts = [];
-  const pts = [];
-  for (let i = 0; i <= 18; i++) { const t = i / 18; pts.push([Math.max(0.0008, prof(t)), t * len]); }
-  const body = lathe(pts, 12);
-  body.rotateX(Math.PI / 2);
-  body.scale(hw, hh, 1);
-  body.translate(0, 0, -len / 2);
-  parts.push(paint(body, belly, back, -hh * 0.5, hh * 0.6));
-  const fin = (pts3, w, side, col) => { const g = ribbon(pts3, w, side); parts.push(paint(g, col)); };
-  if (spec.tail) {
-    const z = len / 2 - 0.002, h = spec.tail;
-    fin([V(0, 0, z - h * 0.5), V(0, 0, z + h * 0.2), V(0, 0, z + h * 0.7)], (t) => 0.02 + t * h * 1.6, V(0, 1, 0), spec.fin);
-  }
-  if (spec.dorsal) {
-    const [z0, z1, h] = spec.dorsal, d = [];
-    for (let i = 0; i <= 8; i++) { const t = i / 8; d.push(V(0, hh * prof((z0 + (z1 - z0) * t)) + h * (0.5 + 0.5 * (i % 2 ? 1 : 0.55)) * Math.sin(Math.PI * Math.min(1, t * 1.2)), -len / 2 + (z0 + (z1 - z0) * t) * len)); }
-    fin(d, h * 1.1, V(0, 1, 0), spec.fin);
-  }
-  if (spec.pectoral) {
-    const [z, s] = spec.pectoral;
-    for (const sx of [-1, 1]) fin([V(sx * hw * 0.8, -hh * 0.25, -len / 2 + z * len), V(sx * (hw + s * 0.7), -hh * 0.6, -len / 2 + z * len + s * 0.5), V(sx * (hw + s), -hh * 0.75, -len / 2 + z * len + s)], (t) => 0.012 + t * s * 0.9, V(0, 0.5, 0.86), spec.fin);
-  }
-  for (const sx of [-1, 1]) {
-    const e = new THREE.SphereGeometry(spec.eye, 8, 6);
-    place(e, sx * hw * prof(spec.eyeAt) * 0.86, hh * 0.3, -len / 2 + spec.eyeAt * len);
-    parts.push(paint(e, spec.eyeCol || 0x05070a));
-  }
-  return merge(parts);
-}
-
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // a smooth curve through values spaced evenly from snout to tail
 const curve = (k) => (t) => {
@@ -797,11 +765,134 @@ export function thornyhead() {
   }
   return g;
 }
-export const lampfish = () => fish({
-  len: 0.085, hh: 0.012, hw: 0.007, eye: 0.0032, eyeAt: 0.1, eyeCol: 0x0a0c10,
-  prof: (t) => (t < 0.25 ? Math.sin((t / 0.25) * Math.PI / 2) : 1 - 0.8 * Math.pow((t - 0.25) / 0.75, 1.1)),
-  back: 0x1a1d22, belly: 0xb9c2cc, fin: 0x6b727a, tail: 0.016,
-});
+// Stenobrachius leucopsarus, the northern lampfish. A lanternfish is a blunt head with a very large eye
+// and a wide mouth that slants back past it, on a slim body that narrows to a thin tail stalk and a
+// forked tail. One short fin stands on the middle of the back with a small fleshy flap behind it. The
+// back is near black, the flank steel and silver, and the light organs are a row of pale dots low along
+// each side with a few more higher up. It faces -Z and is a little over 8 cm long.
+export function lampfish() {
+  const SL = 0.071, Z0 = -0.0425, deg = Math.PI / 180, parts = [];   // snout to tail base; the tail fin adds the rest
+  const cap = (t) => Math.sqrt(1 - Math.pow(1 - Math.min(1, t / 0.075), 2));            // the round snout
+  const topK = curve([0.0050, 0.0061, 0.0074, 0.0080, 0.0078, 0.0072, 0.0063, 0.0053, 0.0043, 0.0034, 0.0028]);
+  const botK = curve([0.0046, 0.0056, 0.0068, 0.0074, 0.0072, 0.0066, 0.0057, 0.0047, 0.0038, 0.0031, 0.0027]);
+  const widK = curve([0.0030, 0.0036, 0.0043, 0.0045, 0.0043, 0.0039, 0.0033, 0.0027, 0.0021, 0.0015, 0.0010]);
+  const top = (t) => topK(t) * cap(t), bot = (t) => botK(t) * cap(t), wid = (t) => widK(t) * cap(t), zAt = (t) => Z0 + t * SL;
+  // A point on the skin: t runs from the snout (0) to the tail base (1), a goes round the body from the
+  // middle of the back (0) down the right side to the belly (180 degrees). lift stands it off the skin.
+  const skin = (t, a, lift = 0) => {
+    const sn = Math.sin(a), cs = Math.cos(a), w = wid(t), h = cs >= 0 ? top(t) : bot(t);
+    const x = w * Math.sign(sn) * Math.pow(Math.abs(sn), 0.8), y = h * cs, p = V(x, y, zAt(t));
+    if (lift) p.addScaledVector(V(x / (w * w + 1e-12), y / (h * h + 1e-12), 0).normalize(), lift);
+    return p;
+  };
+  const BACK = new THREE.Color(0x14161b), STEEL = new THREE.Color(0x5a636e), SILVER = new THREE.Color(0xb4c0cc), BELLY = new THREE.Color(0x474e57);
+
+  // ---- body ----
+  {
+    const TS = [0, 0.006, 0.016, 0.03, 0.05, 0.075, 0.1, 0.13, 0.165, 0.2, 0.24, 0.28, 0.33, 0.38, 0.44, 0.5, 0.56, 0.62, 0.68, 0.74, 0.8, 0.86, 0.92, 0.97, 1];
+    const SEG = 18, pos = [], col = [], idx = [], c = new THREE.Color();
+    for (const t of TS) for (let k = 0; k < SEG; k++) {
+      const a = (k / SEG) * Math.PI * 2, p = skin(t, a), v = Math.cos(a);
+      pos.push(p.x, p.y, p.z);
+      c.copy(BACK).lerp(STEEL, sstep(0.7, 0.25, v)).lerp(SILVER, sstep(0.25, -0.25, v)).lerp(BELLY, sstep(-0.55, -0.95, v));
+      c.lerp(BACK, Math.max(0.45 * sstep(0.82, 1, t), 0.6 * (1 - sstep(0, 0.06, t))));     // the tail stalk and the tip of the snout are dark
+      col.push(c.r, c.g, c.b);
+    }
+    for (let i = 0; i < TS.length - 1; i++) for (let k = 0; k < SEG; k++) {
+      const a = i * SEG + k, b = i * SEG + (k + 1) % SEG;
+      idx.push(a, a + SEG, b, b, a + SEG, b + SEG);
+    }
+    const end = TS.length * SEG, last = end - SEG;
+    pos.push(0, (top(1) - bot(1)) / 2, zAt(1)); col.push(BACK.r, BACK.g, BACK.b);
+    for (let k = 0; k < SEG; k++) idx.push(end, last + (k + 1) % SEG, last + k);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx); g.computeVertexNormals();
+    parts.push(g);
+  }
+
+  // ---- eyes: half the depth of the head, a wide black pupil in a thin silver ring ----
+  for (const sx of [-1, 1]) {
+    const e = new THREE.SphereGeometry(1, 14, 12), ep = e.attributes.position, ec = new Float32Array(ep.count * 3), c = new THREE.Color();
+    e.rotateZ(-sx * Math.PI / 2);                                   // the pole looks straight out of the side of the head
+    for (let i = 0; i < ep.count; i++) {
+      const u = sx * ep.getX(i);
+      c.set(u > 0.66 ? 0x030405 : u > 0.42 ? 0xa3aeb9 : 0x14161b);
+      ec[i * 3] = c.r; ec[i * 3 + 1] = c.g; ec[i * 3 + 2] = c.b;
+    }
+    e.setAttribute('color', new THREE.BufferAttribute(ec, 3));
+    const at = skin(0.105, sx * 72 * deg, -0.0007);
+    parts.push(place(e, at.x, at.y, at.z, 0, 0, 0, [0.0015, 0.003, 0.003]));
+  }
+
+  // ---- lines drawn on the skin: the mouth, and the hind edge of the gill cover ----
+  const strip = (path, half, hex) => {
+    const pos = [], idx = [], n = path.length, lift = 0.00012;
+    for (let i = 0; i < n; i++) {
+      const [t, a] = path[i], [t0, a0] = path[Math.max(0, i - 1)], [t1, a1] = path[Math.min(n - 1, i + 1)];
+      const p = skin(t, a * deg, lift), along = skin(t1, a1 * deg, lift).sub(skin(t0, a0 * deg, lift)).normalize();
+      const side = new THREE.Vector3().crossVectors(along, skin(t, a * deg, lift + 0.001).sub(p)).normalize(), h = half(i / (n - 1));
+      pos.push(p.x - side.x * h, p.y - side.y * h, p.z - side.z * h, p.x + side.x * h, p.y + side.y * h, p.z + side.z * h);
+    }
+    for (let i = 0; i < n - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx); g.computeVertexNormals();
+    parts.push(paint(g, hex));
+  };
+  for (const sx of [-1, 1]) {
+    strip([[0.004, 95], [0.03, 104], [0.07, 112], [0.11, 119], [0.15, 124], [0.185, 127]].map(([t, a]) => [t, sx * a]), (u) => 0.00034 - 0.0002 * u, 0x08090b);
+    strip([[0.225, 38], [0.252, 58], [0.268, 82], [0.268, 106], [0.25, 130], [0.225, 148]].map(([t, a]) => [t, sx * a]), (u) => 0.0001 + 0.00022 * Math.sin(Math.PI * u), 0x1b1e24);
+  }
+
+  // ---- light organs: a row along the lower edge of each side, and a few higher on the flank ----
+  {
+    const pos = [], col = [], mid = new THREE.Color(0xeef8ff), rim = new THREE.Color(0x9cc2de);
+    const put = (p, c) => { pos.push(p.x, p.y, p.z); col.push(c.r, c.g, c.b); };
+    const dot = (t, a, rad) => {
+      const c0 = skin(t, a, 0.00014), out = skin(t, a, 0.0012).sub(c0).normalize();
+      const u = new THREE.Vector3().crossVectors(V(0, 0, 1), out).normalize(), v = new THREE.Vector3().crossVectors(out, u);
+      const at = (k) => c0.clone().addScaledVector(u, Math.cos(k / 6 * 6.2832) * rad).addScaledVector(v, Math.sin(k / 6 * 6.2832) * rad);
+      for (let k = 0; k < 6; k++) { put(c0, mid); put(at(k), rim); put(at(k + 1), rim); }
+    };
+    for (const sx of [-1, 1]) {
+      for (let k = 0; k < 16; k++) { const t = 0.15 + 0.79 * k / 15; dot(t, sx * (150 + 5 * Math.sin(k * 1.7)) * deg, 0.00052 - 0.00014 * sstep(0.7, 1, t)); }
+      for (const [t, a] of [[0.13, 128], [0.2, 136], [0.3, 119], [0.43, 113], [0.55, 106], [0.62, 122], [0.74, 112], [0.9, 98]]) dot(t, sx * a * deg, 0.0005);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    parts.push(g);
+  }
+
+  // ---- fins: thin skin on fine rays ----
+  const fin = (B, T, o = {}) => parts.push(rayFin(B, T, { M: 2, notch: 0.12, ridge: 0.00012, ray: 0x8e98a3, web: 0x4f5760, ...o }));
+  const rays = (H, root, tip, o) => { const B = [], T = []; H.forEach((h, k) => { const b = root(k / (H.length - 1)); B.push(b); T.push(b.clone().add(tip(h, k / (H.length - 1)))); }); fin(B, T, o); };
+  // the one dorsal fin, on the middle of the back, and the fleshy flap behind it
+  rays([0.55, 0.85, 1, 0.98, 0.92, 0.84, 0.75, 0.66, 0.57, 0.48, 0.4, 0.33], (f) => V(0, top(0.42 + 0.17 * f) - 0.0003, zAt(0.42 + 0.17 * f)), (h) => V(0, h * 0.0088, h * 0.0053));
+  rays([0.55, 1, 0.75], (f) => V(0, top(0.76 + 0.04 * f) - 0.0002, zAt(0.76 + 0.04 * f)), (h) => V(0, h * 0.0021, h * 0.0026), { M: 1, notch: 0, ray: 0x3a4048, web: 0x3a4048 });
+  // the anal fin, under the tail stalk
+  rays([0.6, 0.9, 1, 0.95, 0.88, 0.8, 0.72, 0.64, 0.56, 0.48, 0.42, 0.36, 0.3], (f) => V(0, -bot(0.6 + 0.19 * f) + 0.0003, zAt(0.6 + 0.19 * f)), (h) => V(0, -h * 0.0072, h * 0.005));
+  for (const sx of [-1, 1]) {
+    // the pectoral fin, low behind the gill cover, and the pelvic fin under the belly
+    const up = V(sx * 0.35, 0.05, 0.93).normalize(), low = V(sx * 0.4, -0.55, 0.73).normalize();
+    rays([0.7, 0.9, 1, 1, 0.95, 0.85, 0.75, 0.62, 0.5], (f) => skin(0.272 + 0.004 * f, sx * (112 + 14 * f) * deg), (h, f) => up.clone().lerp(low, f).normalize().multiplyScalar(h * 0.0095));
+    const inn = V(sx * 0.12, -0.4, 0.9).normalize(), out = V(sx * 0.4, -0.5, 0.77).normalize();
+    rays([0.8, 1, 1, 0.9, 0.75], (f) => skin(0.455 + 0.014 * f, sx * (170 - 6 * f) * deg), (h, f) => inn.clone().lerp(out, f).normalize().multiplyScalar(h * 0.0062));
+  }
+  // the tail fin, forked: the outer rays are twice the length of the middle ones
+  {
+    const B = [], T = [];
+    for (let k = 0; k < 15; k++) {
+      const f = (k / 14) * 2 - 1, a = f * 0.6, L = 0.0072 + 0.0088 * Math.pow(Math.abs(f), 1.4);
+      B.push(V(0, f * 0.0025, zAt(1) - 0.0008)); T.push(V(0, f * 0.0025 + Math.sin(a) * L, zAt(1) - 0.0008 + Math.cos(a) * L));
+    }
+    fin(B, T, { M: 3, notch: 0.05 });
+  }
+  return merge(parts);
+}
 
 // One valve of a seep clam, its outer face toward +x when side is 1, and the edge where the two
 // valves meet lying flat on x = 0. The front (+z) is the short round end that digs in. The beak
