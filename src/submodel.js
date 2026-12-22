@@ -95,39 +95,73 @@ function canvasTexture(w, h, draw, { repeat = false, srgb = true } = {}) {
 }
 function rnd(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
-// Moulded foam panels, one metre to the tile: faint mottling, grime gathering along the seams.
+// The skin over the foam: white fairing panels a metre square, one to the tile, a millimetre to the
+// pixel. Each panel is held down by a row of countersunk bolts just inside its edge, and the gap
+// between two panels is a few millimetres of shadow with a little grime either side. (The first
+// version had a soft dark band 6 cm wide along every seam and a deep groove under it, and nothing
+// holding the panels on: from any distance the hull was a quilted cushion.)
 function foamTextures() {
-  const N = 512;
+  const N = 1024, INSET = 30, PITCH = 128;
+  const bolts = [];                              // eight along each edge of the panel, clear of the corners
+  for (let k = 0; k < N / PITCH; k++) {
+    const t = PITCH / 2 + k * PITCH;
+    bolts.push([t, INSET], [t, N - INSET], [INSET, t], [N - INSET, t]);
+  }
+  const disc = (g, x, y, rad, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(x, y, rad, 0, 6.2832); g.fill(); };
   const map = canvasTexture(N, N, (g) => {
-    g.fillStyle = '#f3f0e6'; g.fillRect(0, 0, N, N);
+    g.fillStyle = '#f2efe5'; g.fillRect(0, 0, N, N);
     const r = rnd(11);
-    for (let i = 0; i < 2600; i++) {
-      const s = 4 + r() * 46, v = r() < 0.5 ? 255 : 150;
-      g.fillStyle = `rgba(${v},${v},${v - 12},${0.012 + r() * 0.028})`;
+    for (let i = 0; i < 1100; i++) {               // gelcoat is never one even white
+      const s = 16 + r() * 110, v = r() < 0.5 ? 255 : 160;
+      g.fillStyle = `rgba(${v},${v},${v - 10},${0.008 + r() * 0.016})`;
       g.beginPath(); g.ellipse(r() * N, r() * N, s, s * (0.4 + r() * 0.8), r() * 3.1, 0, 6.3); g.fill();
     }
-    for (let i = 0; i < 90; i++) {                 // scuffs and rubs
-      const x = r() * N, y = r() * N, len = 12 + r() * 70;
-      g.strokeStyle = `rgba(70,74,70,${0.05 + r() * 0.1})`; g.lineWidth = 0.6 + r() * 1.6;
+    for (let i = 0; i < 46; i++) {                 // scuffs and rubs
+      const x = r() * N, y = r() * N, len = 20 + r() * 120;
+      g.strokeStyle = `rgba(84,88,84,${0.03 + r() * 0.06})`; g.lineWidth = 1 + r() * 2.4;
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + len * (r() - 0.5), y + len * (r() - 0.5)); g.stroke();
     }
-    for (const horizontal of [false, true]) {      // seams run along the tile edges, and so wrap
+    for (const horizontal of [false, true]) {      // grime either side of a gap. Seams run along the tile edges, and so wrap
       for (const off of [0, N]) {
         const grad = horizontal ? g.createLinearGradient(0, off - 16, 0, off + 16) : g.createLinearGradient(off - 16, 0, off + 16, 0);
-        grad.addColorStop(0, 'rgba(60,62,56,0)'); grad.addColorStop(0.5, 'rgba(60,62,56,0.30)'); grad.addColorStop(1, 'rgba(60,62,56,0)');
+        grad.addColorStop(0, 'rgba(70,72,64,0)'); grad.addColorStop(0.5, 'rgba(70,72,64,0.2)'); grad.addColorStop(1, 'rgba(70,72,64,0)');
         g.fillStyle = grad;
         if (horizontal) g.fillRect(0, off - 16, N, 32); else g.fillRect(off - 16, 0, 32, N);
       }
     }
-    g.fillStyle = 'rgba(24,26,24,0.85)';
+    g.fillStyle = 'rgba(26,28,26,0.9)';            // the gap itself: 4 mm, in shadow
     g.fillRect(0, 0, N, 2); g.fillRect(0, N - 2, N, 2); g.fillRect(0, 0, 2, N); g.fillRect(N - 2, 0, 2, N);
+    for (const [x, y] of bolts) {
+      disc(g, x, y, 11, 'rgba(70,72,64,0.1)');                       // a faint stain round each one
+      disc(g, x, y, 7.5, 'rgba(46,48,44,0.6)');                      // the shadowed wall of the countersink
+      disc(g, x + 0.6, y + 0.6, 5.6, `rgb(${148 + r() * 22 | 0},${150 + r() * 22 | 0},${146 + r() * 22 | 0})`);      // the bolt head: stainless, gone dull
+      disc(g, x + 0.6, y + 0.6, 2.2, 'rgba(34,36,34,0.85)');         // its socket
+    }
   }, { repeat: true });
   const bump = canvasTexture(N, N, (g) => {
     g.fillStyle = '#808080'; g.fillRect(0, 0, N, N);
     const r = rnd(5);
-    for (let i = 0; i < 900; i++) { const v = 118 + r() * 20 | 0; g.fillStyle = `rgba(${v},${v},${v},0.5)`; g.fillRect(r() * N, r() * N, 2 + r() * 5, 2 + r() * 5); }
-    g.fillStyle = '#101010';
-    g.fillRect(0, 0, N, 4); g.fillRect(0, N - 4, N, 4); g.fillRect(0, 0, 4, N); g.fillRect(N - 4, 0, 4, N);
+    for (let i = 0; i < 1500; i++) { const v = 121 + r() * 14 | 0; g.fillStyle = `rgba(${v},${v},${v},0.5)`; g.fillRect(r() * N, r() * N, 3 + r() * 9, 3 + r() * 9); }
+    g.fillStyle = '#202020';
+    g.fillRect(0, 0, N, 3); g.fillRect(0, N - 3, N, 3); g.fillRect(0, 0, 3, N); g.fillRect(N - 3, 0, 3, N);
+    for (const [x, y] of bolts) { disc(g, x, y, 7.5, '#4c4c4c'); disc(g, x, y, 5.6, '#6e6e6e'); disc(g, x, y, 2.2, '#3a3a3a'); }
+  }, { repeat: true, srgb: false });
+  return { map, bump };
+}
+
+// Grit for the non-skid pads on the deck: coarse sand in dark paint. Nothing larger than a grain is
+// drawn, because the tile repeats every 17 cm and any blotch in it shows up as a weave.
+function gritTextures() {
+  const N = 256;
+  const map = canvasTexture(N, N, (g) => {
+    g.fillStyle = '#34383a'; g.fillRect(0, 0, N, N);
+    const r = rnd(23);
+    for (let i = 0; i < 5200; i++) { const v = 30 + r() * 60 | 0; g.fillStyle = `rgba(${v},${v + 3},${v + 4},0.55)`; g.fillRect(r() * N, r() * N, 1 + r() * 2, 1 + r() * 2); }
+  }, { repeat: true });
+  const bump = canvasTexture(N, N, (g) => {
+    g.fillStyle = '#606060'; g.fillRect(0, 0, N, N);
+    const r = rnd(29);
+    for (let i = 0; i < 6000; i++) { const v = 70 + r() * 185 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(r() * N, r() * N, 1 + r() * 2, 1 + r() * 2); }
   }, { repeat: true, srgb: false });
   return { map, bump };
 }
@@ -320,6 +354,24 @@ export function buildSub() {
   const sail = roundedBlock(0.5, 0.42, 1.1, 0.14, yellow);
   sail.position.set(0, 1.62, 0.6);
   ext.add(sail);
+  // Non-skid pads on the deck either side of the sail, where the crew walk forward to the hatch.
+  {
+    const grit = gritTextures();
+    grit.map.repeat.set(6, 6); grit.bump.repeat.set(6, 6);
+    const W = 0.46, LEN = 2.0, R = 0.05, x = W / 2, y = LEN / 2, outline = new THREE.Shape();
+    outline.moveTo(-x + R, -y); outline.lineTo(x - R, -y); outline.quadraticCurveTo(x, -y, x, -y + R);
+    outline.lineTo(x, y - R); outline.quadraticCurveTo(x, y, x - R, y);
+    outline.lineTo(-x + R, y); outline.quadraticCurveTo(-x, y, -x, y - R);
+    outline.lineTo(-x, -y + R); outline.quadraticCurveTo(-x, -y, -x + R, -y);
+    const padGeo = new THREE.ExtrudeGeometry(outline, { depth: 0.006, bevelEnabled: false, curveSegments: 5 });
+    padGeo.rotateX(-Math.PI / 2);                       // lying flat, its length fore and aft
+    const padMat = lit({ color: 0xffffff, map: grit.map, bumpMap: grit.bump, bumpScale: 0.6, roughness: 0.95, metalness: 0 });
+    for (const sx of [-1, 1]) {
+      const pad = new THREE.Mesh(padGeo, padMat);
+      pad.position.set(sx * 0.66, TOP_AT[1] + 0.36 + 0.27 - 0.001, TOP_AT[2]);      // the deck: the block's half height plus the 0.27 its rounding swells it by
+      ext.add(pad);
+    }
+  }
   // --- hatch on the crown of the sphere ---
   // A seat ring clamped through the acrylic, a short coaming, and a domed lid with a handwheel on
   // top. The foam fairing stands right behind it, so the lid hinges to starboard. The crew look
