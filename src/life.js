@@ -5,7 +5,7 @@ import { waterize, W, lampUniforms, depthUniforms } from './water.js';
 import { LAMP_GLSL, DEPTH_GLSL } from './shaders.js';
 import * as C from './creatures.js';
 import { NOISE3_GLSL } from './targets.js';
-import { hash2, rng } from './noise.js';
+import { hash2, rng, gnoise } from './noise.js';
 import { CHUNK } from './terrain.js';
 
 // ---- materials -----------------------------------------------------------------------------
@@ -378,6 +378,32 @@ export const MIDWATER = {
 export const LAMPFISH_LAYER = [700, 1000];      // the shoal's daytime layer, m
 export const RATTAIL = { deeperThan: 200, within: 30 };      // rattails: below this depth (m), this close to the bottom (m)
 
+// ---- what holds on to bare rock --------------------------------------------------------------
+// Sponges and feather stars need bare rock, and a cliff has several metres of it standing over every
+// metre of the chart. They used to be dealt out by the chart, so many to the square metre seen from
+// above: that left a 75 degree face with a quarter of the animals of the ledge at its foot, and the wall
+// the canyon wall dive is named for nearly bare. Now each try on rock is kept in proportion to
+//   the rock that is really there (a cliff carries as many to the metre of rock as a level slab does),
+//   a patchiness of the animals' own (they settle beside their own kind: crowded here, bare there),
+//   and, on the canyon wall dive, how near it is to the dive's target (each kind's `crowd`: how many
+//   times thicker it stands at the target itself than on rock far from it).
+export const ROCK_LIFE = {
+  tries: 9,          // tries made for every animal the count asks for
+  share: 20,         // level rock keeps one try in this many: tries / share of what the count asks for
+  steepest: 8,       // the most rock one metre of chart is counted as carrying, a face of about 83 degrees
+  crowdReach: 8,     // m from the wall dive's target at which its crowd has thinned to 60%
+  crowdFloor: 0.9,   // the least the patchiness can be at that target: the place the dive is for is not a bare patch
+};
+// How thickly they have settled at this spot, about 1 on average: a few metres crowded, a few bare.
+export const rockPatch = (x, z) => Math.min(2.4, Math.max(0.12, 1 + 2.3 * gnoise(x / 4.3, z / 4.3, 411)));
+// How much of the target's crowd is left this far (dx, dz in m) from it: 1 at the target, falling away.
+export const rockCrowd = (dx, dz) => Math.exp(-(dx * dx + dz * dz) / (2 * ROCK_LIFE.crowdReach * ROCK_LIFE.crowdReach));
+// The chance that one try is kept, given the metres of rock standing over a metre of chart there.
+// `crowd` is the crowd at this spot as a part of the most the tries were made for (1 away from a target).
+export function rockShare(rockPerMetre, patch = 1, crowd = 1) {
+  return Math.min(1, (Math.min(ROCK_LIFE.steepest, rockPerMetre) * patch * crowd) / ROCK_LIFE.share);
+}
+
 // ---- seafloor scatter ----------------------------------------------------------------------
 // count: expected number in one 32 m chunk given ctx { site, depth, near (m to the dive target) }.
 export const BENTHIC = [
@@ -387,13 +413,13 @@ export const BENTHIC = [
   { id: 'seapen', see: 30, make: C.seaPen, cap: 300, scale: [0.7, 1.5], ground: 'mud', radius: 0.5, sway: 0.11, sink: 0.02, upright: true, side: THREE.DoubleSide, count: (c) => (c.depth > 200 ? 11 * (c.site === 'container' ? 1 - 0.8 * Math.exp(-c.near / 12) : 1) : 0) },
   { id: 'crab', see: 28, make: C.crab, cap: 200, scale: [0.8, 1.3], ground: 'any', radius: 0.3, count: (c) => (c.depth < 1950 && c.depth > 300 ? 2.2 + (c.site === 'clamfield' ? 4 * Math.exp(-c.near / 30) : 0) : 0) },
   { id: 'thorny', see: 28, make: C.thornyhead, cap: 200, scale: [0.7, 1.6], ground: 'any', radius: 0.25, side: THREE.DoubleSide, lift: 0.045, count: (c) => (c.depth < 1500 && c.depth > 200 ? 2.5 + (c.site === 'container' ? 9 * Math.exp(-c.near / 12) : 0) : 0) },
-  { id: 'sponge', see: 32, make: () => C.sponge(5, 0), cap: 400, scale: [0.6, 1.9], ground: 'rock', radius: 0.25, rough: 0.95, pores: 120, tint: [0xffffff, 0xfff6dc, 0xffeccf], count: (c) => (c.depth < 1400 ? 24 : 5) },
-  { id: 'featherstar', see: 22, make: () => C.featherStar(6), cap: 400, scale: [0.7, 1.4], ground: 'rock', radius: 0.2, sway: 0.5, sink: 0.003, side: THREE.DoubleSide, tint: [0xffffff, 0xfff0d6, 0xf4c2a2], count: (c) => (c.depth < 1400 ? 26 : 4) },
+  { id: 'sponge', see: 32, make: () => C.sponge(5, 0), crowd: 12, cap: 400, scale: [0.6, 1.9], ground: 'rock', radius: 0.25, rough: 0.95, pores: 120, tint: [0xffffff, 0xfff6dc, 0xffeccf], count: (c) => (c.depth < 1400 ? 24 : 5) },
+  { id: 'featherstar', see: 22, make: () => C.featherStar(6), crowd: 3, cap: 400, scale: [0.7, 1.4], ground: 'rock', radius: 0.2, sway: 0.5, sink: 0.003, side: THREE.DoubleSide, tint: [0xffffff, 0xfff0d6, 0xf4c2a2], count: (c) => (c.depth < 1400 ? 26 : 4) },
   { id: 'boulder', see: 60, make: () => C.boulder(7), cap: 2500, scale: [0.1, 0.75], ground: 'rock', radius: 0, sink: 0.3, rough: 0.9, count: () => 90, extra: (c) => 5 },
   // The other two sponge shapes. They sit at the end of the list because each entry's place in it seeds
   // where its animals land: adding them here moves nothing that was already on the seabed.
-  { id: 'sponge', see: 32, make: () => C.sponge(21, 1), cap: 320, scale: [0.7, 1.7], ground: 'rock', radius: 0.25, rough: 0.95, pores: 120, tint: [0xffffff, 0xeee4cc, 0xd9d2c4], count: (c) => (c.depth < 1400 ? 20 : 4) },
-  { id: 'sponge', see: 32, make: () => C.sponge(34, 2), cap: 280, scale: [0.6, 1.6], ground: 'rock', radius: 0.28, rough: 0.95, pores: 120, tint: [0xffffff, 0xfff6dc, 0xfff0c8], count: (c) => (c.depth < 1400 ? 16 : 3) },
+  { id: 'sponge', see: 32, make: () => C.sponge(21, 1), crowd: 1.5, cap: 320, scale: [0.7, 1.7], ground: 'rock', radius: 0.25, rough: 0.95, pores: 120, tint: [0xffffff, 0xeee4cc, 0xd9d2c4], count: (c) => (c.depth < 1400 ? 20 : 4) },
+  { id: 'sponge', see: 32, make: () => C.sponge(34, 2), crowd: 12, cap: 280, scale: [0.6, 1.6], ground: 'rock', radius: 0.28, rough: 0.95, pores: 120, tint: [0xffffff, 0xfff6dc, 0xfff0c8], count: (c) => (c.depth < 1400 ? 16 : 3) },
 ];
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _n = new THREE.Vector3(), _q2 = new THREE.Quaternion(), _col = new THREE.Color();
@@ -433,14 +459,33 @@ export class Life {
     const mid = sb.sample(cx0 + CHUNK / 2, cz0 + CHUNK / 2);
     const midRock = mid.rock;          // sample() hands back one shared object: copy what is needed before the next call
     const ctx = { site, depth: -mid.h, near: Math.hypot(cx0 + CHUNK / 2, cz0 + CHUNK / 2) };
+    // the canyon wall dive's target is the rock itself: there, what holds on to rock gathers round it
+    const heart = site === 'wall' && this.targets && this.targets.main ? this.targets.main : null;
     BENTHIC.forEach((def, di) => {
       let want = def.count(ctx);
       if (def.id === 'boulder') want = want * midRock + (def.extra ? def.extra(ctx) : 0);
+      const holds = def.ground === 'rock' && def.id !== 'boulder';      // it needs bare rock to hold on to: see ROCK_LIFE
+      let most = 1;      // the thickest its crowd gets anywhere in this chunk: tries are made for that, and thinned from it
+      if (holds) {
+        if (heart && def.crowd) most = 1 + def.crowd * rockCrowd(Math.max(cx0 - heart.x, 0, heart.x - cx0 - CHUNK), Math.max(cz0 - heart.z, 0, heart.z - cz0 - CHUNK));
+        want *= ROCK_LIFE.tries * most;
+      }
       const seed = di * 7919 + 13;
       const n = Math.floor(want) + (hash2(chunk.cx, chunk.cz, seed) < want % 1 ? 1 : 0);
       for (let i = 0; i < n; i++) {
         const x = cx0 + hash2(chunk.cx * 131 + i, chunk.cz, seed + 1) * CHUNK;
         const z = cz0 + hash2(chunk.cx, chunk.cz * 131 + i, seed + 2) * CHUNK;
+        let keep = 0, patch = 1, crowd = 1;
+        if (holds) {
+          keep = hash2(i, chunk.cx * 73 + chunk.cz * 179, seed + 10);
+          patch = rockPatch(x, z);
+          if (most > 1) {
+            const near = rockCrowd(x - heart.x, z - heart.z);
+            crowd = (1 + def.crowd * near) / most;
+            patch = Math.max(patch, ROCK_LIFE.crowdFloor * near);      // and the target itself is never one of the bare places
+          }
+          if (keep >= rockShare(ROCK_LIFE.steepest, patch, crowd)) continue;      // not kept even on a cliff: no need to look at the ground
+        }
         const s = sb.sample(x, z);
         if (def.ground === 'mud' && s.rock > 0.42) continue;
         if (def.ground === 'rock' && s.rock < 0.5 && !(def.id === 'boulder' && i < 5)) continue;
@@ -449,6 +494,7 @@ export class Life {
         const k = hash2(i, chunk.cx + chunk.cz * 57, seed + 3);
         const sc = def.scale[0] + (def.scale[1] - def.scale[0]) * k * k;
         sb.normal(x, z, _nrm);
+        if (holds && keep >= rockShare(1 / Math.max(0.05, _nrm[1]), patch, crowd)) continue;
         _n.set(_nrm[0], _nrm[1], _nrm[2]);
         if (def.upright) _n.lerp(_up, 0.75).normalize();
         _q.setFromUnitVectors(_up, _n);

@@ -965,3 +965,60 @@ test('the logbook says where to look: every hint names the dives the game really
   // and the logbook prints it
   assert.match(readFileSync(path.join(DATA, '..', 'src', 'screens.js'), 'utf8'), /Look for it: \$\{whereToLook\(id\)\}/);
 });
+
+test('what holds on to rock is dealt out by the rock: a cliff carries its share, in patches, and the wall dive\'s target is crowded', async () => {
+  const { Life, BENTHIC, ROCK_LIFE, rockShare, rockPatch, rockCrowd } = await import('../src/life.js');
+  const { CHUNK } = await import('../src/terrain.js');
+  const near = (a, b, tol) => Math.abs(a - b) <= tol * b;
+
+  // one try: kept in proportion to the rock really there, up to the steepest face counted, and never more than surely
+  assert.ok(near(rockShare(1) * ROCK_LIFE.tries, ROCK_LIFE.tries / ROCK_LIFE.share, 1e-9));
+  for (const a of [1.5, 2, 4, ROCK_LIFE.steepest]) assert.ok(near(rockShare(a) / a, rockShare(1), 1e-9), `a face with ${a} m of rock to the metre keeps ${a} times as many`);
+  assert.equal(rockShare(40), rockShare(ROCK_LIFE.steepest));
+  assert.ok(rockShare(ROCK_LIFE.steepest, 2.4, 1) <= 1 && rockShare(99, 99, 99) === 1);
+  assert.ok(near(rockShare(2, 0.5, 0.5), rockShare(2) / 4, 1e-9), 'patchiness and crowd each scale it');
+  // the patchiness: about 1 on average, with real bare places and real crowded ones a few metres across
+  let sum = 0, n = 0, bare = 0, thick = 0, lo = 9, hi = 0, turn = 0;
+  for (let x = -150; x < 150; x += 0.9) for (let z = -150; z < 150; z += 0.9) { const v = rockPatch(x, z); sum += v; n++; if (v < 0.5) bare++; if (v > 1.6) thick++; lo = Math.min(lo, v); hi = Math.max(hi, v); turn += Math.abs(rockPatch(x + 1, z) - v); }
+  assert.ok(near(sum / n, 1, 0.1), `patchiness averages 1: ${sum / n}`);
+  assert.ok(bare / n > 0.12 && thick / n > 0.12 && lo >= 0.1 && hi <= 2.5, `bare ${bare / n}, crowded ${thick / n}, ${lo} to ${hi}`);
+  assert.ok(turn / n < 0.5, 'a patch is metres across, not speckle');
+  assert.ok(rockCrowd(0, 0) === 1 && near(rockCrowd(ROCK_LIFE.crowdReach, 0), Math.exp(-0.5), 1e-9) && rockCrowd(40, 0) < 1e-4);
+  // which kinds: the sponges and the feather stars, each with a crowd of its own; not the stones
+  const holders = BENTHIC.filter((d) => d.ground === 'rock' && d.id !== 'boulder');
+  assert.deepEqual([...new Set(holders.map((d) => d.id))].sort(), ['featherstar', 'sponge']);
+  assert.ok(holders.every((d) => d.crowd > 0) && !BENTHIC.find((d) => d.id === 'boulder').crowd);
+
+  // on a seabed of bare rock, level where x < 0 and a face of the given slope where x > 0
+  const seabed = (steep) => ({ _o: {}, sample(x) { const o = this._o; o.h = -430 + (x > 0 ? x * steep : 0); o.rock = 1; o.slope = x > 0 ? steep : 0; return o; }, height(x, z) { return this.sample(x, z).h; },
+    normal(x, z, out) { const g = x > 0 ? steep : 0, l = Math.hypot(1, g); out[0] = -g / l; out[1] = 1 / l; out[2] = 0; return out; } });
+  const scatter = (site, bed, heart, x0, x1, z0, z1) => {
+    const life = new Life(new THREE.Scene(), new THREE.Scene(), bed, { id: site, lon: -121.9 }, { main: heart, blocked: () => false }), all = [];
+    for (let cx = x0; cx < x1; cx++) for (let cz = z0; cz < z1; cz++) { const key = `${cx},${cz}`; life.addChunk({ cx, cz, key }); all.push(...life.chunks.get(key)); }
+    return all;
+  };
+  const holds = (it) => it.id === 'sponge' || it.id === 'featherstar';
+  const asked = holders.reduce((a, d) => a + d.count({ site: 'wall', depth: 430, near: 500 }), 0) / (CHUNK * CHUNK);      // to the chart metre, as the counts ask
+  for (const steep of [1, 3]) {
+    const all = scatter('wall', seabed(steep), { x: 900, z: 900 }, -6, 6, -6, 6), chart = 6 * 12 * CHUNK * CHUNK;
+    const level = all.filter((it) => holds(it) && it.x < 0).length / chart, face = all.filter((it) => holds(it) && it.x > 0).length / chart / Math.hypot(1, steep);
+    assert.ok(near(level, asked * ROCK_LIFE.tries / ROCK_LIFE.share, 0.12), `level rock: ${level} to the metre`);
+    assert.ok(near(face, level, 0.12), `a face of slope ${steep} carries as many to the metre of rock as level rock: ${face} against ${level}`);
+    assert.ok(near(all.filter((it) => it.id === 'boulder').length / 144, 95, 0.05), 'and the stones lie as they did');
+  }
+  // the crowd: put the target on the barest spot there is, where the patchiness alone would leave next to nothing
+  const flat = seabed(0);
+  let spot = null;
+  for (let x = 40; x < 90; x += 0.5) for (let z = 40; z < 90; z += 0.5) { const worst = Math.max(...[[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]].map(([dx, dz]) => rockPatch(x + dx, z + dz))); if (!spot || worst < spot.worst) spot = { x, z, worst }; }
+  assert.ok(spot.worst < 0.3);
+  const ring = (all, a, b) => all.filter((it) => holds(it) && Math.hypot(it.x - spot.x, it.z - spot.z) >= a && Math.hypot(it.x - spot.x, it.z - spot.z) < b).length / (Math.PI * (b * b - a * a));
+  const wall = scatter('wall', flat, spot, -3, 9, -3, 9), seep = scatter('clamfield', flat, spot, -3, 9, -3, 9);
+  const far = ring(wall, 30, 90);
+  assert.ok(near(far, asked * ROCK_LIFE.tries / ROCK_LIFE.share, 0.12), `away from the target, the wall dive is as any rock: ${far}`);
+  assert.ok(ring(wall, 0, 4) > 3 * far && ring(wall, 4, 8) > 4 * far, `round the wall dive's target they crowd: ${ring(wall, 0, 4)}, ${ring(wall, 4, 8)} against ${far}`);
+  assert.ok(ring(wall, 8, 16) > ring(wall, 30, 90) && ring(wall, 8, 16) < ring(wall, 4, 8), 'thinning with distance');
+  assert.ok(ring(seep, 0, 4) < far && near(ring(seep, 30, 90), far, 0.15), `no other dive's target draws a crowd, and a bare patch there stays bare: ${ring(seep, 0, 4)}`);
+  // nothing is asked of the drawing that it cannot hold: the most of one kind within sight of the wall target fits its mesh
+  const real = scatter('wall', seabed(3), { x: 0, z: 0 }, -2, 2, -2, 2);
+  BENTHIC.forEach((d, di) => { if (d.ground !== 'rock' || d.id === 'boulder') return; const seen = real.filter((it) => it.di === di && Math.hypot(it.x, it.z) < d.see + 3).length; assert.ok(seen < d.cap, `${d.id} ${di}: ${seen} within sight, room for ${d.cap}`); });
+});
