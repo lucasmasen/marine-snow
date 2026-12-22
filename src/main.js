@@ -67,7 +67,8 @@ const surface = new THREE.Mesh(
     uniforms: {
       uTime: W.uTime, uSunDir: { value: SUN_DIR },
       uSkyZenith: { value: new THREE.Vector3(1.6, 3.4, 7.5) }, uSkyHorizon: { value: new THREE.Vector3(7, 9, 11) },
-      uDeep: { value: new THREE.Vector3() },
+      uGlow: { value: new THREE.Vector3() }, uFade: { value: new THREE.Vector3(1, 1, 1) }, uKd: { value: new THREE.Vector3() },
+      uScat: W.uScat,
     },
   }));
 surface.rotation.x = Math.PI / 2;
@@ -367,8 +368,13 @@ function tick(dt) {
   sun.target.position.copy(camera.position);
   surface.visible = depth < 160;
   surface.position.set(camera.position.x, 0, camera.position.z);
-  const up = surface.material.uniforms.uDeep.value;
-  for (let i = 0; i < 3; i++) up.setComponent(i, opt.b * _Ed[i] * 0.03 / (opt.a[i] + 0.18 * opt.b + _Kd[i]));
+  // what the underside of the surface mirrors: the same glow the water pass gives the open water
+  const top = surface.material.uniforms;
+  for (let i = 0; i < 3; i++) {
+    top.uGlow.value.setComponent(i, opt.b * ocean.SUN_E0[i] * 0.03);
+    top.uFade.value.setComponent(i, opt.a[i] + 0.18 * opt.b);
+    top.uKd.value.setComponent(i, _Kd[i]);
+  }
   W.uCaus.value.set(SUN_W.x / SUN_W.y, SUN_W.z / SUN_W.y, W.uTime.value, Math.max(0, 1 - depth / 45));
 
   G.model.updateLamps(s.lights, dt, s.battery > 0);

@@ -391,7 +391,10 @@ uniform float uTime;
 uniform vec3 uSunDir;
 uniform vec3 uSkyZenith;
 uniform vec3 uSkyHorizon;
-uniform vec3 uDeep;
+uniform vec3 uGlow;      // daylight the water sends back toward the eye, before it fades along the line of sight
+uniform vec3 uFade;      // how fast that glow fades along a level line of sight
+uniform vec3 uKd;        // how fast daylight fades with depth
+uniform float uScat;
 varying vec3 vWorld;
 // How much light gets out through a facet, given the sine of the angle it would leave at. It falls
 // to nothing at the critical angle (sine of 1), where the surface becomes a mirror of the deep.
@@ -443,7 +446,19 @@ void main() {
   vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(up, 0.6));
   float s = max(dot(refr, uSunDir), 0.0);
   sky += vec3(1.0, 0.96, 0.88) * (pow(s, 600.0) * 900.0 + pow(s, 40.0) * 6.0);
-  gl_FragColor = vec4(mix(uDeep, sky, through), 1.0);
+  // Where no sky gets through, the surface is a mirror, and what it mirrors is the water under it.
+  // A facet that throws the eye's line out level shows water as bright as the water ahead; one that
+  // throws it down shows the darker deep. So the mirror is rippled silk, not one flat colour, and it
+  // runs into the open water at the horizon without a seam. (It used to be the straight-down colour
+  // everywhere: half as bright as the water it met, which drew a line across the picture.)
+  vec3 back = reflect(vdir, n);
+  vec3 deep = uGlow / (uFade + uKd * clamp(-back.y, 0.0, 1.0));
+  // The water pass fades whatever it is handed at the rate a narrow beam fades. That is right for
+  // the outline of a thing, and wrong for a sheet of light as wide as the sea: what scatters out of
+  // one line of sight is made up from the lines beside it, so a broad glow fades only as fast as
+  // the water absorbs it. Hand over that much more, or the mirror goes dark in the middle distance.
+  float far = min(length(vWorld - cameraPosition), 60.0);
+  gl_FragColor = vec4(min(mix(deep, sky, through) * exp(0.82 * uScat * far), vec3(3.0e4)), 1.0);
 }
 `;
 
