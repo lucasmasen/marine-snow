@@ -6,6 +6,7 @@ import { buildSeabedTextures } from './textures.js';
 import { Terrain, terrainMaterial, setStains } from './terrain.js';
 import { createSnow } from './snow.js';
 import { createBubbles } from './bubbles.js';
+import { createSilt } from './silt.js';
 import { buildSub } from './submodel.js';
 import { loadGrid, Seabed } from './bathy.js';
 import * as ocean from './ocean.js';
@@ -85,6 +86,8 @@ const snow = createSnow();
 postScene.add(snow);
 const bubbles = createBubbles(snow.material.uniforms.uHull);
 postScene.add(bubbles.points);
+const silt = createSilt(snow.material.uniforms.uHull);
+postScene.add(silt.mesh);
 
 const G = {
   state: 'loading', site: null, seabed: null, terrain: null, sub: null, model: null,
@@ -94,6 +97,7 @@ const G = {
 };
 window.__game = G;
 G.bubbles = bubbles;
+G.silt = silt;
 Object.assign(G, { renderer, camera, W, hud, screens, audio, book, settings });
 
 const keys = new Set();
@@ -163,6 +167,7 @@ async function startDive(site, opts = {}) {
   setSunBearing(heading + 0.61);              // the sun ahead and to starboard, so its shafts cross the first view under water
   const s = G.sub = phys.createSub(sx, sz, heading);
   bubbles.clear();
+  silt.clear();
   if (opts.atBottom) {
     s.mbt = 0; s.mbtTarget = 0; s.descentWeights = 0;
     s.y = G.seabed.height(sx, sz) + phys.SUB.skid + 3.2;
@@ -247,8 +252,19 @@ const _q = new THREE.Quaternion(), _ql = new THREE.Quaternion(), _e = new THREE.
 const _cur = [0, 0];
 const _vel = new THREE.Vector3();
 
+// What the sub would stir up at (x, z): the height of the seabed there, and how much loose mud lies on
+// it. None on bare rock, and none where the container or the whale is in the way.
+const _ground = { h: 0, mud: 0 };
+function groundAt(x, z) {
+  const g = G.seabed.sample(x, z);
+  _ground.h = g.h;
+  _ground.mud = G.targets && G.targets.top(x, z, g.h) > g.h + 0.05 ? 0 : (1 - g.rock) * (1 - g.rock);
+  return _ground;
+}
+
 function onSubEvent(e) {
   G.mission.onEvent(e);
+  if (e.type === 'touchdown' || (e.type === 'impact' && e.where === 'bottom')) silt.land(G.sub, e.speed, groundAt);
   if (e.type === 'weight') audio.clunk();
   else if (e.type === 'vent' || e.type === 'blow') audio.vent();
   else if (e.type === 'impact') audio.thud(1 + e.damage / 10);
@@ -436,6 +452,7 @@ function tick(dt) {
 
   placeCamera();
   if (!G.paused) bubbles.update(dt * G.warp, vented, s.mbt, G.model.root.matrixWorld, G.model.vents);
+  if (!G.paused) silt.update(dt * G.warp, s, groundAt, _cur);
   G.terrain.update(s.x, s.z, 4);
   _vel.set(s.vx, s.vy, s.vz);
   if (!G.paused) G.life.update(dt * Math.min(G.warp, 4), camera.position, _vel, G.model._level);

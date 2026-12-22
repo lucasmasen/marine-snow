@@ -14,6 +14,7 @@ import {
 
 import { ClimbGauge } from '../src/hud.js';
 import { BubbleSim, riseSpeed } from '../src/bubbles.js';
+import { SiltSim } from '../src/silt.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -397,6 +398,33 @@ test('air let out of the ballast tanks climbs to the surface and is gone, and ne
   // a full pool takes the place of its oldest bubble, and the count stays honest
   for (let i = 0; i < 1500; i++) sim.spray(0, -5, 0, 0, 1, 0);
   assert.equal(sim.alive, 600);
+  sim.clear();
+  assert.equal(sim.alive, 0);
+});
+
+test('mud the sub throws up hangs over the bottom, spreads, thins and is gone, and bare rock gives none', () => {
+  const sim = new SiltSim(64, 3);
+  assert.equal(sim.puff(0, 0.1, 0, 1, 0.2, 0, 0.2, 0, 0), -1, 'no mud to throw: no cloud');
+  assert.equal(sim.alive, 0);
+  for (let i = 0; i < 20; i++) sim.puff(i * 0.1, 0.1, 0, 1, 0.2, 0, 0.2, 2, 0);
+  assert.equal(sim.alive, 20);
+  const r0 = sim.info[0], thick0 = sim.info[1];
+  for (let i = 0; i < 100; i++) sim.step(0.05, 0.05, 0, () => 0);      // five seconds, in a slow current
+  assert.equal(sim.alive, 20, 'it is still hanging there five seconds on');
+  assert.ok(sim.info[0] > r0 * 2, 'it has billowed out');
+  assert.ok(sim.info[1] < thick0, 'and is thinner for it');
+  for (let i = 0; i < 20; i++) {
+    const moved = sim.pos[i * 3] - i * 0.1;
+    assert.ok(moved > 0.5 && moved < 3, `thrown clear of the skid but not across the canyon: ${moved}`);
+    assert.ok(sim.pos[i * 3 + 1] >= sim.info[i * 4] * 0.3 - 1e-6, 'it lies on the mud, not in it');
+    assert.ok(sim.pos[i * 3 + 1] < 2, 'and does not climb away like smoke');
+  }
+  let steps = 0;
+  while (sim.alive && steps++ < 4000) sim.step(0.05, 0, 0, () => 0);
+  assert.equal(sim.alive, 0, 'the water clears again');
+  assert.ok(steps * 0.05 > 20 && steps * 0.05 < 180, `in a minute or so, not at once and not never: ${steps * 0.05} s`);
+  for (let i = 0; i < 500; i++) sim.puff(0, 0.1, 0, 0, 0, 0, 0.2, 2, 0);
+  assert.equal(sim.alive, 64, 'however long the thrusters blow, only so many puffs are ever drawn');
   sim.clear();
   assert.equal(sim.alive, 0);
 });
