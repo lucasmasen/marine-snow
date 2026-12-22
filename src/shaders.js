@@ -303,12 +303,20 @@ void main() {
   vec2 c = vUv - 0.5;
   vec2 cc = c * vec2(uAspect, 1.0);
   float r = length(cc);
-  // a thick acrylic dome bends the edge of the picture slightly and splits colours there
+  // A thick acrylic dome bends the edge of the picture slightly and spreads the colours there.
+  // The spread is a smear through the spectrum, red to blue, not three separate pictures: a bright
+  // speck near the rim gets a short coloured edge. (Drawn as three pictures, one each for red,
+  // green and blue, every speck near the rim came apart into three coloured dots.)
   float bend = uPort * 0.035 * r * r;
-  vec2 uvR = 0.5 + c * (1.0 - bend * 1.25);
   vec2 uvG = 0.5 + c * (1.0 - bend);
-  vec2 uvB = 0.5 + c * (1.0 - bend * 0.75);
-  vec3 col = vec3(texture2D(tColor, uvR).r, texture2D(tColor, uvG).g, texture2D(tColor, uvB).b);
+  vec3 col = vec3(0.0), wsum = vec3(0.0);
+  for (int i = 0; i < 6; i++) {
+    float t = (float(i) + 0.5) / 6.0;                                  // 0 = the red end, 1 = the blue end
+    vec3 w = max(1.0 - abs(t - vec3(0.17, 0.5, 0.83)) * 3.0, 0.0);     // how much of each colour this step carries
+    col += texture2D(tColor, 0.5 + c * (1.0 - bend * mix(1.09, 0.91, t))).rgb * w;
+    wsum += w;
+  }
+  col /= wsum;
   col += texture2D(tBloom, uvG).rgb * uBloom;
   col *= uExposure * uWB;
   vec3 seen = max(uAdapt * col, vec3(0.0));
