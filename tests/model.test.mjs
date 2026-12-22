@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 import * as ocean from '../src/ocean.js';
-import { gnoise, hash2, vnoiseTile } from '../src/noise.js';
+import { gnoise, hash2, vnoiseTile, rng } from '../src/noise.js';
 import { Grid, Seabed } from '../src/bathy.js';
 import {
   SUB, createSub, stepSub, netBuoyancyKg, depthOf, ventBallast, blowBallast,
@@ -16,7 +16,7 @@ import { ClimbGauge } from '../src/hud.js';
 import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 import { SiltSim } from '../src/silt.js';
 import { profileScale } from '../src/screens.js';
-import { siltDepth } from '../src/targets.js';
+import { siltDepth, flipper } from '../src/targets.js';
 import { orbitElevation, FLASH, flashFor, flashStop } from '../src/camera.js';
 import * as THREE from '../vendor/three.module.js';
 import { bakeWear, buildSub, LAMPS, FLASH_POS } from '../src/submodel.js';
@@ -635,4 +635,42 @@ test('the flash borrows the spot lamp for one picture and hands it back exactly 
   // the lamps carry on as before
   sub.updateLamps(2, 0.1);
   assert.equal(state(), before);
+});
+
+test('a whale flipper is an arm of bones lying on the mud: blade, upper arm, forearm, wrist and four fingers', () => {
+  const mud = 0.045;
+  for (const side of [1, -1]) {
+    const at = new THREE.Vector3(-0.4, mud, side * 1.4), swing = side > 0 ? 0.68 : 1.02;
+    const { bones, spots } = flipper(at, swing, side, rng(side > 0 ? 193 : 211));
+    // in order: shoulder blade and the tongue on its neck, upper arm, two forearm bones, six wrist bones, fingers of 3, 5, 5 and 3
+    assert.equal(bones.length, 2 + 1 + 2 + 6 + 16);
+    const along = new THREE.Vector3(Math.sin(swing), 0, side * Math.cos(swing));
+    const info = bones.map(([g]) => {
+      const p = g.getAttribute('position'), c = new THREE.Vector3(), v = new THREE.Vector3();
+      let lo = Infinity, hi = -Infinity, reach = 0;
+      for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); assert.ok(Number.isFinite(v.x + v.y + v.z)); c.add(v); lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); }
+      c.divideScalar(p.count);
+      for (let i = 0; i < p.count; i++) reach = Math.max(reach, v.fromBufferAttribute(p, i).distanceTo(c));
+      return { lo, hi, size: reach * 2, out: c.clone().sub(at).dot(along) };
+    });
+    // every one of them shows above the mud and rests on it or in it: none buried, none hanging in the water
+    info.forEach((b, i) => { assert.ok(b.hi > mud + 0.012, `bone ${i} is under the mud (top at ${b.hi})`); assert.ok(b.lo < mud + 0.03, `bone ${i} floats (bottom at ${b.lo})`); });
+    const [blade, , upper, fore1, fore2] = info, wrist = info.slice(5, 11), fingers = [info.slice(11, 14), info.slice(14, 19), info.slice(19, 24), info.slice(24, 27)];
+    // the blade lies back from the joint toward the body; everything else runs out from it in order
+    assert.ok(blade.out < -0.15 && upper.out > 0.1, 'the joint is between the blade and the upper arm');
+    assert.ok(upper.out < fore1.out && upper.out < fore2.out);
+    for (const w of wrist) assert.ok(w.out > Math.max(fore1.out, fore2.out) && w.size < 0.09, 'the wrist bones are pebbles past the forearm');
+    assert.ok(blade.size > 0.5 && blade.size > 1.5 * upper.size, 'the blade is the big one');
+    assert.ok(fore1.size > upper.size * 0.9, 'the forearm is as long as the upper arm or longer');
+    for (const f of fingers) {
+      for (let k = 1; k < f.length; k++) assert.ok(f[k].size < f[k - 1].size, 'each finger bone is smaller than the one before it');
+      assert.ok(f[0].size < 0.16 && f[0].out > Math.min(...wrist.map((w) => w.out)), 'fingers are short bones past the wrist');
+    }
+    const tip = Math.max(...info.map((b) => b.out));
+    assert.ok(tip > 1.2 && tip < 1.6, `a flipper about a metre and a half from shoulder to fingertip, got ${tip}`);
+    assert.ok(spots.length >= 2 && spots.every((q) => q[1] > mud), 'worms have somewhere on it to grow, above the mud');
+  }
+  // the two flippers are not mirror images of each other
+  const size = (side, swing, seed) => flipper(new THREE.Vector3(0, mud, 0), swing, side, rng(seed)).bones.map(([g]) => { g.computeBoundingBox(); return g.boundingBox.max.x - g.boundingBox.min.x; });
+  assert.notDeepEqual(size(1, 0.68, 193), size(-1, 1.02, 211));
 });

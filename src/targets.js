@@ -459,7 +459,84 @@ function bar(pts, size, sides = 16, sq = 2.8, across = null) {
   return g;
 }
 
+// A whale's flipper is an arm. A fan of shoulder blade, one short thick upper arm bone, two flat forearm
+// bones side by side, a handful of wrist pebbles, and four fingers, each a row of small waisted bones that
+// get smaller toward the tip. With the gristle gone they lie flat on the mud where the flipper came to
+// rest: in order, no longer touching, a few knocked out of line. (They were a half disc, a cylinder and
+// three straight sticks.) `at` is the shoulder joint, at the height of the mud there; the arm points `swing`
+// radians back toward the tail from straight out to the side; `side` is +1 or -1 for which side of the
+// whale; `r` is a random source. Every bone rests on the mud and has settled a little way into it, the
+// heavy ones furthest: none is under it. (At first the small ones were laid at the height the skeleton
+// is measured from, which is under the mud, and the whole hand was buried.)
+// Gives back the bones, each with whether it is one of the darker ones, and points on them for worms.
+export function flipper(at, swing, side, r) {
+  const bones = [], spots = [], mud = at.y;
+  const d = V(Math.sin(swing), 0, side * Math.cos(swing)), p = V(-side * d.z, 0, side * d.x);      // along the arm, and across it toward its leading edge
+  const P = (along, across, y) => V(at.x + d.x * along + p.x * across, y, at.z + d.z * along + p.z * across);
+  const blunt = (t, a = 0.12) => Math.sqrt(Math.min(1, t / a + 0.04) * Math.min(1, (1 - t) / a + 0.04));      // a bone's ends are rounded off
+
+  // The shoulder blade: a thick socket at the joint, a short neck, then a thin fan lying back toward the
+  // ribs, wider than it is long and lopsided, with one edge propped a little off the mud.
+  const SL = 0.56, fan = [];
+  for (let j = 0; j <= 16; j++) { const t = j / 16; fan.push(P(-0.05 - t * SL, -0.07 * t * t, mud + 0.03 + 0.05 * t)); }
+  const fanW = (t) => (t < 0.7 ? 0.065 + 0.275 * smoothstep(0.08, 0.7, t) : 0.34 * Math.sqrt(Math.max(0, 1 - ((t - 0.7) / 0.3) ** 2))) * Math.sqrt(Math.min(1, t / 0.06 + 0.3));
+  bones.push([bar(fan, (t) => [fanW(t), (0.011 + 0.032 * Math.exp(-((t / 0.16) ** 2))) * (1 - 0.5 * smoothstep(0.8, 1, t))], 18, 2.2, V(p.x, 0.13, p.z).normalize()), 0]);
+  // the flat tongue of bone that stands forward from its neck
+  const tongue = [];
+  for (let j = 0; j <= 6; j++) { const t = j / 6; tongue.push(P(-0.13 + 0.07 * t, 0.05 + 0.2 * t, mud + 0.036 + 0.012 * t)); }
+  bones.push([bar(tongue, (t) => [(0.04 - 0.012 * t) * blunt(t, 0.2), 0.012 * blunt(t, 0.2)], 12, 2.4), 0]);
+  spots.push([fan[9].x, fan[9].y + 0.02, fan[9].z], [fan[5].x, fan[5].y + 0.03, fan[5].z]);
+
+  // The upper arm: a ball at the shoulder, a waist, and a broad flat end at the elbow. Half sunk.
+  const hum = [];
+  for (let j = 0; j <= 10; j++) { const t = j / 10; hum.push(P(0.03 + 0.31 * t, 0.012 * Math.sin(t * 3.1), mud + 0.052 - 0.02 * t)); }
+  bones.push([bar(hum, (t) => { const e = blunt(t, 0.16), ball = Math.exp(-((t / 0.3) ** 2)); return [(0.05 + 0.04 * ball + 0.04 * t ** 3) * e, (0.042 + 0.036 * ball - 0.012 * t) * e]; }, 16, 2.3, p), 0]);
+  spots.push([hum[3].x, hum[3].y + 0.07, hum[3].z]);
+
+  // The forearm: two flat bones. The one on the leading edge is the broader; the other carries the point
+  // of the elbow, and has slid a little away at the wrist.
+  const fore = (a0, c0, a1, c1, w0, w1, elbow, dark) => {
+    const pts = [];
+    for (let j = 0; j <= 12; j++) { const t = j / 12; pts.push(P(a0 + (a1 - a0) * t, c0 + (c1 - c0) * t, mud + 0.017)); }
+    // broad at both ends and drawn in between them: with straight edges it was a plank
+    bones.push([bar(pts, (t) => { const e = blunt(t, 0.17); return [(w0 + (w1 - w0) * t + elbow * Math.exp(-((t / 0.14) ** 2))) * (0.74 + 0.26 * Math.abs(2 * t - 1) ** 1.5) * e, 0.026 * (0.85 + 0.15 * Math.abs(2 * t - 1)) * e]; }, 14, 2.1), dark]);
+  };
+  fore(0.38, 0.052, 0.8, 0.088, 0.04, 0.062, 0, 0);
+  fore(0.36, -0.058, 0.77, -0.13, 0.031, 0.05, 0.03, 1);
+
+  // the wrist: flat pebbles of bone in two rough rows
+  for (let k = 0; k < 6; k++) {
+    const g = new THREE.SphereGeometry(0.024 + r() * 0.014, 8, 6);
+    g.deleteAttribute('uv');
+    g.scale(1, 0.55, 0.8 + r() * 0.3); g.rotateY(r() * 3);
+    const at2 = P(0.848 + (k % 2) * 0.064 + (r() - 0.5) * 0.024, -0.115 + (k / 5) * 0.215 + (r() - 0.5) * 0.024, mud + 0.009);
+    g.translate(at2.x, at2.y, at2.z);
+    bones.push([g, k % 3 === 1 ? 1 : 0]);
+  }
+
+  // Four fingers. Each bone is waisted like an hourglass, shorter and narrower than the one before it,
+  // and every finger bends back toward the trailing edge as it goes. One bone in seven has been knocked
+  // out of its row.
+  const root = [0.108, 0.04, -0.032, -0.104], lean = [0.2, 0.06, -0.1, -0.3], count = [3, 5, 5, 3];
+  for (let f = 0; f < 4; f++) {
+    const outer = f === 0 || f === 3;
+    let a = outer ? 0.955 : 0.975, c = root[f], ang = lean[f], len = outer ? 0.1 : 0.125;
+    for (let k = 0; k < count[f]; k++) {
+      ang -= 0.07;
+      let a0 = a, c0 = c, turn = ang + (r() - 0.5) * 0.22;
+      if (r() < 0.14) { a0 += (r() - 0.5) * 0.12; c0 += (r() - 0.5) * 0.16; turn += (r() - 0.5) * 2; }
+      const w = 0.03 - 0.0035 * k - (outer ? 0.003 : 0), L = len, pts = [];
+      for (let j = 0; j <= 8; j++) { const t = j / 8; pts.push(P(a0 + Math.cos(turn) * L * t, c0 + Math.sin(turn) * L * t, mud + 0.008)); }
+      bones.push([bar(pts, (t) => { const e = blunt(t, 0.1), waist = Math.abs(2 * t - 1); return [w * (0.54 + 0.46 * waist ** 1.4) * e, 0.015 * (0.72 + 0.28 * waist) * e]; }, 10, 2.2), r() < 0.3 ? 1 : 0]);
+      a += Math.cos(ang) * (len + 0.016); c += Math.sin(ang) * (len + 0.016); len *= 0.8;
+    }
+  }
+  return { bones, spots };
+}
+
 // A young gray whale, long dead. Returns the merged bones plus points on them where worms grow.
+// The bones are measured up from a floor that lies SUNK under the mud: the whole skeleton has settled that far.
+const SUNK = 0.045;
 function buildWhale() {
   const parts = [], spots = [], r = rng(91);
   const bone = (g, dark = 0) => parts.push(paint(g, dark ? 0x6f6450 : 0x8f8468, dark ? 0xb8ac8c : 0xd9cfae, -0.05, 0.25));
@@ -640,12 +717,10 @@ function buildWhale() {
     jawBone.computeVertexNormals();
     bone(jawBone);
     spots.push([jaw[10].x, 0.15, jaw[10].z], [jaw[6].x, 0.145, jaw[6].z], [jaw[16].x, 0.13, jaw[16].z]);
-    // shoulder blade and flipper bones
-    const blade = new THREE.CylinderGeometry(0.34, 0.2, 0.05, 12, 1, false, 0, Math.PI);
-    place(blade, spine[8].x, 0.05, spine[8].z + sz * 1.25, 0.1 * sz, sz * 0.8, 0);
-    bone(blade, 1);
-    bone(tubeAlong([V(spine[9].x, 0.07, spine[9].z + sz * 1.5), V(spine[9].x + 0.3, 0.06, spine[9].z + sz * 1.8)], 0.07, 7));
-    for (let f = 0; f < 3; f++) bone(tubeAlong([V(spine[9].x + 0.35 + f * 0.05, 0.04, spine[9].z + sz * (1.85 + f * 0.1)), V(spine[9].x + 0.85 + f * 0.1, 0.04, spine[9].z + sz * (2.1 + f * 0.22))], 0.035, 5));
+    // shoulder blade and flipper bones, each flipper lying a little differently
+    const arm = flipper(V(spine[8].x + (sz > 0 ? 0.05 : -0.1), SUNK, spine[8].z + sz * 1.42), sz > 0 ? 0.68 : 1.02, sz, rng(sz > 0 ? 193 : 211));
+    for (const [g, dark] of arm.bones) bone(g, dark);
+    spots.push(...arm.spots);
   }
   // the ones on the skull find their own height: its top is anything but level
   spots.push([skX(0.9), 0, skZ(0.9) + 0.05, onSkull], [skX(0.5), 0, skZ(0.5) + 0.07, onSkull], [skX(0.28), 0, skZ(0.28) - 0.05, onSkull], [skX(0.725), 0.305, skZ(0.725) + 0.36]);
@@ -787,7 +862,7 @@ export class Targets {
 
   whale() {
     const sb = this.seabed, { geo, spots } = buildWhale();
-    const yaw = -0.5, y = sb.height(0, 0) - 0.045;
+    const yaw = -0.5, y = sb.height(0, 0) - SUNK;
     const mesh = new THREE.Mesh(geo, waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 }), boneLook));
     mesh.position.set(-1.2, y, 0.2);
     mesh.rotation.y = yaw;
@@ -805,7 +880,7 @@ export class Targets {
     const skullX = -1.2 - 2.5 * Math.cos(yaw), skullZ = 0.2 + 2.5 * Math.sin(yaw);
     this.main = { id: 'whale', x: 0, y: y + 0.5, z: 0, r: 5 };
     this.clear.push({ x: 0, z: 0, r: 5.2 });
-    this.boxes.push({ x: skullX, z: skullZ, yaw, hx: 1.2, hz: 0.45, top: sb.height(skullX, skullZ) - 0.045 + 0.7 });
+    this.boxes.push({ x: skullX, z: skullZ, yaw, hx: 1.2, hz: 0.45, top: sb.height(skullX, skullZ) - SUNK + 0.7 });
     const r = rng(17), worms = [];
     for (const s of spots) for (let k = 0; k < 9; k++) {
       const sc = 0.6 + r() * 1.3;
