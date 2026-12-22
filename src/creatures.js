@@ -958,54 +958,73 @@ export function boulder(seed = 7) {
   return g;
 }
 
-// Serpulid tube worms: chalk-white tubes that wander over the steel like dropped string. Each lifts its
-// mouth clear of the surface and holds a small red crown of feeding tentacles into the current.
+// Serpulid tube worms: chalk-white tubes, round and a few millimetres across, that wander over the steel
+// like dropped string. Each lifts its mouth clear of the surface and holds a small crown of feathered
+// feeding arms into the current.
 export function tubeWorm(seed = 8) {
   const r = rng(seed), parts = [];
+  // crowns run from blood red through orange to nearly white: [at the throat, along the arm, at the tip]
+  const CROWNS = [[0x6e1a12, 0xc8402a, 0xf3a078], [0x7a2414, 0xdc6a2e, 0xf8cf9a], [0x5a1418, 0xb02c34, 0xf0b0a0], [0x6e1a12, 0xc8402a, 0xf3a078], [0x8a5a3c, 0xe6c8a4, 0xfaf0e0]];
+  const NP = 11, up = V(0, 1, 0);
   for (let i = 0; i < 5; i++) {
     let x = (r() - 0.5) * 0.05, z = (r() - 0.5) * 0.05, th = r() * 6.28;
-    const steps = 5 + Math.floor(r() * 3), step = 0.0075 + r() * 0.0045, wig = 0.45 + r() * 0.6, ph = r() * 6.28;
-    const pts = [];
+    const steps = 5 + Math.floor(r() * 3), step = 0.008 + r() * 0.004, bend = 0.35 + r() * 0.5, ph = r() * 6.28, f = 0.7 + r() * 0.6;
+    const ctl = [];
     for (let k = 0; k < steps; k++) {
-      pts.push(V(x, 0.003, z));
-      th += Math.sin(ph + k * 1.3) * wig + (r() - 0.5) * 0.5;
+      ctl.push(V(x, 0, z));
+      th += Math.sin(ph + k * f) * bend + (r() - 0.5) * 0.3;
       x += Math.cos(th) * step; z += Math.sin(th) * step;
     }
     // the open end of the tube turns up off the surface
-    const lift = 0.011 + r() * 0.015;
-    pts.push(V(x, 0.003 + lift * 0.4, z));
-    x += Math.cos(th) * step * 0.45; z += Math.sin(th) * step * 0.45;
-    pts.push(V(x, 0.003 + lift, z));
-    // chalk white, greyer with silt along the older end that lies on the steel
-    parts.push(paint(tubeAlong(pts, (t) => 0.002 + 0.0016 * t, 4, false), 0xb9b6a8, 0xf1eee2, 0.002, 0.012));
-    parts.push(crownOfTentacles(x, 0.003 + lift, z, 0.007 + r() * 0.003, r() * 6.28));
+    const lift = 0.010 + r() * 0.014;
+    ctl.push(V(x, lift * 0.3, z));
+    x += Math.cos(th) * step * 0.4; z += Math.sin(th) * step * 0.4;
+    ctl.push(V(x, lift, z));
+    // a hair's width where the worm settled, widening as it grew, with a flared lip at the mouth
+    const rad = (t) => 0.0013 + 0.002 * Math.pow(t, 0.6) + (t > 0.97 ? 0.0005 : 0);
+    const pts = new THREE.CatmullRomCurve3(ctl).getPoints(NP - 1);
+    pts.forEach((p, k) => { p.y += rad(k / (NP - 1)); });     // it lies on the steel, not half in it
+    // chalk white, greyer with silt along the older end and underneath
+    parts.push(paint(tubeAlong(pts, rad, 5, false, true), 0xa9a698, 0xf4f1e6, 0, 0.01));
+    const mouth = pts[NP - 1], ax = mouth.clone().sub(pts[NP - 2]).normalize().lerp(up, 0.3).normalize();
+    // one worm in five has pulled back into its tube, and shows only the dark mouth of it
+    parts.push(crownOfTentacles(mouth, ax, rad(1), i === 3 ? 0 : 0.0105 + r() * 0.0045, r() * 6.28, CROWNS[i], r));
   }
   return merge(parts);
 }
 
-// A feeding crown seen as the pilot sees it: a shallow funnel with a toothed rim, dark at the throat.
-function crownOfTentacles(x, y, z, rad, turn) {
-  const N = 12, h = rad * 1.15, pos = [], col = [];
-  const throat = new THREE.Color(0x5e1a12), mid = new THREE.Color(0xb63a22), tip = new THREE.Color(0xf08a5c);
-  const ring = [];
-  for (let k = 0; k < N; k++) {
-    const a = turn + (k / N) * Math.PI * 2, rr = k % 2 ? rad * 0.5 : rad;
-    ring.push([x + Math.cos(a) * rr, y + (k % 2 ? h * 0.75 : h), z + Math.sin(a) * rr]);
-  }
-  const A = [x, y - 0.001, z], T = [x, y + h * 0.35, z];
-  const tri = (p, q, s, cp, cq, cs, outward) => {
-    // keep the face pointing the way it should, whichever way round the points came
-    const ux = q[0] - p[0], uy = q[1] - p[1], uz = q[2] - p[2], vx = s[0] - p[0], vy = s[1] - p[1], vz = s[2] - p[2];
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const mx = (p[0] + q[0] + s[0]) / 3 - x, mz = (p[2] + q[2] + s[2]) / 3 - z;
-    const facing = outward ? nx * mx + nz * mz : ny;        // away from the axis, or upward
-    const order = facing >= 0 ? [[p, cp], [q, cq], [s, cs]] : [[p, cp], [s, cs], [q, cq]];
-    for (const [v, c] of order) { pos.push(v[0], v[1], v[2]); col.push(c.r, c.g, c.b); }
-  };
-  for (let k = 0; k < N; k++) {
-    const p = ring[k], q = ring[(k + 1) % N], cp = k % 2 ? mid : tip, cq = k % 2 ? tip : mid;
-    tri(A, p, q, mid, cp, cq, true);          // the outside of the funnel
-    tri(T, p, q, throat, cp, cq, false);      // looking down into it
+// The mouth of a tube and the feeding crown held out of it: a funnel of fine feathered arms, each drawn
+// as one narrow blade, close together at the throat and spreading apart as they curl outward. The
+// crown is two half-rings, so it is open down one side. `c` is the middle of the tube mouth, `ax` the
+// way the tube points, `reach` the length of an arm (0 for a worm that has withdrawn).
+function crownOfTentacles(c, ax, mouth, reach, turn, shades, r) {
+  const pos = [], col = [];
+  const put = (p, k) => { pos.push(p.x, p.y, p.z); col.push(k.r, k.g, k.b); };
+  // both faces of every triangle: a blade is seen from either side
+  const both = (a, b, d, ka, kb, kd) => { put(a, ka); put(b, kb); put(d, kd); put(a, ka); put(d, kd); put(b, kb); };
+  const u = new THREE.Vector3().crossVectors(ax, Math.abs(ax.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0)).normalize();
+  const v = new THREE.Vector3().crossVectors(ax, u);
+  const round = (a, rr, along) => c.clone().addScaledVector(u, Math.cos(a) * rr).addScaledVector(v, Math.sin(a) * rr).addScaledVector(ax, along);
+  const [deep, mid, tip] = shades.map((h) => new THREE.Color(h)), pale = mid.clone().lerp(tip, 0.4);
+  // looking into the mouth: the dark of an empty tube, or the red of the worm filling it
+  const dark = reach > 0 ? deep.clone().multiplyScalar(0.75) : new THREE.Color(0x3a2c26), hub = c.clone().addScaledVector(ax, -0.0002);
+  for (let k = 0; k < 6; k++) both(hub, round(k / 6 * 6.2832, mouth * 0.96, -0.0002), round((k + 1) / 6 * 6.2832, mouth * 0.96, -0.0002), dark, dark, dark);
+  if (reach > 0) {
+    const N = 16 + Math.floor(r() * 5);
+    for (let k = 0; k < N; k++) {
+      const a = turn + 0.35 + (k + 0.5 + (r() - 0.5) * 0.5) / N * 5.58;
+      const out = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a));   // away from the axis
+      const side = new THREE.Vector3().crossVectors(ax, out);                               // across the arm
+      const len = reach * (0.85 + 0.3 * r()), open = 0.5 + 0.2 * r();
+      const p0 = c.clone().addScaledVector(out, mouth * 0.55);
+      const p1 = p0.clone().addScaledVector(ax, Math.cos(open) * len * 0.55).addScaledVector(out, Math.sin(open) * len * 0.55);
+      const p2 = p1.clone().addScaledVector(ax, Math.cos(open + 0.5) * len * 0.45).addScaledVector(out, Math.sin(open + 0.5) * len * 0.45);
+      const w0 = reach * 0.05, w1 = reach * 0.085;
+      const a0 = p0.clone().addScaledVector(side, -w0), b0 = p0.clone().addScaledVector(side, w0);
+      const a1 = p1.clone().addScaledVector(side, -w1), b1 = p1.clone().addScaledVector(side, w1);
+      const km = k % 2 ? mid : pale;                                                        // banded, arm by arm
+      both(a0, b0, b1, deep, deep, km); both(a0, b1, a1, deep, km, km); both(a1, b1, p2, km, km, tip);
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
