@@ -239,6 +239,33 @@ export function stepSub(s, input, dt, env) {
     s.altitude = s.y - SUB.skid - env.heightAt(s.x, s.z);
   }
 
+  // --- anything afloat overhead: the ship. Under her it is a ceiling, beside her a wall. ---
+  if (env.fend) {
+    // felt at the sub's nose, tail and both sides, and at its middle: whichever is furthest into her
+    let h = null;
+    for (let i = 0; i < 5; i++) {
+      const dx = i === 0 ? fx : i === 1 ? -fx : i === 2 ? rx : i === 3 ? -rx : 0;
+      const dz = i === 0 ? fz : i === 1 ? -fz : i === 2 ? rz : i === 3 ? -rz : 0;
+      const reach = i < 2 ? SUB.noseReach : SUB.sideReach;
+      const g = env.fend(s.x + dx * reach, s.y + SUB.top, s.z + dz * reach, 0, _fend[i]);
+      if (g && (!h || g.by > h.by)) h = g;
+    }
+    if (h) {
+      const into = -(s.vx * h.nx + s.vy * h.ny + s.vz * h.nz);
+      if (into > 0) {
+        if (into > 0.25) {
+          const dmg = Math.min(35, (into - 0.25) * 20);
+          s.hull = Math.max(0, s.hull - dmg); s.impacts++;
+          s.events.push({ type: 'impact', speed: into, damage: dmg, where: 'ship' });
+        }
+        s.vx += h.nx * into * 1.15; s.vy += h.ny * into * 1.15; s.vz += h.nz * into * 1.15;
+      }
+      const push = Math.min(0.6, h.by) * Math.min(1, dt * 4);
+      s.x += h.nx * push; s.y += h.ny * push; s.z += h.nz * push;
+      if (s.hover && h.ny < 0 && s.hoverY > s.y) s.hoverY = s.y;      // never hold a depth that is inside her
+    }
+  }
+
   // surface: nothing leaves the water
   if (s.y > 0.4) { s.y = 0.4; if (s.vy > 0) s.vy = 0; }
 
@@ -271,6 +298,7 @@ export function stepSub(s, input, dt, env) {
 }
 
 const _zero = [0, 0];
+const _fend = [{}, {}, {}, {}, {}];
 const _cur = [0, 0];
 
 // Steady sink or rise rate (m/s, positive up) the sub would settle at with no thrust.

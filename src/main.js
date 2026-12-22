@@ -9,6 +9,7 @@ import { createBubbles } from './bubbles.js';
 import { createSilt } from './silt.js';
 import { orbitElevation, flashFor, flashStop, HAZE, eyeLimit, litReach } from './camera.js';
 import { buildSub } from './submodel.js';
+import { buildShip } from './ship.js';
 import { loadGrid, Seabed } from './bathy.js';
 import * as ocean from './ocean.js';
 import * as phys from './subphysics.js';
@@ -117,7 +118,8 @@ function current(depth, out) {
   out[0] = Math.cos(dir) * sp; out[1] = Math.sin(dir) * sp;
   return out;
 }
-const env = { heightAt: (x, z) => { const h = G.seabed.height(x, z); return G.targets ? G.targets.top(x, z, h) : h; }, current };
+const env = { heightAt: (x, z) => { const h = G.seabed.height(x, z); return G.targets ? G.targets.top(x, z, h) : h; }, current,
+  fend: (x, top, z, reach, out) => (G.ship ? G.ship.fend(x, top, z, reach, out) : null) };
 
 async function boot() {
   resize();
@@ -192,6 +194,9 @@ async function startDive(site, opts = {}) {
   if (!G.model) G.model = buildSub();          // the same sub every dive: built once, so nothing piles up in memory
   G.model._level = 0; G.model.lampLevel = 0; G.model.warmFrames = 3;
   scene.add(G.model.root);
+  if (!G.ship) { G.ship = buildShip(); scene.add(G.ship.root); }      // one ship, like the sub
+  G.ship.launch(sx, sz, heading);
+  G.ship.follow(s.x, phys.depthOf(s), s.z);
   G.terrain.prime(s.x, s.z);
   G.weightT = null;
   G.warp = 1; G.paused = false; G.view = 'pilot'; G.lookYaw = 0; G.lookPitch = opts.atBottom ? -0.2 : 0; G.endT = 0; G.shot = false;
@@ -517,6 +522,9 @@ function tick(dt) {
   sun.position.copy(camera.position).addScaledVector(SUN_W, 50);
   sun.target.position.copy(camera.position);
   surface.visible = depth < 160;
+  G.ship.follow(s.x, phys.depthOf(s), s.z);
+  G.ship.root.visible = depth < 160;
+  if (!G.paused) G.ship.ride(W.uTime.value, dt * Math.min(G.warp, 2));
   surface.position.set(camera.position.x, 0, camera.position.z);
   // what the underside of the surface mirrors: the same glow the water pass gives the open water
   const top = surface.material.uniforms;

@@ -22,6 +22,7 @@ import * as THREE from '../vendor/three.module.js';
 import { bakeWear, buildSub, LAMPS, FLASH_POS, skinOver, gazeAt } from '../src/submodel.js';
 import { W } from '../src/water.js';
 import { combJelly, vampireSquid, VAMPIRE, tubeWorm } from '../src/creatures.js';
+import { SHIP, halfBeam, keelDepth, skin, depthUnder, berth, fend, hullGeometry, buildShip } from '../src/ship.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -1092,4 +1093,151 @@ test('a fallen block is broken rock: flat faces that meet in sharp edges, flaked
     `float rkDrift = smoothstep(${f2(ROCK_MUD.drift[0])}, ${f2(ROCK_MUD.drift[1])}, rkDriftAt) * smoothstep(${f2(ROCK_MUD.level[0])}, ${f2(ROCK_MUD.level[1])}, rkUp);`,
     `float rkDust = max(rkFilm, rkDrift * ${f2(ROCK_MUD.thick)});`,
   ]) assert.ok(sh.fragmentShader.includes(line), `the rock look lays its mud by ROCK_MUD: ${line}`);
+});
+
+test('the ship is there when the hatch is sealed: a hull the sub can see and cannot pass through, and overhead again when it comes home', () => {
+  const L = SHIP.length, B = SHIP.beam / 2, T = SHIP.draft, pad = SUB.sideReach + SHIP.clear;
+
+  // her lines: full amidships, a narrower stern that rises to let water to her screws, a stem at the bow
+  near(halfBeam(0.4), B, 1e-9, 'she has her full breadth amidships:');
+  near(halfBeam(1), 0, 1e-9, 'she ends in a stem, not a wall:');
+  assert.ok(halfBeam(0) > 0.7 * B && halfBeam(0) < 0.95 * B, `her stern is narrower than her middle, but still a broad transom: ${halfBeam(0)}`);
+  near(keelDepth(0.5), T, 1e-9, 'she draws her full draft amidships:');
+  near(keelDepth(0), SHIP.transom, 1e-9, 'only the foot of her transom is under water:');
+  near(keelDepth(1), 0, 1e-9, 'her forefoot rounds up to the waterline:');
+  assert.ok(SHIP.transom > 0.3 && SHIP.transom < T / 3, 'her transom is under water, but not deep');
+  for (let u = 0.01; u <= 1; u += 0.01) {
+    if (u <= SHIP.run) assert.ok(keelDepth(u) >= keelDepth(u - 0.01) - 1e-9, `her bottom only gets deeper going forward from the stern (${u.toFixed(2)})`);
+    if (u > 0.56) assert.ok(halfBeam(u) <= halfBeam(u - 0.01) + 1e-9, `she only gets finer toward the bow (${u.toFixed(2)})`);
+    assert.ok(keelDepth(u) <= T + 1e-9 && halfBeam(u) <= B + 1e-9, 'nothing of her is wider or deeper than her figures');
+  }
+  for (let u = 0.02; u < 1; u += 0.07) for (let k = 0; k <= 10; k++) {
+    const t = k / 10, p = skin(u, t);
+    near(p[0], (u - 0.5) * L, 1e-9, 'a station is where it says along her:');
+    assert.ok(p[1] <= 1e-9 && p[1] >= -T - 1e-9 && p[2] >= -1e-9 && p[2] <= B + 1e-9, `her skin is inside her figures: ${p}`);
+    if (k === 0) { near(p[2], 0, 1e-9, 'her keel is on her centreline:'); near(p[1], -keelDepth(u), 1e-9, 'and as deep as her bottom:'); }
+    else if (k === 10) { near(p[1], 0, 1e-6, 'her skin comes up to the waterline:'); near(p[2], halfBeam(u), 1e-9, 'at her breadth:'); }
+    else near(depthUnder(u, p[2]), -p[1], 1e-6, `what is over a point is her skin there (${u.toFixed(2)}, ${t}):`);
+  }
+  near(depthUnder(0.5, 0), T, 1e-9, 'her keel is over a point under her middle:');
+  assert.equal(depthUnder(0.5, B + 0.01), 0, 'nothing is over a point beyond her side');
+  assert.equal(depthUnder(-0.01, 0), 0, 'nor astern of her');
+  const box = 0.4 + 0.42;      // amidships she is a box with a turned bilge
+  assert.ok(depthUnder(0.45, B * 0.6) > 0.97 * T, 'her bottom is flat most of the way out amidships');
+  assert.ok(depthUnder(0.93, halfBeam(0.93) * 0.6) < 0.9 * keelDepth(0.93), 'and a V toward the bow');
+  assert.ok(box < 1, 'her stern is rounder than her middle, without going to a V');
+
+  // her plating: all of it facing out, and no hole anywhere under water
+  const g = hullGeometry(), p = g.attributes.position, tris = p.count / 3;
+  assert.ok(tris > 2000 && tris < 6000, `enough plating to curve, little enough to draw for nothing: ${tris}`);
+  g.computeBoundingBox();
+  near(g.boundingBox.min.x, -L / 2, 1e-6, 'she starts at her transom:'); near(g.boundingBox.max.x, L / 2, 1e-6, 'and ends at her stem:');
+  near(g.boundingBox.min.y, -T, 1e-3, 'she draws her draft:');
+  near(g.boundingBox.max.z, B, 0.06, 'she has her beam to starboard:'); near(g.boundingBox.min.z, -B, 0.06, 'and to port:');
+  assert.ok(g.boundingBox.max.y > 0.2 && g.boundingBox.max.y < 1, 'a little of her stands above the water, so the waterline is not an open edge');
+  const A = new THREE.Vector3(), Bv = new THREE.Vector3(), C = new THREE.Vector3(), N = new THREE.Vector3(), edges = new Map();
+  const key = (v) => `${Math.round(v.x * 1e4)},${Math.round(v.y * 1e4)},${Math.round(v.z * 1e4)}`;
+  let inward = 0, checked = 0, astern = 0;
+  for (let i = 0; i < p.count; i += 3) {
+    A.fromBufferAttribute(p, i); Bv.fromBufferAttribute(p, i + 1); C.fromBufferAttribute(p, i + 2);
+    N.subVectors(Bv, A).cross(new THREE.Vector3().subVectors(C, A));
+    if (N.length() < 1e-9) continue;      // the sliver where her plating closes on the stem
+    const ks = [key(A), key(Bv), key(C)];
+    for (let k = 0; k < 3; k++) { const e = [ks[k], ks[(k + 1) % 3]].sort().join('|'); edges.set(e, (edges.get(e) || 0) + 1); }
+    const cy = (A.y + Bv.y + C.y) / 3, cz = (A.z + Bv.z + C.z) / 3;
+    if (Math.max(A.x, Bv.x, C.x) < -L / 2 + 1e-6) { astern++; if (N.x >= 0) inward++; continue; }
+    if (Math.abs(cz) < 0.05 && cy > -0.05) continue;
+    checked++;
+    if (N.y * cy + N.z * cz <= 0) inward++;
+  }
+  assert.ok(checked > 2000 && astern >= 20, 'her skin and her transom were both looked at');
+  assert.equal(inward, 0, 'every plate faces the water');
+  let holes = 0;
+  for (const [e, n] of edges) if (n !== 2) { const ys = e.split('|').map((k) => +k.split(',')[1] / 1e4); if (Math.min(...ys) < 0.49) holes++; }
+  assert.equal(holes, 0, 'under water every plate edge is joined to the next plate');
+
+  // where she lies: stern to the sub she has just put in the water, off its port bow, clear of it
+  const h0 = 0.7, b = berth(10, -20, h0), sternX = b.x - Math.sin(b.heading) * L / 2, sternZ = b.z + Math.cos(b.heading) * L / 2;
+  const bowX = b.x + Math.sin(b.heading) * L / 2, bowZ = b.z - Math.cos(b.heading) * L / 2;
+  near(Math.hypot(sternX - 10, sternZ + 20), SHIP.standOff, 1e-9, 'her stern is a short way off the sub:');
+  assert.ok(SHIP.standOff > 8 && SHIP.standOff < 18, 'near enough to see in this water, far enough to be clear');
+  assert.ok(Math.hypot(bowX - 10, bowZ + 20) > SHIP.standOff + 0.7 * L, 'and she heads away from it');
+  const ahead = (sternX - 10) * Math.sin(h0) - (sternZ + 20) * Math.cos(h0), toStbd = (sternX - 10) * Math.cos(h0) + (sternZ + 20) * Math.sin(h0);
+  assert.ok(ahead > 0.6 * SHIP.standOff && toStbd < -0.3 * SHIP.standOff, `she is ahead of the pilot and to port, where the first look out of the window finds her: ${ahead}, ${toStbd}`);
+  assert.equal(fend(b, 10, 0.3, -20, SUB.sideReach), null, 'nothing of her is in the way of the sub she has just launched');
+
+  // fending off. Heading north her bow is toward -z and her starboard side toward +x.
+  const pose = { x: 0, z: 0, heading: 0 };
+  assert.equal(fend(pose, 30, 0.2, 0, SUB.sideReach), null, 'a sub well off her side is clear of her');
+  assert.equal(fend(pose, 0, -(T + SHIP.clear + 0.01), 0, SUB.sideReach), null, 'so is one passing under her keel');
+  assert.equal(fend(pose, B + pad + 0.01, 0.2, 0, SUB.sideReach), null, 'and one that is just not touching her side');
+  let f = fend(pose, 0, -T + 0.2, 0, SUB.sideReach);
+  assert.ok(f && f.ny === -1 && f.nx === 0 && f.nz === 0, 'a sub that comes up under her is pushed down');
+  near(f.by, 0.2 + SHIP.clear, 1e-9, 'by as much as it is too high:');
+  f = fend(pose, B + 1, 0.2, 0, SUB.sideReach);
+  assert.ok(f && f.ny === 0, 'a sub that runs into her side is pushed out, not down');
+  near(f.nx, 1, 1e-9, 'away from her, to starboard:'); near(f.nz, 0, 1e-9, 'square to her side:'); near(f.by, pad - 1, 1e-9, 'by as much as it is too close:');
+  f = fend(pose, -(B + 1), 0.2, 0, SUB.sideReach);
+  near(f.nx, -1, 1e-9, 'and to port on her port side:');
+  f = fend(pose, 0, 0.2, L / 2 + 1, SUB.sideReach);
+  near(f.nz, 1, 1e-9, 'a sub that runs into her stern is pushed astern:'); near(f.by, pad - 1, 1e-9, 'by as much as it is too close:');
+  f = fend(pose, 0, 0.2, -(L / 2 + 1), SUB.sideReach);
+  near(f.nz, -1, 1e-9, 'and one that meets her stem is pushed ahead:');
+  assert.ok(fend(pose, SHIP.prop.z, -2.2, L / 2 - 3, SUB.sideReach), 'her screws and rudders are part of her: a sub cannot sit among them');
+  assert.equal(fend(pose, SHIP.prop.z, -2.2 - 3, L / 2 - 3, SUB.sideReach), null, 'but it can pass under them');
+  f = fend({ x: 5, z: -3, heading: Math.PI / 2 }, 5, 0.2, -3 + B + 1, SUB.sideReach);      // heading east, her starboard side is to the south (+z)
+  near(f.nz, 1, 1e-9, 'whichever way she heads, out is away from her:'); near(f.nx, 0, 1e-9, 'whichever way she heads:');
+
+  // and with the sub's own weight and thrust behind it
+  const env = { heightAt: () => -5000, fend: (x, top, z, reach, out) => fend(pose, x, top, z, reach, out) };
+  let s = createSub(B + 7, 0, -Math.PI / 2), closest = Infinity;      // on the surface off her starboard side, heading west into her
+  for (let t = 0; t < 90; t += 1 / 30) { stepSub(s, { fwd: 1 }, 1 / 30, env); closest = Math.min(closest, s.x); }
+  assert.ok(closest > B + SUB.noseReach, `a sub driven nose first at her side stops before its nose is in her plating: its middle got to ${closest - B} m from it`);
+  assert.ok(Math.abs(s.x - (B + SHIP.clear + SUB.noseReach)) < 0.4, `and stays held off it by its own length ahead: ${s.x - B}`);
+  assert.ok(s.impacts >= 1 && s.hull < 100 && s.events.some((e) => e.type === 'impact' && e.where === 'ship'), 'hitting her at speed is felt, and reported as hitting the ship');
+  s = createSub(B + 6, 0, 0); closest = Infinity;      // alongside, heading the way she heads, and pushed sideways at her
+  for (let t = 0; t < 90; t += 1 / 30) { stepSub(s, { side: -1 }, 1 / 30, env); closest = Math.min(closest, s.x); }
+  assert.ok(closest > B + SUB.sideReach, `a sub pushed sideways at her stops before its side is in her plating: ${closest - B}`);
+  assert.ok(Math.abs(s.x - (B + SHIP.clear + SUB.sideReach)) < 0.4, `and lies nearer than it could nose first, since it is narrower than it is long: ${s.x - B}`);
+  s = createSub(0, 0, 0); s.y = -15; s.mbt = 0; s.mbtTarget = 0; s.descentWeights = 0; s.ascentWeights = 0; s.vb = 0;      // light, and right under her
+  let highest = -Infinity;
+  for (let t = 0; t < 150; t += 1 / 30) { stepSub(s, {}, 1 / 30, env); highest = Math.max(highest, s.y + SUB.top); }
+  assert.ok(highest > -T - SHIP.clear - 0.3, `the sub did come up under her: ${highest}`);
+  assert.ok(highest < -T - SHIP.clear + 0.35, `and her bottom stopped it: its top got to ${highest}, her keel is at ${-T}`);
+  assert.ok(Number.isFinite(s.x + s.y + s.z + s.vy), 'nothing blew up');
+
+  // the ship herself: she holds her place while she can be seen, then keeps station over the sub
+  const ship = buildShip();
+  ship.launch(100, 50, 0.3);
+  const was = { ...ship.pose };
+  assert.deepEqual(was, berth(100, 50, 0.3), 'she is put where a ship lies for that sub');
+  ship.follow(400, SHIP.lost - 1, 80);
+  assert.deepEqual({ ...ship.pose }, was, 'while the sub can still see her she stays where she is');
+  ship.follow(400, SHIP.lost + 1, 80);
+  near(ship.pose.x - 400, was.x - 100, 1e-9, 'once it cannot, she keeps the same station over it:'); near(ship.pose.z - 80, was.z - 50, 1e-9, 'the same way off:');
+  assert.equal(ship.pose.heading, was.heading, 'on the same heading');
+  near(ship.root.position.x, ship.pose.x, 1e-9, 'and what is drawn is where she is:'); near(ship.root.position.z, ship.pose.z, 1e-9, 'what is drawn:');
+  assert.equal(ship.fend(400, 0.3, 80, SUB.sideReach, {}), null, 'so a sub that comes straight up finds her beside it, not on top of it');
+  const bowAt = new THREE.Vector3(L / 2, 0, 0).applyMatrix4(ship.root.updateMatrixWorld(true) || ship.root.matrixWorld);
+  near(bowAt.x, ship.pose.x + Math.sin(ship.pose.heading) * L / 2, 1e-6, 'her drawn bow points the way she heads:');
+  near(bowAt.z, ship.pose.z - Math.cos(ship.pose.heading) * L / 2, 1e-6, 'her drawn bow:');
+  assert.ok(SHIP.lost > 40 && SHIP.lost < 150, 'she moves only when she is far out of sight, and before the surface is put away');
+  assert.equal(ship.screws.length, 2, 'she has two screws');
+  ship.ride(3, 0.5);
+  assert.ok(ship.screws[0].rotation.x * ship.screws[1].rotation.x < 0, 'turning opposite ways, as twin screws do');
+  assert.ok(Math.abs(ship.root.rotation.x) < 0.05 && Math.abs(ship.root.position.y) < 0.2, 'she rides the swell a little, no more');
+  let all = 0, painted = null;
+  ship.root.traverse((o) => { if (o.geometry) { all += o.geometry.attributes.position.count / 3; if (o.material.customProgramCacheKey && o.material.customProgramCacheKey() === 'ship-paint') painted = o; } });
+  assert.ok(all < 12000, `all of her is cheap to draw: ${all} triangles`);
+  assert.ok(painted, 'her plating wears her paint');
+  const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+  painted.material.onBeforeCompile(sh, {});
+  const th = SHIP.thruster;
+  for (const line of [
+    `vec2 tq = vec2(sp.x - (${((th.u - 0.5) * L).toFixed(2)}), sp.y - (${th.y.toFixed(2)}));`,
+    'float boot = smoothstep(-0.36,',
+    'diffuseColor.rgb = coat;',
+  ]) assert.ok(sh.fragmentShader.includes(line), `her paint is laid on in the shader: ${line}`);
+  assert.ok(sh.vertexShader.includes('vShipP = position;'), 'by where each point is on her, so it is as sharp close up as far off');
+  assert.ok(th.y - th.r > -keelDepth(th.u) && th.y + th.r < -0.4, 'the mouth of her bow tunnel is on her side, under water');
 });
