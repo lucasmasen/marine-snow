@@ -57,7 +57,7 @@ export function createSub(x = 0, z = 0, heading = 0) {
     hull: 100, grounded: false, altitude: Infinity,
     hover: false, hoverY: 0, vbHome: null,
     t: 0, maxDepth: 0, distance: 0, impacts: 0,
-    log: [], _logT: 0, events: [],
+    log: [], floor: [], _logT: 0, events: [],
   };
 }
 
@@ -265,7 +265,8 @@ export function stepSub(s, input, dt, env) {
   const d = depthOf(s);
   if (d > s.maxDepth) s.maxDepth = d;
   s._logT -= dt;
-  if (s._logT <= 0) { s._logT = 5; s.log.push(s.t, d); }
+  // the log: time and depth, and beside it how deep the seabed is under the sub, for the chart in the report
+  if (s._logT <= 0) { s._logT = 5; s.log.push(s.t, d); s.floor.push(env.heightAt ? -env.heightAt(s.x, s.z) : NaN); }
   return s;
 }
 

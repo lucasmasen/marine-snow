@@ -131,24 +131,68 @@ function speciesCard(id, thumb, where, isNew) {
 }
 
 // Depth against time, the way a dive is always drawn: surface at the top.
+// What the depth chart covers. A dive from the surface is drawn from the surface down. One that began near the
+// bottom and stayed there would be a flat line along the foot of a tall empty chart, so it is drawn close up:
+// only the band of water the sub worked in, with room underneath for the seabed it flew over.
+export function profileScale(r) {
+  const log = r.log || [], floor = r.floor || [];
+  let lo = r.endDepth;
+  const hi = Math.max(r.maxDepth, r.endDepth);
+  for (let i = 1; i < log.length; i += 2) lo = Math.min(lo, log[i]);
+  const whole = !log.length || log[1] < 20 || hi < 50 || lo < hi * 0.5;
+  let top = 0, bottom = Math.max(50, hi * 1.08);
+  if (!whole) {
+    let ground = hi;
+    for (const f of floor) if (f > ground) ground = f;
+    // fly out over a cliff and the seabed drops away: it does not get to squash the sub's own track flat
+    ground = Math.min(ground, hi + Math.max(30, (hi - lo) * 1.5));
+    const pad = Math.max(3, (ground - lo) * 0.12);
+    top = lo - pad; bottom = ground + pad;
+    const short = 20 - (bottom - top);            // a sub holding still is not put under a microscope
+    if (short > 0) { top -= short / 2; bottom += short / 2; }
+    top = Math.max(0, top);
+  }
+  const raw = (bottom - top) / 4, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p;
+  return { top, bottom, whole, step: (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p };
+}
+
 function drawProfile(cv, r) {
   const dpr = Math.min(2, window.devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight;
   cv.width = w * dpr; cv.height = h * dpr;
   const g = cv.getContext('2d');
   g.scale(dpr, dpr);
-  const L = 54, R = 12, T = 10, B = 24, log = r.log;
-  const tMax = Math.max(60, r.duration), dMax = Math.max(50, r.maxDepth * 1.08);
-  const X = (t) => L + (t / tMax) * (w - L - R), Y = (d) => T + (d / dMax) * (h - T - B);
+  const L = 54, R = 12, T = 10, B = 24, log = r.log, floor = r.floor || [], sc = profileScale(r);
+  const tMax = Math.max(60, r.duration);
+  const X = (t) => L + (t / tMax) * (w - L - R), Y = (d) => T + ((d - sc.top) / (sc.bottom - sc.top)) * (h - T - B);
   g.font = '10px "Tight Marks", "B612 Mono", ui-monospace, Menlo, monospace';
   g.fillStyle = '#4b5f67'; g.strokeStyle = 'rgba(35, 50, 58, 0.18)'; g.lineWidth = 1;
-  const stepD = dMax > 2000 ? 1000 : dMax > 800 ? 500 : dMax > 300 ? 200 : 50;
   g.textAlign = 'right'; g.textBaseline = 'middle';
-  for (let d = 0; d <= dMax; d += stepD) { g.beginPath(); g.moveTo(L, Y(d) + 0.5); g.lineTo(w - R, Y(d) + 0.5); g.stroke(); g.fillText(`${metres(d)} m`, L - 8, Y(d)); }
+  for (let d = Math.ceil(sc.top / sc.step) * sc.step; d <= sc.bottom; d += sc.step) {
+    const y = Math.round(Y(d)) + 0.5;
+    g.beginPath(); g.moveTo(L, y); g.lineTo(w - R, y); g.stroke(); g.fillText(`${metres(d)} m`, L - 8, y);
+  }
   g.textAlign = 'center'; g.textBaseline = 'top';
   const stepT = tMax > 7200 ? 1800 : tMax > 2400 ? 600 : tMax > 600 ? 300 : 60;
   for (let t = 0; t <= tMax; t += stepT) {
     g.textAlign = X(t) > w - R - 18 ? 'right' : 'center';      // the last label would run off the edge
     g.fillText(`${Math.round(t / 60)} min`, g.textAlign === 'right' ? w - R : X(t), h - B + 8);
+  }
+  g.save();
+  g.beginPath(); g.rect(L, T, w - L - R, h - T - B); g.clip();      // what runs off the chart is cut at its edge
+  // the seabed under the sub, as it was each time the log was written: the ground the track was flown over
+  let gx = 0, gy = 0, g0 = -1;
+  g.beginPath();
+  for (let i = 0; i < floor.length; i++) {
+    if (!(floor[i] >= 0)) continue;
+    gx = X(log[i * 2]); gy = Y(floor[i]);
+    if (g0 < 0) { g0 = gx; g.moveTo(gx, gy); } else g.lineTo(gx, gy);
+  }
+  if (g0 >= 0) {
+    g.lineTo(X(r.duration), gy);
+    g.strokeStyle = 'rgba(35, 50, 58, 0.55)'; g.lineWidth = 1; g.lineJoin = 'round'; g.stroke();
+    g.lineTo(X(r.duration), h); g.lineTo(g0, h); g.closePath();
+    g.fillStyle = 'rgba(35, 50, 58, 0.11)'; g.fill();
+    if (h - B - gy > 15) { g.fillStyle = '#4b5f67'; g.textAlign = 'right'; g.textBaseline = 'top'; g.fillText('seabed', X(r.duration) - 6, gy + 4); }
   }
   g.beginPath();
   // A dive that began near the bottom has no descent to draw: the line starts where the dive did.
@@ -159,4 +203,5 @@ function drawProfile(cv, r) {
   g.stroke();
   g.fillStyle = '#a8287f';
   for (const p of r.photos) { if (!p.id) continue; g.beginPath(); g.arc(X(p.t), Y(p.depth), 3, 0, 6.3); g.fill(); }
+  g.restore();
 }

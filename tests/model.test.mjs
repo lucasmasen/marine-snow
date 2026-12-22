@@ -15,6 +15,7 @@ import {
 import { ClimbGauge } from '../src/hud.js';
 import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 import { SiltSim } from '../src/silt.js';
+import { profileScale } from '../src/screens.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -341,6 +342,33 @@ test('a full descent to the whale fall takes a believable time', () => {
   const minutes = t / 60;
   assert.ok(minutes > 60 && minutes < 150, `descent took ${minutes.toFixed(0)} minutes`);
   assert.ok(s.log.length > 100, 'dive profile is being logged');
+  assert.equal(s.floor.length * 2, s.log.length, 'with the depth of the seabed under the sub beside each entry');
+  assert.ok(s.floor.every((f) => f === 5000), 'and it is the seabed that is there');
+});
+
+test('the depth chart in the report shows a whole dive from the surface down, and a dive along the bottom close up', () => {
+  // from the surface to the lost container
+  const full = profileScale({ log: [0, 0, 600, 400, 1200, 900, 1800, 1274], floor: [1281, 1281, 1281, 1281], maxDepth: 1274, endDepth: 1274 });
+  assert.ok(full.whole && full.top === 0 && full.bottom > 1274 && full.bottom < 1500, `whole dive: 0 to ${full.bottom}`);
+  assert.equal(full.step, 500);
+  // three minutes flown a few metres over the mud: one flat line on that chart
+  const low = { log: [0, 1273, 5, 1274, 10, 1270, 15, 1266, 20, 1272], floor: [1281, 1281, 1280, 1279, 1281], maxDepth: 1274, endDepth: 1272 };
+  const near = profileScale(low);
+  assert.ok(!near.whole && near.top > 1240 && near.top < 1266, `it starts just above the shallowest point, at ${near.top}`);
+  assert.ok(near.bottom > 1281 && near.bottom < 1300, `and ends just under the seabed, at ${near.bottom}`);
+  assert.ok(near.step <= 10 && (near.bottom - near.top) / near.step >= 2, `with a few lines across it, every ${near.step} m`);
+  // holding still is not blown up until the bobbing fills the chart
+  const still = profileScale({ log: [0, 900, 5, 900.1, 10, 899.9], floor: [903, 903, 903], maxDepth: 900.1, endDepth: 900 });
+  assert.ok(still.bottom - still.top >= 20, `a still sub gets ${(still.bottom - still.top).toFixed(1)} m of chart`);
+  // out over a cliff the seabed falls away, and the track keeps its room
+  const cliff = profileScale({ ...low, floor: [1281, 1281, 1280, 1900, 1900] });
+  assert.ok(cliff.bottom < 1340, `the drop is cut off at ${cliff.bottom}`);
+  // begun at the bottom and brought back up: the whole way is drawn again
+  const up = profileScale({ log: [0, 1273, 600, 800, 1200, 300, 1800, 2], floor: [1281, 1281, 1281, 1281], maxDepth: 1274, endDepth: 0 });
+  assert.ok(up.whole && up.top === 0);
+  // nothing logged yet, and a log from before the seabed was kept
+  assert.ok(profileScale({ log: [], maxDepth: 0, endDepth: 0 }).bottom >= 50);
+  assert.ok(!profileScale({ log: low.log, maxDepth: 1274, endDepth: 1272 }).whole);
 });
 
 test('the rate-of-climb reading sits at zero while the sub bobs afloat, and follows a real descent', () => {

@@ -286,7 +286,7 @@ export class Mission {
     saveLogbook(this.book);
     return {
       site: this.site, entry, endedEarly, tasks: this.tasks(), photos: this.photos, newKinds: this.newKinds, kinds: [...this.kinds],
-      log: s.log.slice(), duration: s.t, distance: s.distance, maxDepth: s.maxDepth, endDepth: phys.depthOf(s), hull: s.hull,
+      log: s.log.slice(), floor: s.floor.slice(), duration: s.t, distance: s.distance, maxDepth: s.maxDepth, endDepth: phys.depthOf(s), hull: s.hull,
       batteryUsed: this.startBattery - s.battery, impacts: s.impacts,
     };
   }
