@@ -126,8 +126,13 @@ function sedimentWide(size) {
   return normalMap(H, size, 9.5 * size / 512, T);
 }
 
-// Bedded mudstone and sandstone, as in the canyon's walls: layers of uneven thickness, each one
-// broken into blocks by joints, the harder beds standing proud of the softer ones.
+// Bedded mudstone and sandstone, as in the canyon's walls: layers of uneven thickness, the harder
+// beds standing out as ledges over the softer ones. A hard bed breaks along joints into flat-faced
+// blocks, each face a little forward or back of its neighbour, and now and then one has dropped out.
+// A soft bed crumbles instead and shows no joints. Every bed is laminated along its length.
+// (Each block used to be rounded off on all four sides and to stand at its own height, with an open
+// gap at every joint and every bedding plane. Lit from the sub that was a wall of pillow-faced
+// masonry, not an outcrop.)
 function rock(size) {
   const H = new Float32Array(size * size), A = new Uint8Array(size * size * 4);
   const BEDS = 9;
@@ -135,51 +140,75 @@ function rock(size) {
   let total = 0;
   for (let b = 0; b < BEDS; b++) { widths.push(0.4 + hash2(b, 1, 201) * 1.2); total += widths[b]; }
   for (let b = 0, c = 0; b < BEDS; b++) { c += widths[b] / total; edges.push(c); }
-  const mod = (n, m) => ((n % m) + m) % m;
+  const mod = (n, m) => ((n % m) + m) % m, mix = (a, b, t) => a + (b - a) * t;
+  const hardOf = (b) => hash2(mod(b, BEDS), 7, 211);
+  const level = (hard) => 0.2 + 1.9 * hard;                           // how far a bed's face stands out
+  // value noise with a period of its own each way: a lamina runs long along its bed and thin across it
+  const streak = (x, y, px, py, seed) => {
+    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a = hash2(mod(ix, px), mod(iy, py), seed), b = hash2(mod(ix + 1, px), mod(iy, py), seed);
+    const c = hash2(mod(ix, px), mod(iy + 1, py), seed), d = hash2(mod(ix + 1, px), mod(iy + 1, py), seed);
+    return mix(mix(a, b, sx), mix(c, d, sx), sy);
+  };
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
     const u = i / size, v = j / size, k = j * size + i;
     const warp = tfbm(u, v, 3, 4, 5) - 0.5, warp2 = tfbm(u, v, 5, 3, 15) - 0.5;
     const broad = tfbm(u, v, 4, 5, 7);
     const fine = tfbm(u, v, 48, 3, 19);
-    // which bed
+    // which bed, and which one it meets at the nearer bedding plane
     let y = v + warp * 0.075;
     y -= Math.floor(y);
     let b = 0;
     while (b < BEDS - 1 && y >= edges[b + 1]) b++;
     const thick = edges[b + 1] - edges[b];
-    const dBed = Math.min(y - edges[b], edges[b + 1] - y);          // to the nearest bedding plane
-    const hard = hash2(b, 7, 211);
+    const below = y - edges[b], above = edges[b + 1] - y, dBed = Math.min(below, above);
+    const hard = hardOf(b), hardN = hardOf(below < above ? b - 1 : b + 1);
+    const plane = mod(below < above ? b : b + 1, BEDS);
     // joints: near-vertical breaks, spaced differently in every bed
     const cols = 3 + Math.floor(hash2(b, 9, 223) * 4.99);
-    const x = u * cols + hash2(b, 3, 227) * 5 + warp2 * 0.7 + (y - edges[b]) / thick * (hash2(b, 5, 229) - 0.5) * 0.5;
+    const x = u * cols + hash2(b, 3, 227) * 5 + warp2 * 0.3 + below / thick * (hash2(b, 5, 229) - 0.5) * 0.5;    // a joint is a plane: nearly straight
     const ix = Math.floor(x), cell = mod(ix, cols);
     const j0 = ix + (hash2(cell, b, 231) - 0.5) * 0.55;
     const j1 = ix + 1 + (hash2(mod(cell + 1, cols), b, 231) - 0.5) * 0.55;
     const block = mod(x < j0 ? cell - 1 : x >= j1 ? cell + 1 : cell, cols);
-    const dJoint = Math.min(Math.abs(x - j0), Math.abs(x - j1)) / cols;
-    const tight = hash2(block, b, 237);                               // some joints are hairlines
-    const crackB = smoothstep(0.0075, 0.0015, dBed + (fine - 0.5) * 0.004);
-    const crackJ = smoothstep(0.0060, 0.0012, dJoint + (fine - 0.5) * 0.004) * (0.35 + 0.65 * tight);
-    const edge = Math.min(dBed, dJoint * 1.3);
-    const bevel = smoothstep(0.0, 0.028, edge);                        // worn, rounded block edges
-    const proud = (0.35 + 0.65 * hard) * (0.55 + 0.45 * hash2(block, b, 251));
+    const d0 = Math.abs(x - j0), d1 = Math.abs(x - j1), dJoint = Math.min(d0, d1) / cols;
+    const joint = mod(x < j0 ? cell : x >= j1 ? cell + 1 : d0 < d1 ? cell : cell + 1, cols);   // the same on both sides of it
+    const jointed = smoothstep(0.3, 0.6, hard);                       // sandstone breaks clean, mudstone crumbles
+    const tight = hash2(joint, b, 237);                               // most joints are hairlines
+    const crackJ = smoothstep(0.0034, 0.0008, dJoint + (fine - 0.5) * 0.002) * (0.2 + 0.8 * tight * tight) * jointed;
+    // a parting line where two beds lie flush; where one stands out past the other the step shows the plane
+    const flush = 1 - Math.min(1, Math.abs(level(hardN) - level(hard)) / 0.6);
+    const crackB = smoothstep(0.0040, 0.0010, dBed + (fine - 0.5) * 0.003) * (hash2(plane, 13, 291) > 0.4 ? 1 : 0.25) * (0.15 + 0.85 * flush);
+    const face = hash2(block, b, 251);
+    const gone = jointed > 0.5 && hash2(block, b, 281) > 0.88 ? 1 : 0;          // a block has dropped out of the bed
+    const own = level(hard) + jointed * ((face - 0.5) * 0.26 - gone * 0.55);
+    // one bed steps to the next across the bedding plane: a crisp edge on a hard bed, a worn one on a soft
+    const step = 0.5 * smoothstep(0.007 + 0.010 * (1 - hard), 0, dBed + (fine - 0.5) * 0.003);
+    const lam = streak(u * 3 + warp2, y * 64, 3, 64, 301) * 0.6 + streak(u * 5, y * 144, 5, 144, 303) * 0.4;
     // a long fracture or two cutting across the bedding
-    const fr = Math.abs(((u * 2 + v + warp * 0.5) % 1 + 1) % 1 - 0.5);
+    const fr = Math.abs(((u * 2 + v + warp * 0.3) % 1 + 1) % 1 - 0.5);
     const fracture = smoothstep(0.012, 0.002, fr + (fine - 0.5) * 0.006);
     const pockD = worley(u, v, 26, 61);
     const pock = smoothstep(0.10, 0.03, pockD) * (hash2(Math.floor(u * 26), Math.floor(v * 26), 67) > 0.55 ? 1 : 0);
-    H[k] = bevel * (0.35 + 0.95 * proud) + broad * 0.55 + fine * 0.2 - crackB * 0.5 - crackJ * 0.4 - fracture * 0.6 - pock * 0.22;
+    H[k] = mix(own, level(hardN), step) + broad * 0.55 + fine * (0.16 + 0.22 * (1 - hard)) + (lam - 0.5) * (0.05 + 0.07 * (1 - hard))
+      - crackB * 0.3 - crackJ * 0.32 - fracture * 0.6 - pock * 0.22;
 
+    // A picture cannot overhang, so the ledges are helped along: the rock just under a bed that stands
+    // out past it is in that bed's shade, and silt lies in the corner on top of one.
+    const out = level(hardN) - level(hard), under = above < below;
+    const shade = under && out > 0 ? Math.min(1, out / 1.2) * smoothstep(0.030, 0.002, above) : 0;
+    const silt = !under && out > 0 ? Math.min(1, out / 1.2) * smoothstep(0.016, 0.001, below + (fine - 0.5) * 0.008) : 0;
     const bedTone = 0.72 + 0.62 * hash2(b, 11, 261);
     const sandy = smoothstep(0.55, 0.8, hard);                         // hard beds are paler sandstone
     const crust = smoothstep(0.56, 0.78, tfbm(u, v, 5, 3, 66));        // dark mineral crust in patches
     let r = 0.200, g = 0.186, bl = 0.163;
     r += sandy * 0.075; g += sandy * 0.070; bl += sandy * 0.056;
-    const s = bedTone * (0.9 + 0.2 * hash2(block, b, 271)) * (0.72 + 0.56 * tfbm(u, v, 6, 4, 77))
-      * (1 - 0.72 * crackB) * (1 - 0.66 * crackJ) * (1 - 0.7 * fracture) * (1 - 0.3 * pock)
-      * (0.78 + 0.22 * bevel) * (1 - 0.38 * crust) * (0.9 + 0.2 * fine);
-    const o = k * 4;
-    A[o] = byte(r * s); A[o + 1] = byte(g * s); A[o + 2] = byte(bl * s);
+    const s = bedTone * (0.96 + 0.08 * face) * (0.72 + 0.56 * tfbm(u, v, 6, 4, 77))
+      * (1 - 0.6 * crackB) * (1 - 0.6 * crackJ) * (1 - 0.7 * fracture) * (1 - 0.3 * pock)
+      * (0.9 + 0.2 * lam) * (1 - 0.25 * gone) * (1 - 0.38 * crust) * (0.9 + 0.2 * fine) * (1 - 0.55 * shade);
+    const o = k * 4, m = silt * 0.7 * (0.8 + 0.4 * fine);
+    A[o] = byte(mix(r * s, 0.300, m)); A[o + 1] = byte(mix(g * s, 0.280, m)); A[o + 2] = byte(mix(bl * s, 0.222, m));
     A[o + 3] = byte(tfbm(u, v, 3, 4, 99));
   }
   return { albedo: finish(A, size), normal: normalMap(H, size, 11 * size / 512) };      // same slopes at any size
