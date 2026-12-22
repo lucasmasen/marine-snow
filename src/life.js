@@ -194,7 +194,7 @@ const BENTHIC = [
   { id: 'crab', see: 28, make: C.crab, cap: 200, scale: [0.8, 1.3], ground: 'any', radius: 0.3, count: (c) => (c.depth < 1950 && c.depth > 300 ? 2.2 + (c.site === 'clamfield' ? 4 * Math.exp(-c.near / 30) : 0) : 0) },
   { id: 'thorny', see: 28, make: C.thornyhead, cap: 200, scale: [0.7, 1.6], ground: 'any', radius: 0.25, side: THREE.DoubleSide, lift: 0.045, count: (c) => (c.depth < 1500 && c.depth > 200 ? 2.5 + (c.site === 'container' ? 9 * Math.exp(-c.near / 12) : 0) : 0) },
   { id: 'sponge', see: 32, make: () => C.sponge(5, 0), cap: 400, scale: [0.6, 1.9], ground: 'rock', radius: 0.25, rough: 0.95, pores: 120, tint: [0xffffff, 0xfff6dc, 0xffeccf], count: (c) => (c.depth < 1400 ? 24 : 5) },
-  { id: 'featherstar', see: 22, shadow: false, make: () => C.featherStar(6), cap: 400, scale: [0.7, 1.4], ground: 'rock', radius: 0.2, sway: 0.5, side: THREE.DoubleSide, count: (c) => (c.depth < 1400 ? 26 : 4) },
+  { id: 'featherstar', see: 22, make: () => C.featherStar(6), cap: 400, scale: [0.7, 1.4], ground: 'rock', radius: 0.2, sway: 0.5, sink: 0.003, side: THREE.DoubleSide, tint: [0xffffff, 0xfff0d6, 0xf4c2a2], count: (c) => (c.depth < 1400 ? 26 : 4) },
   { id: 'boulder', see: 60, make: () => C.boulder(7), cap: 2500, scale: [0.1, 0.75], ground: 'rock', radius: 0, sink: 0.3, rough: 0.9, count: () => 90, extra: (c) => 5 },
   // The other two sponge shapes. They sit at the end of the list because each entry's place in it seeds
   // where its animals land: adding them here moves nothing that was already on the seabed.

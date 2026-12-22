@@ -501,18 +501,55 @@ export function sponge(seed = 5, form = 0) {
   return merge(parts);
 }
 
+// Florometra, the common feather star of this coast: ten arms as long as a hand, each a jointed rod with a
+// row of fine side branches down either flank, like the barbs of a feather. It holds them up in a bowl to
+// sieve the current, tips curled in, and grips the rock with a tuft of hooked legs under its small body.
 export function featherStar(seed = 6) {
   const r = rng(seed), parts = [];
-  const c = new THREE.SphereGeometry(0.012, 8, 6);
-  place(c, 0, 0.02, 0);
-  parts.push(paint(c, 0x8a5a14));
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 + r() * 0.2, cx = Math.cos(a), cz = Math.sin(a), pts = [];
-    const L = 0.13 + r() * 0.05;
-    for (let k = 0; k <= 8; k++) { const t = k / 8; pts.push(V(cx * L * (t * 0.75 + 0.12 * Math.sin(t * 3)), 0.02 + L * (t * 0.95 - 0.35 * t * t * t), cz * L * (t * 0.75 + 0.12 * Math.sin(t * 3)))); }
-    parts.push(paint(ribbon(pts, (t) => 0.03 * (1 - t * 0.75), V(-cz, 0, cx)), 0xb8860f, 0xe6c23c, 0.02, 0.18));
-    parts.push(paint(tubeAlong(pts, 0.0022, 4, false), 0x7a520c));
+  const PIN = new THREE.Color(0xdcae72), TIP = new THREE.Color(0xf2dcae);
+  // the small body, and under it the tuft of hooked legs that grips the rock
+  const body = new THREE.SphereGeometry(1, 10, 6);
+  place(body, 0, 0.03, 0, 0, 0, 0, [0.011, 0.008, 0.011]);
+  parts.push(paint(body, 0x8a5226, 0xc08a50, 0.022, 0.038));
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2 + r() * 0.3, L = 0.03 + r() * 0.014, drop = 0.024 * (0.85 + 0.3 * r()), cx = Math.cos(a), cz = Math.sin(a), pts = [];
+    for (let k = 0; k <= 4; k++) { const t = k / 4, out = 0.006 + L * (0.95 * t - 0.2 * t * t); pts.push(V(cx * out, 0.027 - drop * Math.pow(t, 1.6), cz * out)); }
+    parts.push(paint(tubeAlong(pts, (t) => 0.0011 - 0.0006 * t, 3, false), 0xd9c08e));
   }
+  // The arms. Each leaves the body nearly flat, turns up, and curls its tip in over the bowl.
+  const N = 14, M = 62, pos = [], col = [];
+  const P = new THREE.Vector3(), T = new THREE.Vector3(), O = new THREE.Vector3(), S = new THREE.Vector3(), D = new THREE.Vector3();
+  for (let i = 0; i < 10; i++) {
+    const a = ((i + 0.5) / 10) * Math.PI * 2 + (r() - 0.5) * 0.24;
+    const L = (i === 3 ? 0.11 : 0.15 + r() * 0.05), lean = 0.12 + r() * 0.22, curl = 1.35 + r() * 0.6, wav = (r() - 0.5) * 0.5;      // one arm is regrowing
+    const pts = [], th = [], az = [];
+    let rad = 0.009, y = 0.033;
+    for (let k = 0; k <= N; k++) {
+      const t = k / N;
+      th.push(lean + curl * Math.pow(t, 1.25)); az.push(a + wav * Math.sin(t * 2.4) * t);
+      pts.push(V(Math.cos(az[k]) * rad, y, Math.sin(az[k]) * rad));
+      rad += Math.cos(th[k]) * L / N; y += Math.sin(th[k]) * L / N;
+    }
+    parts.push(paint(tubeAlong(pts, (t) => 0.0024 - 0.0017 * t, 5, false, true), 0xa9692f, 0xd09a58, 0.03, 0.13));
+    // the side branches, alternating down the two flanks: short at the base, longest a third of the way out
+    for (let j = 0; j < M * 2; j++) {
+      const sgn = j % 2 ? 1 : -1, u = 0.05 + 0.94 * (j + 0.5) / (M * 2), f = u * N, k = Math.min(N - 1, Math.floor(f)), g = f - k;
+      const t0 = th[k] + (th[k + 1] - th[k]) * g, a0 = az[k] + (az[k + 1] - az[k]) * g;
+      along(pts, u, P);
+      T.set(Math.cos(a0) * Math.cos(t0), Math.sin(t0), Math.sin(a0) * Math.cos(t0));
+      O.set(-Math.cos(a0) * Math.sin(t0), Math.cos(t0), -Math.sin(a0) * Math.sin(t0));      // the side the food groove is on
+      S.set(-Math.sin(a0), 0, Math.cos(a0));
+      const v = 0.5 + (r() - 0.5) * 0.3, len = 0.036 * Math.pow(Math.sin(Math.PI * (0.08 + 0.9 * u)), 0.55) * (1 - 0.45 * u) * (0.88 + 0.24 * r()) * (L / 0.17), w = 0.0013 * (1 - 0.35 * u);
+      D.copy(S).multiplyScalar(sgn * Math.cos(v)).addScaledVector(O, Math.sin(v)).addScaledVector(T, 0.4 + 0.2 * r()).normalize();
+      pos.push(P.x - T.x * w, P.y - T.y * w, P.z - T.z * w, P.x + T.x * w, P.y + T.y * w, P.z + T.z * w, P.x + D.x * len, P.y + D.y * len, P.z + D.z * len);
+      col.push(PIN.r, PIN.g, PIN.b, PIN.r, PIN.g, PIN.b, TIP.r, TIP.g, TIP.b);
+    }
+  }
+  const barbs = new THREE.BufferGeometry();
+  barbs.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  barbs.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  barbs.computeVertexNormals();
+  parts.push(barbs);
   return merge(parts);
 }
 
