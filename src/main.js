@@ -59,6 +59,11 @@ function setSunBearing(az) {
   SUN_W.y = Math.sqrt(1 - SUN_W.x * SUN_W.x - SUN_W.z * SUN_W.z);
 }
 scene.add(hemi, sun, sun.target);
+// Lamp light that comes back up off the lit seabed. The lit patch is ahead of the sub and below it,
+// so this reaches the underside and the bow and leaves the stern in the dark. (It used to come from
+// straight below on all sides, and from astern the hull shone as if it were lit from the camera.)
+const bounceLight = new THREE.DirectionalLight(0xffffff, 1);
+scene.add(bounceLight, bounceLight.target);
 
 const surface = new THREE.Mesh(
   new THREE.PlaneGeometry(6000, 6000),
@@ -440,7 +445,14 @@ function tick(dt) {
   const lampOn = G.model._level;
   const bounce = lampOn * 0.11 * Math.max(0, 1 - s.altitude / 14), haze = lampOn * 0.006;
   hemi.color.setRGB(_Ed[0] * 0.75 + haze * 0.4, _Ed[1] * 0.75 + haze * 0.9, _Ed[2] * 0.75 + haze);
-  hemi.groundColor.setRGB(_Ed[0] * 0.06 + (bounce + haze) * 0.5, _Ed[1] * 0.07 + (bounce + haze) * 0.85, _Ed[2] * 0.08 + (bounce + haze) * 0.8);
+  // A face on the hull's side sees about a third of the lit patch; the stern and the top see none of it.
+  // One share has to do for both sides and stern, so they get the sides' third from every side below.
+  const around = bounce * 0.3 + haze;
+  hemi.groundColor.setRGB(_Ed[0] * 0.06 + around * 0.5, _Ed[1] * 0.07 + around * 0.85, _Ed[2] * 0.08 + around * 0.8);
+  const ahead = 1.5 + Math.min(10, 0.9 * Math.max(0, s.altitude));      // how far in front the middle of the lit patch is
+  bounceLight.color.setRGB(bounce * 0.5, bounce * 0.85, bounce * 0.8);
+  bounceLight.target.position.set(s.x, s.y, s.z);
+  bounceLight.position.set(s.x + Math.sin(s.yaw) * ahead, s.y - Math.max(0.5, Math.min(14, s.altitude)), s.z - Math.cos(s.yaw) * ahead);
   sun.color.setRGB(_Ed[0] * 0.55, _Ed[1] * 0.55, _Ed[2] * 0.55);
   sun.position.copy(camera.position).addScaledVector(SUN_W, 50);
   sun.target.position.copy(camera.position);
