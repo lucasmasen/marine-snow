@@ -489,10 +489,14 @@ function tick(dt) {
   _wb[0] = 1 + 1.25 * k; _wb[1] = 1; _wb[2] = 1 - 0.04 * k;
   // ...and in sunlit water it settles toward the green of the sunlight that is left. Without this
   // the screen paints the whole upper ocean in one pure primary, a neon no diver or camera sees.
-  // The lamp switch has no say in it: in open water the lamps light nothing, and the eye goes on
-  // living in the daylight. It fades out with the last of that daylight, below about 110 m.
+  // In the top of the sea the lamp switch has no say in it: the lamps light nothing there, and the eye
+  // goes on living in the daylight. It fades out with the last of that daylight, below about 110 m,
+  // and sooner with the lamps on: from about 60 m their own haze is the brightest thing in view, and
+  // that haze is white. (An eye still held to the green of the daylight saw it as pink, for the two
+  // minutes it takes to sink from 60 m to 140 m.)
   const day = Math.min(1, Math.max(0, (Math.log10(Math.max(_Ed[1], 1e-9)) + 3.2) / 1.6));
-  const sunD = (G.adapt ?? SUN_ADAPT) * day * day * (3 - 2 * day);
+  const lampsRule = Math.min(1, Math.max(0, (k - 0.8) / 0.2));
+  const sunD = (G.adapt ?? SUN_ADAPT) * day * day * (3 - 2 * day) * (1 - lampsRule * lampsRule * (3 - 2 * lampsRule));
   // In the dark the lamps are all there is to adapt to, and what they send back is blue-green:
   // the water has taken the red out of the light on the way there and back. The eye leans toward
   // that, by as much as the lit part of the picture has lost its red (ocean.lampWhite), so lit
