@@ -1222,36 +1222,51 @@ export function boulder(seed = 7) {
 }
 
 // Serpulid tube worms: chalk-white tubes, round and a few millimetres across, that wander over the steel
-// like dropped string. Each lifts its mouth clear of the surface and holds a small crown of feathered
-// feeding arms into the current.
-export function tubeWorm(seed = 8) {
-  const r = rng(seed), parts = [];
+// like dropped string. A worm begins as a tight curl where the larva settled and runs straighter as it
+// grows. Each lifts its mouth clear of the surface and holds a small crown of feathered feeding arms into
+// the current, or has pulled back into its tube and shows only the dark mouth of it. `count` is how many
+// have settled together: one alone, a pair, a tangle of a dozen. No two are the same age or length.
+// (Every cluster on the container used to be the same five worms fanning out from one spot, and a wall of
+// them was a wall of identical white stick men.)
+export function tubeWorm(seed = 8, count = 5) {
+  const r = rng(seed), parts = [], worms = [];
   // crowns run from blood red through orange to nearly white: [at the throat, along the arm, at the tip]
   const CROWNS = [[0x6e1a12, 0xc8402a, 0xf3a078], [0x7a2414, 0xdc6a2e, 0xf8cf9a], [0x5a1418, 0xb02c34, 0xf0b0a0], [0x6e1a12, 0xc8402a, 0xf3a078], [0x8a5a3c, 0xe6c8a4, 0xfaf0e0]];
-  const NP = 11, up = V(0, 1, 0);
-  for (let i = 0; i < 5; i++) {
-    let x = (r() - 0.5) * 0.05, z = (r() - 0.5) * 0.05, th = r() * 6.28;
-    const steps = 5 + Math.floor(r() * 3), step = 0.008 + r() * 0.004, bend = 0.35 + r() * 0.5, ph = r() * 6.28, f = 0.7 + r() * 0.6;
+  const NP = 13, up = V(0, 1, 0);
+  const spread = count > 1 ? 0.01 + 0.015 * Math.sqrt(count) : 0;      // the patch of steel they settled on
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < count; i++) {
+    const a0 = r() * 6.28, d0 = spread * Math.sqrt(r());
+    let x = Math.cos(a0) * d0, z = Math.sin(a0) * d0, th = r() * 6.28;
+    const age = 0.5 + 0.65 * r();                                      // how far this one has grown
+    const steps = 4 + Math.round(6 * age * r()), step = (0.0065 + r() * 0.005) * (0.75 + 0.35 * age);
+    const curl = (r() < 0.5 ? -1 : 1) * (0.45 + r() * 0.95), wander = 0.2 + r() * 0.5;
     const ctl = [];
     for (let k = 0; k < steps; k++) {
       ctl.push(V(x, 0, z));
-      th += Math.sin(ph + k * f) * bend + (r() - 0.5) * 0.3;
+      th += curl * Math.pow(1 - k / steps, 1.5) + (r() - 0.5) * wander;      // curled tight at first, then nearly straight
       x += Math.cos(th) * step; z += Math.sin(th) * step;
     }
     // the open end of the tube turns up off the surface
-    const lift = 0.010 + r() * 0.014;
+    const lift = (0.009 + r() * 0.013) * (0.6 + 0.5 * age);
     ctl.push(V(x, lift * 0.3, z));
     x += Math.cos(th) * step * 0.4; z += Math.sin(th) * step * 0.4;
     ctl.push(V(x, lift, z));
+    for (const c of ctl) { x0 = Math.min(x0, c.x); x1 = Math.max(x1, c.x); z0 = Math.min(z0, c.z); z1 = Math.max(z1, c.z); }
+    worms.push({ ctl, age, crown: CROWNS[Math.floor(r() * CROWNS.length)], out: r() < 0.78 ? 0.0095 + r() * 0.005 : 0, turn: r() * 6.28 });
+  }
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;      // set down by its middle, so it turns and grows about itself
+  for (const w of worms) {
+    for (const c of w.ctl) { c.x -= cx; c.z -= cz; }
     // a hair's width where the worm settled, widening as it grew, with a flared lip at the mouth
-    const rad = (t) => 0.0013 + 0.002 * Math.pow(t, 0.6) + (t > 0.97 ? 0.0005 : 0);
-    const pts = new THREE.CatmullRomCurve3(ctl).getPoints(NP - 1);
-    pts.forEach((p, k) => { p.y += rad(k / (NP - 1)); });     // it lies on the steel, not half in it
-    // chalk white, greyer with silt along the older end and underneath
-    parts.push(stuck(paint(tubeAlong(pts, rad, 5, false, true), 0xa9a698, 0xf4f1e6, 0, 0.01), (v) => pts[Math.floor(v / 5)]));
+    const rad = (t) => (0.0011 + 0.0019 * Math.pow(t, 0.6)) * (0.55 + 0.5 * w.age) * 1.25 + (t > 0.97 ? 0.0004 : 0);
+    const pts = new THREE.CatmullRomCurve3(w.ctl).getPoints(NP - 1);
+    pts.forEach((q, k) => { q.y += rad(k / (NP - 1)); });     // it lies on the steel, not half in it
+    // chalk, greyer with silt underneath; an old tube is duller all over than a young one
+    const tube = paint(tubeAlong(pts, rad, 5, false, true), 0x8f8b7c, w.age > 0.9 ? 0xd2ccba : 0xe6e1d2, 0, 0.01);
+    parts.push(stuck(tube, (v) => pts[Math.floor(v / 5)]));
     const mouth = pts[NP - 1], ax = mouth.clone().sub(pts[NP - 2]).normalize().lerp(up, 0.3).normalize();
-    // one worm in five has pulled back into its tube, and shows only the dark mouth of it
-    parts.push(stuck(crownOfTentacles(mouth, ax, rad(1), i === 3 ? 0 : 0.0105 + r() * 0.0045, r() * 6.28, CROWNS[i], r), () => mouth));
+    parts.push(stuck(crownOfTentacles(mouth, ax, rad(1), w.out * (0.7 + 0.4 * w.age), w.turn, w.crown, r), () => mouth));
   }
   return merge(parts);
 }

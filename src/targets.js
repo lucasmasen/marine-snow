@@ -349,6 +349,11 @@ function buildContainer() {
   return { group, L, Wd, H, wall };
 }
 
+// The worm clusters on the container: [worms in the cluster, the seed it is grown from, how many of them].
+// Eight shapes, from one worm alone to a tangle of thirteen, each set down at its own turn and size:
+// about 1,300 worms in 520 clusters. (It was 420 copies of one cluster of five.)
+export const WORM_CLUSTERS = [[13, 7, 12], [8, 6, 26], [5, 8, 46], [3, 4, 72], [2, 3, 70], [2, 11, 70], [1, 8, 112], [1, 9, 112]];
+
 // Tube worms cement their tubes to whatever they settle on, and the container's side walls are
 // corrugated: ribs 3.6 cm proud, one every 28 cm. Each point of a worm cluster carries the spot it is
 // stuck down at (aHug, set in creatures.js), and this seats it on the steel under that spot, so a tube
@@ -796,14 +801,23 @@ export class Targets {
     // `reach` is how far the animal spreads from its middle at full size. `soft` is a cluster of worm
     // tubes, which wallHug lays over whatever is under it. A shell is stiff: it has to be given a
     // flat place it fits on, or it hangs in the water over a hollow or sits half inside a rib.
-    const onBox = (list, n, sideBias, reach, soft = false) => {
+    // `beside` is the share of a kind that settles next to one of its own that is already there, on the
+    // same face and within a hand or two of it, and `spots` is where they are. Worm larvae do: a wall
+    // of them is patches and bare steel, not an even sprinkle.
+    const onBox = (list, n, sideBias, reach, soft = false, beside = 0, spots = []) => {
       for (let i = 0; i < n; i++) {
         const face = r();
         let lx, ly, lz, rot, sz = 0;
-        if (face < sideBias) { sz = r() < 0.5 ? -1 : 1; lx = (r() - 0.5) * (L - 0.6); ly = 0.5 + r() * (H - 0.8); rot = [sz * Math.PI / 2, 0, 0]; }
+        const by = beside && spots.length > 5 && r() < beside ? spots[Math.floor(r() * spots.length)] : null;
+        const hop = () => (r() + r() + r() - 1.5) * 0.24;
+        if (by && by.sz) { sz = by.sz; lx = clamp(by.lx + hop(), -(L - 0.6) / 2, (L - 0.6) / 2); ly = clamp(by.ly + hop(), 0.5, H - 0.3); rot = [sz * Math.PI / 2, 0, 0]; }
+        else if (by && by.door) { lx = L / 2 - 0.015; ly = clamp(by.ly + hop(), 0.5, H - 0.3); lz = clamp(by.lz + hop(), -(Wd - 0.5) / 2, (Wd - 0.5) / 2); rot = [0, 0, -Math.PI / 2]; }
+        else if (by) { lx = clamp(by.lx + hop(), -(L - 0.5) / 2, (L - 0.5) / 2); lz = clamp(by.lz + hop(), -(Wd - 0.4) / 2, (Wd - 0.4) / 2); rot = [0, 0, 0]; }
+        else if (face < sideBias) { sz = r() < 0.5 ? -1 : 1; lx = (r() - 0.5) * (L - 0.6); ly = 0.5 + r() * (H - 0.8); rot = [sz * Math.PI / 2, 0, 0]; }
         else if (face < sideBias + 0.1) { lx = L / 2 - 0.015; ly = 0.5 + r() * (H - 0.8); lz = (r() - 0.5) * (Wd - 0.5); rot = [0, 0, -Math.PI / 2]; }
         else { lx = (r() - 0.5) * (L - 0.5); lz = (r() - 0.5) * (Wd - 0.4); rot = [0, 0, 0]; }
-        const spin = r() * 6.28, sc = 0.7 + r() * 0.9, R = reach * sc;
+        const spin = r() * 6.28;
+        let sc = 0.7 + r() * 0.9, R = reach * sc;
         if (sz) {
           // a side wall: rib crests 7 cm wide, 15 cm valleys between them, a sloping flank either side
           const across = (lx + wall.len / 2) / period, c = Math.floor(across), f = across - c;
@@ -829,6 +843,7 @@ export class Targets {
           const g = (lx + L / 2 - 0.3) / step, k = clamp(Math.round(g), 0, 37), off = (g - k) * step;
           if (!soft && Math.abs(off) < 0.03 && R <= 0.04) { const room = Math.max(0, 0.037 - R); lx = -L / 2 + 0.3 + k * step + clamp(off, -room, room); ly = H - 0.015; }
           else {
+            if (R > step / 2 - 0.03) { sc *= (step / 2 - 0.03) / R; R = step / 2 - 0.03; }      // no bigger than the bay it has settled in
             const mid = -L / 2 + 0.3 + (clamp(Math.floor(g), 0, 36) + 0.5) * step, room = Math.max(0, step / 2 - 0.03 - R);
             lx = mid + clamp(lx - mid, -room, room);
             // on the silt that has settled in the bay, not under it
@@ -839,21 +854,34 @@ export class Targets {
         _q.setFromEuler(_e.set(rot[0], spin, rot[2], 'XZY'));
         const m = new THREE.Matrix4().compose(_p.set(lx, ly, lz), _q, _s.set(sc, sc, sc)).premultiply(group.matrixWorld);
         list.push(m);
+        spots.push({ sz, door: !!rot[2], lx, ly, lz });
       }
     };
     const worms = [], scallops = [], whelks = [];
-    onBox(worms, 420, 0.62, 0.08, true); onBox(scallops, 70, 0.3, 0.032); onBox(whelks, 34, 0.75, 0.05);
-    const flesh = waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
-    const flat = instanced(C.scallop(), flesh, scallops);
-    flat.castShadow = false;                                   // a scallop lies too flat to throw a shadow worth drawing
     const hug = wallHug(wall, Wd / 2);
     HUG.turn.value.setFromMatrix4(_m.copy(group.matrixWorld).invert());
     HUG.at.value.setFromMatrixPosition(group.matrixWorld);
-    const tubes = instanced(C.tubeWorm(8), waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), hug), worms);
-    tubes.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });      // the lamps' shadows fall from where the tubes really lie
-    tubes.customDepthMaterial.onBeforeCompile = hug;
-    tubes.customDepthMaterial.customProgramCacheKey = () => hug.cacheKey;
-    this.group.add(tubes, flat, instanced(C.whelk(), flesh, whelks));
+    const chalk = waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), hug);
+    const chalkDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });      // the lamps' shadows fall from where the tubes really lie
+    chalkDepth.onBeforeCompile = hug;
+    chalkDepth.customProgramCacheKey = () => hug.cacheKey;
+    // The big tangles go down first, anywhere; most of what follows settles beside what is already there.
+    const settled = [];
+    for (const [count, seed, n] of WORM_CLUSTERS) {
+      const geo = C.tubeWorm(seed, count), list = [];
+      let reach = 0;
+      for (let i = 0, p = geo.attributes.position; i < p.count; i++) reach = Math.max(reach, Math.hypot(p.getX(i), p.getZ(i)));
+      onBox(list, n, 0.62, reach, true, 0.62, settled);
+      const tubes = instanced(geo, chalk, list);
+      tubes.customDepthMaterial = chalkDepth;
+      this.group.add(tubes);
+      worms.push(...list);
+    }
+    onBox(scallops, 70, 0.3, 0.032); onBox(whelks, 34, 0.75, 0.05);
+    const flesh = waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
+    const flat = instanced(C.scallop(), flesh, scallops);
+    flat.castShadow = false;                                   // a scallop lies too flat to throw a shadow worth drawing
+    this.group.add(flat, instanced(C.whelk(), flesh, whelks));
     const pick = (list, id, n, rad) => { for (let i = 0; i < n; i++) { const m = list[Math.floor(r() * list.length)]; _p.setFromMatrixPosition(m); this.subjects.push({ id, x: _p.x, y: _p.y, z: _p.z, r: rad }); } };
     pick(worms, 'tubeworm', 40, 0.25); pick(scallops, 'scallop', 30, 0.15); pick(whelks, 'whelk', 20, 0.15);
     // dark, scoured mud around the base

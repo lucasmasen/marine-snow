@@ -16,12 +16,12 @@ import { ClimbGauge } from '../src/hud.js';
 import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 import { SiltSim } from '../src/silt.js';
 import { profileScale } from '../src/screens.js';
-import { siltDepth, flipper } from '../src/targets.js';
+import { siltDepth, flipper, WORM_CLUSTERS } from '../src/targets.js';
 import { orbitElevation, FLASH, flashFor, flashStop, EYE, eyeLimit, litReach, HAZE, hazeShare } from '../src/camera.js';
 import * as THREE from '../vendor/three.module.js';
 import { bakeWear, buildSub, LAMPS, FLASH_POS } from '../src/submodel.js';
 import { W } from '../src/water.js';
-import { combJelly, vampireSquid, VAMPIRE } from '../src/creatures.js';
+import { combJelly, vampireSquid, VAMPIRE, tubeWorm } from '../src/creatures.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -797,4 +797,41 @@ test('the vampire squid: ear fins that beat and nothing else does, no neck, arm 
   assert.match(shader, /p\.z \+= abs\(aFlap\) \* sin\(fa\)/);
   assert.match(shader, /float r = max\(aThread\.w \* size, 0\.8 \* px\)/);
   assert.match(shader, /hollow: \[C\.VAMPIRE\.armY, C\.VAMPIRE\.armR/);
+});
+
+test('the worms on the container: eight clusters from one worm to a tangle, no two alike, each set down by its middle and lying on the steel', () => {
+  const shapes = new Set();
+  let clusters = 0, worms = 0;
+  for (const [count, seed, n] of WORM_CLUSTERS) {
+    const g = tubeWorm(seed, count), p = g.getAttribute('position'), hug = g.getAttribute('aHug');
+    assert.ok(hug, 'every point knows where on the wall it is stuck');
+    // a worm's crown and the lip of its tube all ride on one spot, its mouth: more points share it than share any ring of a tube
+    const riders = new Map();
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, reach = 0, low = Infinity;
+    for (let i = 0; i < p.count; i++) {
+      assert.ok(Number.isFinite(p.getX(i) + p.getY(i) + p.getZ(i)));
+      const k = hug.getX(i).toFixed(6) + ',' + hug.getY(i).toFixed(6);
+      riders.set(k, (riders.get(k) || 0) + 1);
+      x0 = Math.min(x0, hug.getX(i)); x1 = Math.max(x1, hug.getX(i)); z0 = Math.min(z0, hug.getY(i)); z1 = Math.max(z1, hug.getY(i));
+      reach = Math.max(reach, Math.hypot(p.getX(i), p.getZ(i))); low = Math.min(low, p.getY(i));
+    }
+    assert.equal([...riders.values()].filter((v) => v >= 45).length, count, `a cluster of ${count} has ${count} mouths`);
+    assert.ok(Math.abs(x0 + x1) < 0.012 && Math.abs(z0 + z1) < 0.012, `cluster ${count}/${seed} is set down by its middle: ${x0 + x1}, ${z0 + z1}`);
+    assert.ok(low > -0.0015, `it lies on the steel, not in it: ${low}`);
+    assert.ok(reach > 0.02 && reach < 0.13, `a cluster is a hand's width at most: ${reach}`);
+    shapes.add(p.count + ':' + reach.toFixed(4));
+    clusters += n; worms += n * count;
+  }
+  assert.equal(shapes.size, WORM_CLUSTERS.length, 'no two clusters are the same shape');
+  assert.ok(WORM_CLUSTERS.length >= 6, 'enough shapes that a wall of them is not a pattern');
+  const sizes = WORM_CLUSTERS.map((c) => c[0]);
+  assert.ok(Math.min(...sizes) === 1 && Math.max(...sizes) >= 10, 'from one worm alone to a tangle');
+  assert.deepEqual(sizes, [...sizes].sort((a, b) => b - a), 'the tangles go down first, for the rest to settle beside');
+  assert.ok(clusters > 400 && clusters < 650 && worms > 1000 && worms < 1700, `${clusters} clusters, ${worms} worms`);
+  // the same seed grows the same cluster, or the wall would be different on every dive
+  assert.deepEqual(Array.from(tubeWorm(7, 13).getAttribute('position').array.slice(0, 60)), Array.from(tubeWorm(7, 13).getAttribute('position').array.slice(0, 60)));
+  // and they are put on the box in patches, each kind beside what has already settled
+  const src = readFileSync(path.join(DATA, '..', 'src', 'targets.js'), 'utf8');
+  assert.match(src, /onBox\(list, n, 0\.62, reach, true, 0\.62, settled\)/);
+  assert.match(src, /for \(const \[count, seed, n\] of WORM_CLUSTERS\)/);
 });
