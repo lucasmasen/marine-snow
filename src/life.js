@@ -36,7 +36,7 @@ attribute vec3 aAnim;
 attribute float aHang;      // metres up to the point a hanging part grows from; 0 for everything else
 uniform float uTime, uPhase, uPulse, uSway;
 varying vec3 vWorld, vNrm, vCol;
-varying float vViewZ, vKind, vBeat;
+varying float vViewZ, vKind, vBeat, vRow;
 void main() {
   vec3 p = position;
   float beat = sin(uTime * uPulse + uPhase);
@@ -53,6 +53,7 @@ void main() {
   vNrm = normalize(mat3(modelMatrix) * normal);
   vCol = color;
   vKind = aAnim.z;
+  vRow = aAnim.y;
   vBeat = beat;
   vec4 mv = viewMatrix * w;
   vViewZ = mv.z;
@@ -63,7 +64,7 @@ precision highp float;
 uniform float uTime, uOpacity, uGlow, uPhase, uExpose;
 uniform vec3 uGlowCol;
 varying vec3 vWorld, vNrm, vCol;
-varying float vViewZ, vKind, vBeat;
+varying float vViewZ, vKind, vBeat, vRow;
 ${LAMP_GLSL}
 ${DEPTH_GLSL}
 vec3 rainbow(float t) { return 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67))); }
@@ -86,9 +87,14 @@ void main() {
   vec3 col = vCol * e * (mix(0.06, 0.4, uOpacity) + 0.5 * fres) * min(1.0, uOpacity * 2.2);
   float a = uOpacity * (0.22 + 0.78 * fres);
   if (vKind > 0.5 && vKind < 1.5) {
-    // comb rows split the lamp light into running colours
-    col = rainbow(vWorld.y * 30.0 - uTime * 2.5 + uPhase) * e * 0.13;
-    a = 0.45;
+    // a comb at rest is a faint pale bar. As the beat runs down its row it tips into the lamps and throws
+    // the light back split into colour, and which colour depends on the angle it is seen from
+    float w = vRow * 26.0 - uTime * 4.5 + uPhase;
+    float flash = pow(0.5 + 0.5 * sin(w), 3.0);
+    vec3 hue = rainbow(w * 0.11 + ndv * 0.8 + uPhase + (vWorld.x + vWorld.y + vWorld.z) * 22.0);
+    float near = dot(n, v) > 0.0 ? 1.0 : 0.3;      // combs on the far side show through the body, dimmed
+    col = (vec3(0.5, 0.56, 0.6) * 0.035 + mix(vec3(0.75), hue, 0.8) * flash * 0.34) * e * near;
+    a = (0.18 + 0.7 * flash) * near;
   }
   if (vKind > 2.5 && vKind < 3.5) {
     // solid, pigmented flesh inside a clear animal (a stomach): lit like a surface, and it hides what is behind it
@@ -99,6 +105,14 @@ void main() {
     // clear jelly: nothing to see face-on, a bright line where the eye looks along its surface
     col = vCol * e * (0.025 + 0.55 * fres);
     a = uOpacity * (0.05 + 0.85 * fres);
+  }
+  if (vKind > 4.5) {
+    // jelly dyed right through: the near wall only, deep colour face-on, paler where the eye skims it, and wet
+    if (dot(n, v) < 0.0) discard;
+    float wet = 0.0;
+    for (int i = 0; i < NL; i++) wet += pow(max(dot(n, normalize(normalize(uLampPos[i] - vWorld) + v)), 0.0), 120.0);
+    col = vCol * e * (0.1 + 0.16 * ndv + 0.5 * fres) + e * wet * 0.075;
+    a = 0.6 + 0.32 * fres;
   }
   float own = uGlow * (0.25 + fres);
   if (vKind > 1.5 && vKind < 2.5) own += 0.5 * (0.6 + 0.4 * vBeat);      // light organs that are always lit
@@ -236,7 +250,7 @@ export class Life {
       larvacean: { make: C.larvaceanHouse, pulse: 0.5, sway: 0.03, opacity: 0.25, scale: [0.7, 1.3], glow: 0, speed: 0.01, r: 0.6 },
       nanomia: { make: () => C.siphonophore(0.28, 8, 0.011, 0xcfe6f2), pulse: 5, sway: 0.03, opacity: 0.5, scale: [0.8, 1.2], glow: 0.03, speed: 0.08, r: 0.3 },
       praya: { make: C.praya, pulse: 1.2, sway: 0.12, opacity: 0.45, scale: [0.8, 1.4], glow: 0.06, speed: 0.03, r: 3, drop: 9.5 },
-      comb: { make: C.combJelly, pulse: 0.8, sway: 0, opacity: 0.4, scale: [0.6, 1.05], glow: 0, speed: 0.02, r: 0.2 },
+      comb: { make: C.combJelly, pulse: 0.8, sway: 0, opacity: 0.6, scale: [0.6, 1.05], glow: 0, speed: 0.02, r: 0.2 },
       helmet: { make: C.helmetJelly, pulse: 1.5, sway: 0.03, opacity: 0.75, scale: [0.7, 1.4], glow: 0.08, speed: 0.04, r: 0.3 },
       atolla: { make: C.atolla, pulse: 2.4, sway: 0.06, opacity: 0.8, scale: [0.8, 1.1], glow: 0.1, speed: 0.04, r: 0.25 },
       vampire: { make: C.vampireSquid, pulse: 0.9, sway: 0.03, opacity: 0.94, scale: [0.9, 1.5], glow: 0.05, speed: 0.03, r: 0.3 },

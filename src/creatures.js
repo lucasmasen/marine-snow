@@ -7,7 +7,8 @@ import { rng, gnoise } from './noise.js';
 const noise3 = (x, y, z) => gnoise(x + z * 0.7, y - z * 0.4, 3);
 
 // Jelly-shader values per vertex: [pulse with the bell, trail and wave, kind]. Kind: 0 soft jelly,
-// 1 comb row (shimmers), 2 light organ, 3 solid flesh, 4 clear jelly. One piece, one kind.
+// 1 comb (flashes as its row beats; the second value is then how far along the row it sits), 2 light
+// organ, 3 solid flesh, 4 clear jelly, 5 jelly dyed right through. One piece, one kind.
 function anim(geo, fn) {
   const p = geo.attributes.position, arr = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) { const a = fn(p.getX(i), p.getY(i), p.getZ(i)); arr[i * 3] = a[0]; arr[i * 3 + 1] = a[1]; arr[i * 3 + 2] = a[2] || 0; }
@@ -537,32 +538,95 @@ export function atolla() {
   return merge(parts);
 }
 
+// Lampocteis cruentiventer, the bloody-belly comb jelly, first described from these waters. A lobed comb
+// jelly dyed deep red right through: two thick lobes hang either side of the mouth, a notch splits the
+// top, and the blood-red stomach shows as a darker core. It swims with eight rows of tiny paddles (the
+// combs), four long rows running down onto the lobes and four short ones between them. Each comb is one
+// small bar here, so the lamp light can run along a row comb by comb. (The first version was a ball
+// with eight painted stripes.) Parts are listed inside first, since the jelly shader draws in order.
 export function combJelly() {
-  const parts = [];
-  const K = 16, prof = [];
-  for (let i = 0; i <= K; i++) { const t = i / K; prof.push([0.062 * Math.pow(Math.sin(t * Math.PI), 0.62) * (1 - 0.22 * t), 0.15 * (1 - t)]); }
-  const body = lathe(prof.reverse(), 24);
-  // two lobes make the heart shape seen from the side
-  const p = body.attributes.position;
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); p.setXYZ(i, x * 1.22, y - Math.abs(x) * 0.42 * (y < 0.07 ? 1 : 0.2) + 0.012, z * 0.82); }
-  body.computeVertexNormals();
-  paint(body, 0x8a0f12, 0xc23a34, 0, 0.15);
-  parts.push(anim(body, () => [0.12, 0]));
-  const gut = new THREE.SphereGeometry(1, 12, 10);
-  place(gut, 0, 0.07, 0, 0, 0, 0, [0.03, 0.045, 0.024]);
-  paint(gut, 0x3a0204);
-  parts.push(anim(gut, () => [0, 0]));
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + Math.PI / 8, pts = [];
-    for (let k = 0; k <= 14; k++) {
-      const t = 0.08 + (k / 14) * 0.82, rr = 0.064 * Math.pow(Math.sin(t * Math.PI), 0.62) * (1 - 0.22 * t);
-      const x = Math.cos(a) * rr * 1.22, y = 0.15 * (1 - t);
-      pts.push(V(x, y - Math.abs(x) * 0.42 * (y < 0.07 ? 1 : 0.2) + 0.012, Math.sin(a) * rr * 0.82));
+  const H = 0.15, YC = 0.072, RMAX = 0.046, PHI = 0.84 * Math.PI, CB = -Math.cos(PHI), parts = [];
+  const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const ROWS = [];
+  for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + (i * Math.PI) / 4, long = Math.abs(Math.cos(a)) > Math.abs(Math.sin(a)); ROWS.push({ a, u0: 0.1, u1: long ? 0.93 : 0.6, off: i * 0.37 }); }
+  // how much a comb row's ridge (and the canal under it) shows at this place on the skin
+  const ridge = (u, th) => {
+    let m = 0;
+    for (const R of ROWS) { let d = Math.abs(th - R.a) % (Math.PI * 2); if (d > Math.PI) d = Math.PI * 2 - d; m = Math.max(m, Math.exp(-(d * d) / 0.012) * sstep(R.u0 - 0.06, R.u0 + 0.05, u) * (1 - sstep(R.u1 - 0.02, R.u1 + 0.08, u))); }
+    return m;
+  };
+  // the outer skin: u runs from the top (0) to the lip of the lobes (1), then on round the lip (to 1.2)
+  const skin = (u, th, out) => {
+    const lip = Math.max(0, u - 1) / 0.2, uu = Math.min(1, u), ph = PHI * uu, lb = 1 - Math.sin(th) ** 4;      // lb: 1 on the two lobes, 0 midway
+    let R = RMAX * Math.pow(Math.sin(ph), 0.62) * (1 + 0.035 * ridge(uu, th)) * (1 - 0.2 * lip);
+    const c = Math.cos(ph);
+    let y = YC + (c >= 0 ? (H - YC) * c : (YC * c) / CB);
+    y += (1 - lb) * 0.034 * sstep(0.35, 1, uu) - 0.0035 * Math.sin(Math.PI * lip);      // the arch over the mouth, between the lobes
+    const x = Math.cos(th) * R * 1.2 * (1 + 0.1 * lb * sstep(0.4, 0.9, uu)), z = Math.sin(th) * R * 0.8;
+    y -= 0.016 * Math.exp(-(x * x) / 0.00026) * (1 - sstep(0, 0.4, uu));               // the notch across the top
+    return out.set(x, y, z);
+  };
+  // the inside of the lobes: from the lip (w 0) up to the roof of the hollow over the mouth (w 1)
+  const lining = (w, th, out) => {
+    skin(1.2 - 0.0001, th, out);
+    const yLip = out.y, k = Math.cos(w * Math.PI * 0.5);
+    skin(1 - 0.5 * w, th, out);
+    return out.set(out.x * 0.8 * k, yLip + (YC + 0.012 - yLip) * Math.sin(w * Math.PI * 0.5), out.z * 0.8 * k);
+  };
+  const flap = (y) => 0.04 + 0.3 * (1 - sstep(0.0, 0.085, y));                         // the lobes open and close; the top hardly moves
+  const sheet = (fn, u0, u1, NU, NV, colour, flip) => {
+    const pos = [], col = [], idx = [], v = V(), c = new THREE.Color();
+    for (let i = 0; i <= NU; i++) for (let j = 0; j < NV; j++) {
+      const u = u0 + ((u1 - u0) * i) / NU, th = (j / NV) * Math.PI * 2;
+      fn(u, th, v); pos.push(v.x, v.y, v.z);
+      colour(u, th, c); col.push(c.r, c.g, c.b);
     }
-    const row = ribbon(pts, 0.009, V(-Math.sin(a), 0, Math.cos(a)));
-    paint(row, 0xf2e6e0);
-    parts.push(anim(row, () => [0.12, 0, 1]));
+    for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) {
+      const a = i * NV + j, b = i * NV + ((j + 1) % NV), d = a + NV, e = b + NV;
+      if (flip) idx.push(a, d, b, b, d, e); else idx.push(a, b, d, b, e, d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return anim(g, (x, y) => [flap(y), 0, 5]);
+  };
+  const cDeep = new THREE.Color(0x6e0a12), cSkin = new THREE.Color(0xb8141e), cCanal = new THREE.Color(0x5a0610), cLip = new THREE.Color(0xd2403c);
+  parts.push(sheet(lining, 0, 1, 9, 36, (w, th, c) => c.copy(cDeep).lerp(cCanal, w), false));      // faces inward: seen across the hollow
+  // the stomach: a flat blood-red bag standing on the mouth, and the canal from it up to the top
+  const gut = new THREE.SphereGeometry(1, 14, 12);
+  { const gp = gut.attributes.position; for (let i = 0; i < gp.count; i++) { const k = 1 - 0.38 * gp.getY(i); gp.setX(i, gp.getX(i) * k); gp.setZ(i, gp.getZ(i) * k); } gut.computeVertexNormals(); }      // wide at the mouth
+  place(gut, 0, 0.083, 0, 0, 0, 0, [0.019, 0.033, 0.01]);
+  paint(gut, 0x3c0206, 0x6a060c, 0.05, 0.116);
+  parts.push(anim(gut, () => [0.04, 0, 3]));
+  const canal = tubeAlong([V(0, 0.108, 0), V(0, 0.122, 0), V(0, 0.131, 0)], (t) => 0.0034 - 0.002 * t, 6, false);
+  paint(canal, 0x4a0408);
+  parts.push(anim(canal, () => [0.04, 0, 3]));
+  parts.push(sheet(skin, 0, 1.2, 30, 40, (u, th, c) => c.copy(cSkin).lerp(cCanal, 0.75 * ridge(Math.min(1, u), th)).lerp(cLip, 0.5 * sstep(0.85, 1.1, u)), false));
+  // the combs: bars a few millimetres wide across each row, leaning back like roof tiles
+  const pos = [], nrm = [], an = [], p0 = V(), p1 = V(), p2 = V(), t = V(), n = V(), c = V(), l = V();
+  for (const R of ROWS) {
+    const N = Math.round((R.u1 - R.u0) * 62);
+    for (let k = 0; k < N; k++) {
+      const s = (k + 0.5) / N, u = R.u0 + (R.u1 - R.u0) * s;
+      skin(u, R.a, p0); skin(u + 0.004, R.a, p1); skin(u, R.a + 0.01, p2);
+      t.subVectors(p1, p0).normalize(); c.subVectors(p2, p0).normalize();
+      n.crossVectors(c, t).normalize(); if (n.x * p0.x + n.z * p0.z < 0) n.negate();
+      c.crossVectors(t, n).normalize();
+      const hw = 0.0027 * Math.sin(Math.PI * Math.min(1, 0.12 + s)) ** 0.5 + 0.0005, len = 0.0016;
+      l.copy(t).multiplyScalar(0.8).addScaledVector(n, 0.6).multiplyScalar(len);
+      p0.addScaledVector(n, 0.0004);
+      const q = [[-hw, 0], [hw, 0], [hw, 1], [-hw, 0], [hw, 1], [-hw, 1]];
+      for (const [w, e] of q) { pos.push(p0.x + c.x * w + l.x * e, p0.y + c.y * w + l.y * e, p0.z + c.z * w + l.z * e); nrm.push(n.x, n.y, n.z); an.push(flap(p0.y), s * (R.u1 - R.u0) * 1.25 + R.off, 1); }
+    }
   }
+  const combs = new THREE.BufferGeometry();
+  combs.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  combs.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  combs.setAttribute('aAnim', new THREE.Float32BufferAttribute(an, 3));
+  paint(combs, 0xf2e6e0);
+  parts.push(combs);
   return merge(parts);
 }
 
