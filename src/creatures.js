@@ -2014,15 +2014,65 @@ export function larvaceanHouse() {
     oc[i * 3] = 0.21 * k; oc[i * 3 + 1] = 0.32 * k; oc[i * 3 + 2] = 0.39 * k;
   }
   outer.setAttribute('color', new THREE.BufferAttribute(oc, 3));
-  parts.push(anim(outer, () => [0.03, 0.05]));
-  for (const sx of [-1, 1]) {
-    const lobe = new THREE.SphereGeometry(0.16, 14, 10);
-    place(lobe, sx * 0.1, 0, 0, 0, 0, 0, [1, 0.85, 0.7]);
-    paint(lobe, 0x8fa3ad);
-    parts.push(anim(lobe, () => [0.1, 0]));
+  parts.push(hang(anim(outer, () => [0.03, 0.05])));
+
+  // the inner house is the filter, about two hands wide: a plump lobe each side of the tail, like a pair of
+  // lungs, pleated into fine ribs that sweep out from the middle. The pleats are what catch the light
+  const NR = 17, NV = NR * 4, NU = 9, REACH = 0.09, MID = -0.022;
+  for (const sx of [-1, 1]) for (const face of [-1, 1]) {
+    const pos = [], col = [], idx = [];
+    for (let j = 0; j <= NV; j++) {
+      const v = j / NV, ends = Math.pow(Math.sin(Math.PI * v), 0.5);
+      const reach = REACH * (0.6 + 0.4 * Math.sin(Math.PI * Math.pow(v, 0.9)));      // longest through the middle of the lobe
+      const crest = Math.pow(0.5 + 0.5 * Math.cos(v * NR * 2 * Math.PI), 1.5);
+      for (let i = 0; i <= NU; i++) {
+        const u = i / NU, r = 0.01 + u * reach;
+        const pleat = sstep(0.02, 0.4, u) * (1 - sstep(0.82, 1, u)) * ends;      // the ribs die away at the seam, where the two walls meet
+        const phi = -1.4 + 2.65 * v + 0.32 * u * u;      // and they curve upward as they run out
+        const swell = 0.021 * ends * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.75)), 0.65);
+        pos.push(sx * (0.007 + Math.cos(phi) * r), MID + Math.sin(phi) * r,
+          -0.3 * r * r / REACH + face * (swell + (crest - 0.42) * 0.0055 * pleat));      // cupped backward a little
+        const k = 0.13 + (0.22 + 0.62 * crest) * (0.3 + 0.7 * pleat);
+        col.push(0.78 * k, 0.9 * k, k);
+      }
+    }
+    for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+      const c = j * (NU + 1) + i, d = c + NU + 1;
+      idx.push(c, d, c + 1, c + 1, d, d + 1);
+    }
+    const wall = new THREE.BufferGeometry();
+    wall.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    wall.setIndex(idx);
+    wall.computeVertexNormals();
+    wall.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    parts.push(hang(anim(wall, () => [0.1, 0])));
   }
-  const body = tubeAlong([V(0, 0.02, 0.02), V(0, -0.01, 0.0), V(0, -0.05, -0.03), V(0, -0.09, -0.02)], (t) => 0.012 - 0.008 * t, 5);
-  paint(body, 0xf4f8ff);
-  parts.push(anim(body, () => [0, 0.2]));
+
+  // the animal: a clear trunk the size of a grape with its gut showing through, and under it a flat tail four
+  // times as long that never stops beating. A wave runs down the tail, and that is the pump for the whole house
+  const gut = new THREE.SphereGeometry(1, 8, 6);
+  place(gut, 0, 0.013, 0.001, 0.25, 0, 0, [0.0042, 0.0075, 0.0048]);
+  paint(gut, 0xb98f5c);
+  parts.push(hang(anim(gut, () => [0, 0, 3])));
+  const trunk = new THREE.SphereGeometry(1, 14, 10);
+  place(trunk, 0, 0.019, 0.004, 0.25, 0, 0, [0.0088, 0.0175, 0.0098]);
+  tag(trunk, 'color', [1.7, 1.75, 1.8]);
+  parts.push(hang(anim(trunk, () => [0, 0, 5])));
+  const TL = 0.075, TY = 0.006, spine = [];
+  for (let i = 0; i <= 16; i++) { const t = i / 16; spine.push(V(0, TY - TL * t, -0.004 - 0.012 * Math.sin(Math.PI * t) * (1 - 0.4 * t))); }
+  const downTail = (y) => Math.min(1, Math.max(0, (TY - y) / TL));
+  const beats = (g, kind) => {
+    anim(g, (x, y) => [0, downTail(y), kind]);
+    const p = g.attributes.position, h = new Float32Array(p.count);
+    for (let i = 0; i < p.count; i++) h[i] = 1.15 * downTail(p.getY(i)) - p.getY(i);      // puts one whole wave along the tail
+    g.setAttribute('aHang', new THREE.BufferAttribute(h, 1));
+    return g;
+  };
+  const blade = ribbon(spine, (t) => 0.004 + 0.03 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(t, 0.75))), 0.7));
+  tag(blade, 'color', [1.5, 1.7, 1.9]);      // a film this thin shows only because it is milky
+  parts.push(beats(blade, 0));
+  const chord = tubeAlong(spine, (t) => 0.0016 - 0.0009 * t, 5);
+  paint(chord, 0xffffff);
+  parts.push(beats(chord, 3));
   return merge(parts);
 }
