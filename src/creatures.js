@@ -796,38 +796,119 @@ export function combJelly() {
   return merge(parts);
 }
 
-// A colony on a string: swimming bells at the front, then a stem of feeding bodies.
-export function siphonophore(len, bells, bellR, color) {
-  const r = rng(Math.round(len * 100) + bells), parts = [];
-  const float = new THREE.SphereGeometry(bellR * 0.3, 8, 6);
-  place(float, 0, bellR * 0.5, 0);
-  paint(float, 0xd9703a);
-  parts.push(anim(float, () => [0, 0]));
-  const head = bells * bellR * 0.95;
-  for (let i = 0; i < bells; i++) {
-    const b = new THREE.SphereGeometry(bellR, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.72);
-    const sx = i % 2 ? 1 : -1;
-    place(b, sx * bellR * 0.62, -i * bellR * 0.95, 0, 0, 0, sx * 0.9);
-    paint(b, bellR > 0.03 ? new THREE.Color(color).multiplyScalar(0.38) : color);     // big swimming bells are clear as glass
-    parts.push(anim(b, () => [0.8, 0]));
+// A part that hangs from a stem carries, per vertex, how far up its root is, so the water sways it with
+// the point it grows from and it trails a little behind. Every part of such an animal carries the value.
+function hang(geo, rootY = null, lag = 0.12) {
+  const p = geo.attributes.position, arr = new Float32Array(p.count);
+  if (rootY !== null) for (let i = 0; i < p.count; i++) arr[i] = (rootY - p.getY(i)) * (1 - lag);
+  geo.setAttribute('aHang', new THREE.BufferAttribute(arr, 1));
+  return geo;
+}
+// The point a fraction u of the way along a list of points.
+function along(pts, u, out) {
+  const f = Math.min(pts.length - 1.001, Math.max(0, u * (pts.length - 1))), i = Math.floor(f);
+  return out.copy(pts[i]).lerp(pts[i + 1], f - i);
+}
+
+// Nanomia bijuga, the common siphonophore: a colony as long as a forearm and as clear as glass. At the top
+// a gas float the size of a grain of rice, capped with red-brown pigment. Under it the swimming bells, in
+// two rows that lock together like a zip, the newest and smallest just under the float. Then the stem,
+// with one feeding unit every centimetre: clear leaf-shaped shields, an orange-red stomach, two feelers,
+// and a tentacle whose side branches each end in a red coil of stinging cells.
+export function nanomia(len = 0.27) {
+  const r = rng(411), parts = [];
+  const GOLD = 2.39996, p = new THREE.Vector3(), q = new THREE.Vector3();
+  // where each swimming bell sits: [side, height, how grown it is], newest first
+  const bells = [];
+  let y = -0.003;
+  for (let i = 0; i < 14; i++) { const grow = Math.min(1, 0.42 + i * 0.2); y -= 0.0048 * grow; bells.push([i % 2 ? 1 : -1, y, grow]); }
+  const head = -y + 0.0045;
+  // the stem: straight between the bells, then slack
+  const stem = [], tail = [], NS = 46;
+  for (let k = 0; k <= 6; k++) stem.push(V(0, 0.003 - (head + 0.003) * k / 6, 0));
+  for (let k = 0; k <= NS; k++) {
+    const t = k / NS;
+    tail.push(V(0.026 * Math.sin(t * 3.4 + 0.4) * Math.pow(t, 0.9), -head - t * (len - head), 0.018 * Math.sin(t * 2.3 + 1.9) * t));
+    if (k) stem.push(tail[k]);
   }
-  const stem = [];
-  const N = Math.max(12, Math.round(len * 14));
-  for (let k = 0; k <= N; k++) { const t = k / N; stem.push(V(Math.sin(t * 7) * len * 0.012, -head - t * (len - head), Math.cos(t * 5) * len * 0.012)); }
-  const sg = tubeAlong(stem, bellR * 0.07 + 0.0012, 4, false);
-  paint(sg, color);
-  parts.push(anim(sg, (x, y) => [0, Math.min(1, Math.max(0, (-y - head) / (len - head)))]));
-  const groups = Math.round((len - head) / (bellR * 1.6));
-  for (let g = 1; g <= groups; g++) {
-    const t = g / (groups + 1), p = stem[Math.round(t * N)];
-    const body = new THREE.SphereGeometry(bellR * 0.34, 6, 5);
-    place(body, p.x, p.y, p.z, 0, 0, 0, [1, 1.6, 1]);
-    paint(body, 0xe8a070);
-    parts.push(anim(body, () => [0, t]));
-    const L = bellR * (2.2 + r() * 2.6), a = r() * 6.28;
-    const tent = tubeAlong([V(p.x, p.y, p.z), V(p.x + Math.cos(a) * L * 0.5, p.y - L * 0.35, p.z + Math.sin(a) * L * 0.5), V(p.x + Math.cos(a) * L, p.y - L * 0.5, p.z + Math.sin(a) * L)], bellR * 0.035 + 0.0006, 3, false);
-    paint(tent, color);
-    parts.push(anim(tent, () => [0, Math.min(1, t + 0.2)]));
+  const sg = tubeAlong(stem, 0.0005, 4, false, true);
+  paint(sg, new THREE.Color(0xf0dcd2).multiplyScalar(0.3));
+  parts.push(hang(anim(sg, (x, yy) => [0, Math.min(1, Math.max(0, (-yy - head) / (len - head))), 0])));
+  // the float, and the pigment on its tip
+  const float = new THREE.SphereGeometry(1, 8, 6);
+  place(float, 0, 0.0048, 0, 0, 0, 0, [0.0021, 0.0033, 0.0021]);
+  paint(float, new THREE.Color(0xdfeaf0).multiplyScalar(0.6));
+  parts.push(hang(anim(float, () => [0, 0, 0])));
+  const cap = new THREE.SphereGeometry(1, 7, 4, 0, Math.PI * 2, 0, Math.PI * 0.42);
+  place(cap, 0, 0.0052, 0, 0, 0, 0, [0.002, 0.0032, 0.002]);
+  paint(cap, 0x9c3d22);
+  parts.push(hang(anim(cap, () => [0, 0, 3])));
+  // the swimming bells: the sac of muscle that pumps, then the clear bell round it
+  for (const [side, by, grow] of bells) {
+    const turn = (side > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.24, tilt = -0.5 + (r() - 0.5) * 0.16, cx = side * 0.0056 * grow;
+    const sac = new THREE.SphereGeometry(1, 10, 7);
+    place(sac, cx + side * 0.0012 * grow, by - 0.0008 * grow, 0, 0, turn, tilt, [0.0042 * grow, 0.0033 * grow, 0.0052 * grow]);
+    paint(sac, new THREE.Color(0x9fd0ea).multiplyScalar(0.7));
+    parts.push(hang(anim(sac, () => [1, 0, 4])));
+    const shell = new THREE.SphereGeometry(1, 14, 9), sp = shell.attributes.position;
+    for (let i = 0; i < sp.count; i++) {
+      let x = sp.getX(i), yy = sp.getY(i), z = sp.getZ(i);
+      if (x > 0.5) x = 0.5 + (x - 0.5) * 0.3;                             // cut off nearly flat where the water leaves
+      else if (x < 0) { z *= 1 + 0.3 * -x; yy *= 1 - 0.2 * -x; }         // two wings that clasp the stem
+      sp.setXYZ(i, x, yy, z);
+    }
+    smooth(shell);
+    place(shell, cx, by, 0, 0, turn, tilt, [0.0078 * grow, 0.0054 * grow, 0.0088 * grow]);
+    paint(shell, new THREE.Color(0xcfe6f2).multiplyScalar(0.8));
+    parts.push(hang(anim(shell, () => [0.8, 0, 4])));
+  }
+  // the feeding units down the stem
+  const UNITS = 24;
+  for (let g = 0; g < UNITS; g++) {
+    const t = (g + 0.35 + 0.3 * r()) / UNITS;
+    along(tail, t, p);
+    const grow = Math.min(1, 0.45 + t * 4);          // the youngest units, just behind the bells, are still small
+    const a = g * GOLD + (r() - 0.5) * 0.8, ox = Math.cos(a), oz = Math.sin(a);
+    const NB = 2 + (g % 2);
+    for (let b = 0; b < NB; b++) {
+      const ab = a + 1.1 + b * (6.283 / NB) + (r() - 0.5) * 0.6;
+      const bract = new THREE.SphereGeometry(1, 6, 4);
+      place(bract, p.x + Math.cos(ab) * 0.0042 * grow, p.y - 0.0016 * grow - b * 0.0012, p.z + Math.sin(ab) * 0.0042 * grow, 0, -ab, -0.75 + (r() - 0.5) * 0.4, [0.0064 * grow, 0.0024 * grow, 0.0042 * grow]);
+      paint(bract, new THREE.Color(0xcfe8f6).multiplyScalar(0.72));
+      parts.push(hang(anim(bract, () => [0, t, 4]), p.y));
+    }
+    const body = new THREE.SphereGeometry(1, 6, 4);
+    place(body, p.x + ox * 0.0026 * grow, p.y - 0.0042 * grow, p.z + oz * 0.0026 * grow, 0, -a, 0.55, [0.0015 * grow, 0.0044 * grow, 0.0015 * grow]);
+    paint(body, 0xeab894, 0xcf5630, p.y - 0.008 * grow, p.y - 0.001);
+    parts.push(hang(anim(body, () => [0, t, 3]), p.y));
+    for (let k = 0; k < 2; k++) {
+      const ap = a + 2.0 + k * 2.3 + (r() - 0.5), px = Math.cos(ap), pz = Math.sin(ap), L = (0.005 + 0.003 * r()) * grow;
+      const palp = tubeAlong([V(p.x, p.y, p.z), V(p.x + px * L * 0.55, p.y - L * 0.35, p.z + pz * L * 0.55), V(p.x + px * L * 0.8, p.y - L * 0.95, p.z + pz * L * 0.8)], (u) => 0.0007 * grow * (1 - 0.5 * u), 3, false);
+      paint(palp, new THREE.Color(0xf0c4b4).multiplyScalar(0.45));
+      parts.push(hang(anim(palp, () => [0, t, 0]), p.y));
+    }
+    // The tentacle reaches out, then gives up and hangs. About one in three is drawn in short.
+    const fishing = r() > 0.3, reach = 0.35 + 0.5 * r(), bend = 1.4 + r();
+    const L = (fishing ? 0.035 + 0.045 * r() : 0.008 + 0.006 * r()) * grow, droop = 0.7 + 0.5 * r(), pts = [];
+    for (let k = 0; k <= 6; k++) {
+      const u = k / 6, out = 0.003 * grow + L * reach * (1 - Math.pow(1 - u, 2.2)), fall = L * droop * Math.pow(u, bend), curl = Math.sin(u * 6 + g * 1.7) * 0.08 * u * L;
+      pts.push(V(p.x + ox * out - oz * curl, p.y - 0.007 * grow - fall, p.z + oz * out + ox * curl));
+    }
+    const tent = tubeAlong(pts, (u) => 0.00036 - 0.00014 * u, 3, false, true);
+    paint(tent, new THREE.Color(0xe4eef4).multiplyScalar(0.42));
+    parts.push(hang(anim(tent, () => [0, t, 0]), p.y));
+    for (let b = 0, NT = fishing ? 5 : 2; b < NT; b++) {
+      along(pts, fishing ? 0.2 + 0.16 * b + 0.06 * r() : 0.5 + 0.4 * b, q);
+      const dl = (fishing ? 0.004 + 0.004 * r() : 0.0015) * grow, da = r() * 6.283;
+      const tip = V(q.x + Math.cos(da) * dl * 0.4, q.y - dl, q.z + Math.sin(da) * dl * 0.4);
+      const thread = tubeAlong([q.clone(), tip], 0.0002, 3, false);
+      paint(thread, new THREE.Color(0xe4eef4).multiplyScalar(0.4));
+      parts.push(hang(anim(thread, () => [0, t, 0]), p.y));
+      const bead = new THREE.SphereGeometry(0.00095 * (0.8 + 0.4 * r()), 5, 3);
+      place(bead, tip.x, tip.y - 0.001, tip.z, (r() - 0.5) * 0.9, r() * 3, (r() - 0.5) * 0.9, [1, 1.8, 1]);
+      paint(bead, 0xe2582e);
+      parts.push(hang(anim(bead, () => [0, t, 3]), p.y));
+    }
   }
   return merge(parts);
 }
@@ -840,12 +921,6 @@ export function praya(len = 9) {
   const r = rng(907), parts = [];
   // The water sways the stem by height. A part that hangs from the stem carries, per vertex, how far up
   // its root is, so it sways with the point it grows from and trails a little behind it.
-  const hang = (geo, rootY = null, lag = 0.12) => {
-    const p = geo.attributes.position, arr = new Float32Array(p.count);
-    if (rootY !== null) for (let i = 0; i < p.count; i++) arr[i] = (rootY - p.getY(i)) * (1 - lag);
-    geo.setAttribute('aHang', new THREE.BufferAttribute(arr, 1));
-    return geo;
-  };
   for (const [sx, R, H, y, tilt] of [[-1, 0.046, 0.15, -0.075, 0.2], [1, 0.04, 0.125, -0.094, -0.24]]) {
     // a swimming bell: fuller toward the back, where it is cut off nearly square and the water leaves
     const outer = new THREE.SphereGeometry(1, 14, 10), p = outer.attributes.position;
@@ -871,7 +946,6 @@ export function praya(len = 9) {
     stem.push(V(0.62 * Math.sin(t * 2.7 + 0.3) * Math.pow(t, 0.8) + 0.07 * Math.sin(t * 11) * t + 0.035 * Math.sin(t * 27 + 1) * near, -head - t * (len - head),
       0.5 * Math.sin(t * 2.0 + 1.4) * Math.pow(t, 0.9) * near + 0.06 * Math.cos(t * 8.5) * t + 0.03 * Math.cos(t * 21) * near));
   }
-  const along = (pts, u, out) => { const f = Math.min(pts.length - 1.001, Math.max(0, u * (pts.length - 1))), i = Math.floor(f); return out.copy(pts[i]).lerp(pts[i + 1], f - i); };
   const sg = tubeAlong(stem, (t) => 0.0044 - 0.0016 * t, 5, false, true);
   paint(sg, 0xdfeef6);
   parts.push(hang(anim(sg, (x, y) => [0, Math.min(1, Math.max(0, (-y - head) / (len - head))), 0])));
