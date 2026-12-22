@@ -7,6 +7,7 @@ import { Terrain, terrainMaterial, setStains } from './terrain.js';
 import { createSnow } from './snow.js';
 import { createBubbles } from './bubbles.js';
 import { createSilt } from './silt.js';
+import { orbitElevation } from './camera.js';
 import { buildSub } from './submodel.js';
 import { loadGrid, Seabed } from './bathy.js';
 import * as ocean from './ocean.js';
@@ -370,7 +371,7 @@ function placeCamera() {
     _ql.setFromEuler(_e.set(G.lookPitch, -G.lookYaw, 0, 'YXZ'));
     camera.quaternion.copy(_q).multiply(_ql);
   } else {
-    const az = G.orbitAz - s.yaw, el = G.orbitEl, d = G.orbitDist;
+    const az = G.orbitAz - s.yaw, d = G.orbitDist, el = orbitElevation(G.orbitEl, s.y, G.seabed.height(s.x, s.z), d);
     _v.set(Math.sin(az) * Math.cos(el) * d, Math.sin(el) * d + 0.3, Math.cos(az) * Math.cos(el) * d);
     camera.position.set(s.x + _v.x, s.y + _v.y, s.z + _v.z);
     const floor = G.seabed.height(camera.position.x, camera.position.z) + 0.6;

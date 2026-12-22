@@ -17,6 +17,7 @@ import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 import { SiltSim } from '../src/silt.js';
 import { profileScale } from '../src/screens.js';
 import { siltDepth } from '../src/targets.js';
+import { orbitElevation } from '../src/camera.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -479,4 +480,25 @@ test('silt on the container lies a finger deep between the cross members, deepes
   assert.ok(lee / rows > 1.5 * (mid / rows), 'and it has drifted against the steel');
   assert.equal(siltDepth(0, 2, -1, 1, half), 0, 'none outside the bay');
   assert.equal(siltDepth(2, 0, -1, 1, half), 0);
+});
+
+test('the outside camera keeps its distance: it swings only as high as the surface and as low as the seabed allow', () => {
+  const camY = (el, subY, dist) => subY + Math.sin(el) * dist + 0.3;
+  // afloat at the start of a dive, asked to look down on the sub from above
+  for (const want of [0.18, 0.7, 1.3]) {
+    const el = orbitElevation(want, -1.4, -900, 9);
+    assert.ok(camY(el, -1.4, 9) <= -0.5 + 1e-9, `asked for ${want}, the camera stays under the surface`);
+    assert.ok(el > 0 && el < 0.1, `and looks on from level, at ${el.toFixed(3)}`);
+  }
+  // a few metres down there is room for some of it, and by twenty metres for all of it
+  const some = orbitElevation(1.3, -5, -900, 9);
+  assert.ok(some > 0.4 && some < 0.6 && camY(some, -5, 9) <= -0.5 + 1e-9);
+  assert.equal(orbitElevation(1.3, -20, -900, 9), 1.3);
+  assert.equal(orbitElevation(-1.2, -400, -900, 9), -1.2, 'in mid-water it goes where it is asked');
+  // landed, asked to look up at the sub from underneath
+  const low = orbitElevation(-1.2, -898.65, -900, 9);
+  assert.ok(low < 0 && low > -0.2 && camY(low, -898.65, 9) >= -900 + 0.6 - 1e-9, `it stops ${(camY(low, -898.65, 9) + 900).toFixed(2)} m over the mud`);
+  assert.equal(orbitElevation(0.5, -898.65, -900, 9), 0.5);
+  // pulled right back, the limits close in with the distance
+  assert.ok(orbitElevation(1.3, -1.4, -900, 30) < orbitElevation(1.3, -1.4, -900, 9));
 });
