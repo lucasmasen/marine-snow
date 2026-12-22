@@ -947,13 +947,52 @@ export const clam = () => merge([clamValve(1), clamValve(-1)]);
 // What a dead one leaves: a single empty valve.
 export const clamShell = () => merge([clamValve(1)]);
 
+// A cluster of bone-eating worms. Each one is a pale stalk standing out of the bone with a crown of
+// four red plumes at its top. A plume is a soft strap with a row of short branches down each edge,
+// tilted outward, and those branches are what make a patch of these worms read as red fur. (The
+// first version was seven square red sticks, wider at the top, and looked like spilled matches.)
 export function osedax(seed = 4) {
-  const r = rng(seed), parts = [];
-  for (let i = 0; i < 7; i++) {
-    const a = r() * Math.PI * 2, o = 0.004 + r() * 0.008, L = 0.022 + r() * 0.022;
-    const x = Math.cos(a) * o, z = Math.sin(a) * o;
-    parts.push(paint(tubeAlong([V(x, 0, z), V(x * 1.4, L * 0.6, z * 1.4), V(x * 2.4, L, z * 2.4)], (t) => 0.0016 + 0.0022 * t, 4, false), 0xe7c9bd, 0xc2241a, 0.004, 0.02));
+  const r = rng(seed), parts = [], pos = [], col = [];
+  const CORE = new THREE.Color(0xa9130d), TIP = new THREE.Color(0xd9412c), FRINGE = new THREE.Color(0xea7a63), c0 = new THREE.Color(), c1 = new THREE.Color();
+  const X = V(1, 0, 0), Z = V(0, 0, 1);
+  const tri = (a, ca, b, cb, d, cd) => { pos.push(a.x, a.y, a.z, b.x, b.y, b.z, d.x, d.y, d.z); col.push(ca.r, ca.g, ca.b, cb.r, cb.g, cb.b, cd.r, cd.g, cd.b); };
+  for (let i = 0; i < 5; i++) {
+    const a = r() * Math.PI * 2, size = 0.7 + r() * 0.5, lean = 0.1 + r() * 0.45;
+    const out = V(Math.cos(a), 0, Math.sin(a)), base = out.clone().multiplyScalar(0.003 + r() * 0.011);
+    const axis = V(out.x * lean, 1, out.z * lean).normalize(), top = base.clone().addScaledVector(axis, (0.012 + r() * 0.016) * size);
+    const bow = base.clone().lerp(top, 0.5).addScaledVector(out, top.y * 0.06);
+    parts.push(paint(tubeAlong([base, bow, top], (t) => 0.0013 * size * (1 - 0.25 * t), 3, false), 0xdcbcae, 0xc04a40, top.y * 0.6, top.y));
+    const s0 = new THREE.Vector3().crossVectors(axis, Math.abs(axis.x) > 0.8 ? Z : X).normalize(), s1 = new THREE.Vector3().crossVectors(axis, s0);
+    const turn = r() * 6.283, spread = 0.3 + r() * 0.5, Lp = (0.015 + r() * 0.012) * size;
+    for (let k = 0; k < 4; k++) {
+      const th = turn + k * 1.5708 + (r() - 0.5) * 0.5;
+      const rad = s0.clone().multiplyScalar(Math.cos(th)).addScaledVector(s1, Math.sin(th));      // away from the stalk
+      const tan = new THREE.Vector3().crossVectors(axis, rad);                                    // across the plume
+      const len = Lp * (0.8 + r() * 0.4), sp = spread * (0.8 + r() * 0.4), curl = 0.1 + r() * 0.3;
+      // the plume rises with the stalk, leans away from it, and its tip rolls over outward
+      const mid = (t) => top.clone().addScaledVector(axis, len * (t - 0.3 * sp * t * t - curl * t ** 4)).addScaledVector(rad, 0.0005 * size + len * (0.9 * sp * t ** 1.5 + 0.5 * curl * t ** 3));
+      const hw = (t) => 0.0012 * size * (1 - 0.55 * t);
+      const edge = (t, s) => mid(t).addScaledVector(tan, s * hw(t));
+      const N = 3, M = 5, h = (0.82 / M) * 0.46;
+      for (let j = 0; j < N; j++) {
+        const t0 = j / N, t1 = (j + 1) / N, a0 = edge(t0, -1), b0 = edge(t0, 1), a1 = edge(t1, -1), b1 = edge(t1, 1);
+        c0.copy(CORE).lerp(TIP, t0); c1.copy(CORE).lerp(TIP, t1);
+        tri(a0, c0, b0, c0, a1, c1); tri(b0, c0, b1, c1, a1, c1);
+      }
+      for (let s = -1; s <= 1; s += 2) for (let m = 0; m < M; m++) {
+        const t = 0.12 + (0.82 * (m + 0.5)) / M, reach = 0.004 * size * (1 - 0.45 * t) * (0.75 + 0.5 * r());
+        const fwd = mid(t + 0.03).sub(mid(t - 0.03)).normalize();
+        const tip = edge(t, s).addScaledVector(tan, s * 0.75 * reach).addScaledVector(rad, 0.5 * reach).addScaledVector(fwd, 0.45 * reach);
+        c0.copy(CORE).lerp(TIP, t);
+        tri(edge(t - h, s), c0, edge(t + h, s), c0, tip, FRINGE);
+      }
+    }
   }
+  const plumes = new THREE.BufferGeometry();
+  plumes.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  plumes.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  plumes.computeVertexNormals();
+  parts.push(plumes);
   return merge(parts);
 }
 

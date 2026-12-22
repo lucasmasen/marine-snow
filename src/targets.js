@@ -546,7 +546,11 @@ export class Targets {
       const wx = s[0] + (r() - 0.5) * 0.16, wz = s[2] + (r() - 0.5) * 0.16, up = lift(s[0], s[2]);
       worms.push(new THREE.Matrix4().compose(_p.set(wx, s[1] - 0.012 + up, wz), _q, _s.set(sc, sc, sc)).premultiply(mesh.matrixWorld));
     }
-    this.group.add(instanced(C.osedax(4), waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide })), worms));
+    const wormMesh = instanced(C.osedax(4), waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide })), worms);
+    // Plumes a few millimetres wide are finer than a lamp's shadow map can resolve. Drawing them into
+    // the three shadow maps cost more than drawing the worms, for a difference too small to see.
+    wormMesh.castShadow = false;
+    this.group.add(wormMesh);
     for (let i = 0; i < worms.length; i += 6) { _p.setFromMatrixPosition(worms[i]); this.subjects.push({ id: 'osedax', x: _p.x, y: _p.y, z: _p.z, r: 0.12 }); }
     // oil and rot have blackened the mud; white bacteria grow on it
     this.stain(0, 0, 8.5, [0.02, 0.02, 0.018], 0.72, 3);
