@@ -20,7 +20,7 @@ export function createSnow(count = 30000, box = 11, seed = 7) {
     uniforms: {
       ...lampUniforms(), ...depthUniforms(),
       uCamPos: { value: new THREE.Vector3() }, uBox: { value: box }, uTime: W.uTime,
-      uPx: { value: 800 }, uDensity: { value: 1 }, uFlow: { value: new THREE.Vector3() },
+      uPx: W.uPx, uDensity: { value: 1 }, uFlow: { value: new THREE.Vector3() },
       uSpark: { value: 0 }, uExpose: W.uExpose,
     },
     blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false,

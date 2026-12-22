@@ -10,12 +10,18 @@ import { CHUNK } from './terrain.js';
 // ---- materials -----------------------------------------------------------------------------
 // Lit material for seafloor animals; tall soft ones lean and sway in the current.
 // pores: cells per metre of a sponge's sieve of dark pores; 0 for everything that is not a sponge.
-function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide, pores = 0 } = {}) {
+// lights: how bright an animal's light organs are, for a mesh that marks them with aSpot (see lampfish).
+// Each organ is drawn as a small pale disc facing the camera. The glow is far too weak to see beside lamp
+// light, so it only comes up as the eye opens to the dark. In the dark a disc is never drawn smaller than 1.6
+// pixels across, and what it gains in size it loses in strength, so a far one is a faint point, not a blob.
+// Under the lamps it stays its true size, or it would paint the belly's shadow over the bright flank.
+function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide, pores = 0, lights = 0 } = {}) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0, side });
   const hook = (shader) => {
     shader.uniforms.uTime = W.uTime;
+    if (lights) { shader.uniforms.uExpose = W.uExpose; shader.uniforms.uPx = W.uPx; }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uTime;${pores ? '\nvarying vec3 vPore;' : ''}`)
+      .replace('#include <common>', `#include <common>\nuniform float uTime;${pores ? '\nvarying vec3 vPore;' : ''}${lights ? '\nuniform float uPx, uExpose;\nattribute vec3 aSpot;\nvarying vec3 vSpot;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           float lifePh = instanceMatrix[3].x * 1.31 + instanceMatrix[3].z * 1.73;
@@ -27,7 +33,30 @@ function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide
         transformed.x += sin(uTime * 0.7 + lifePh) * lifeBend;
         transformed.z += cos(uTime * 0.55 + lifePh * 1.3) * lifeBend;` : ''}
         ${fish ? `float lifeTail = max(0.0, transformed.z + ${(fish * 0.2).toFixed(4)}) / ${fish.toFixed(4)};
-        transformed.x += sin(uTime * 3.2 + lifePh - transformed.z * ${(5 / fish).toFixed(3)}) * lifeTail * lifeTail * ${(fish * 0.16).toFixed(4)};` : ''}`);
+        transformed.x += sin(uTime * 3.2 + lifePh - transformed.z * ${(5 / fish).toFixed(3)}) * lifeTail * lifeTail * ${(fish * 0.16).toFixed(4)};` : ''}
+        ${lights ? `vSpot = vec3(0.0, 1.0, 0.0);      // x: 1 on a light organ. y: the share of its strength left once it is spread over more of the screen. z: 0 at its middle, 1 at its rim
+        if (aSpot.z > 0.0) {
+          #ifdef USE_INSTANCING
+            mat4 spotMV = modelViewMatrix * instanceMatrix;
+          #else
+            mat4 spotMV = modelViewMatrix;
+          #endif
+          float spotFar = max(-(spotMV * vec4(transformed, 1.0)).z, 0.05);
+          float spotGrow = mix(1.0, max(1.0, 0.8 * spotFar / (uPx * aSpot.z)), smoothstep(150.0, 4000.0, uExpose));
+          float spotR = aSpot.z * spotGrow;
+          transformed += transpose(mat3(spotMV)) * vec3(aSpot.xy * spotR, min(spotR, 0.003));
+          vSpot = vec3(1.0, 1.0 / (spotGrow * spotGrow), length(aSpot.xy));
+        }` : ''}`);
+    if (lights) shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uExpose;\nvarying vec3 vSpot;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.855, 0.939, 1.0), vec3(0.332, 0.539, 0.73), vSpot.z), vSpot.x * vSpot.y);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {
+          vec3 own = vec3(0.05, 0.35, 1.0) * (${lights.toFixed(5)} * vSpot.x * vSpot.y * smoothstep(150.0, 4000.0, uExpose));
+          own /= 1.0 + 0.6 * own.b * uExpose;       // its own light stays blue, never white
+          totalEmissiveRadiance += own;
+        }`);
     // A sponge's wall is a sieve. Its pores are dark, uneven in size and in spacing, and too fine to
     // see from far off. They are dots scattered through space and cut by the surface, on a grid turned
     // away from the body's own axes so that no rows show.
@@ -49,7 +78,7 @@ function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide
           diffuseColor.rgb *= 1.0 - 0.62 * pore;
         }`);
   };
-  hook.cacheKey = `flesh-${sway}-${fish}-${pores}`;
+  hook.cacheKey = `flesh-${sway}-${fish}-${pores}-${lights}`;
   return waterize(mat, hook);
 }
 
@@ -227,7 +256,7 @@ export class Life {
     this._roamSeeded = false;
     // one shoal at a time, so its fish and their skin are made once and used for every shoal
     this.schoolGeo = C.lampfish();
-    this.schoolMat = fleshMaterial({ fish: 0.085, rough: 0.35, side: THREE.DoubleSide });
+    this.schoolMat = fleshMaterial({ fish: 0.085, rough: 0.35, side: THREE.DoubleSide, lights: 0.0025 });
     this.school = null;
     this.spawnT = 0;
     this._r = rng(site.lon * 1000 | 0);

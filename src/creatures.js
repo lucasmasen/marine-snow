@@ -1,7 +1,7 @@
 // Every animal in the game, modelled from code. Sizes are in metres and follow published figures
 // where the species entry gives one. Each builder returns one merged geometry with vertex colours.
 import * as THREE from '../vendor/three.module.js';
-import { paint, place, merge, tubeAlong, lathe, ribbon, roughen, smooth, V } from './geo.js';
+import { paint, place, merge, tubeAlong, lathe, ribbon, roughen, smooth, tag, V } from './geo.js';
 import { rng, gnoise } from './noise.js';
 
 const noise3 = (x, y, z) => gnoise(x + z * 0.7, y - z * 0.4, 3);
@@ -786,16 +786,21 @@ export function lampfish() {
     return p;
   };
   const BACK = new THREE.Color(0x14161b), STEEL = new THREE.Color(0x5a636e), SILVER = new THREE.Color(0xb4c0cc), BELLY = new THREE.Color(0x474e57);
+  // The colour of the skin at a point: a near-black back, steel then silver flanks, a grey belly.
+  const tone = (t, a, c = new THREE.Color()) => {
+    const v = Math.cos(a);
+    c.copy(BACK).lerp(STEEL, sstep(0.7, 0.25, v)).lerp(SILVER, sstep(0.25, -0.25, v)).lerp(BELLY, sstep(-0.55, -0.95, v));
+    return c.lerp(BACK, Math.max(0.45 * sstep(0.82, 1, t), 0.6 * (1 - sstep(0, 0.06, t))));     // the tail stalk and the tip of the snout are dark
+  };
 
   // ---- body ----
   {
     const TS = [0, 0.006, 0.016, 0.03, 0.05, 0.075, 0.1, 0.13, 0.165, 0.2, 0.24, 0.28, 0.33, 0.38, 0.44, 0.5, 0.56, 0.62, 0.68, 0.74, 0.8, 0.86, 0.92, 0.97, 1];
     const SEG = 18, pos = [], col = [], idx = [], c = new THREE.Color();
     for (const t of TS) for (let k = 0; k < SEG; k++) {
-      const a = (k / SEG) * Math.PI * 2, p = skin(t, a), v = Math.cos(a);
+      const a = (k / SEG) * Math.PI * 2, p = skin(t, a);
       pos.push(p.x, p.y, p.z);
-      c.copy(BACK).lerp(STEEL, sstep(0.7, 0.25, v)).lerp(SILVER, sstep(0.25, -0.25, v)).lerp(BELLY, sstep(-0.55, -0.95, v));
-      c.lerp(BACK, Math.max(0.45 * sstep(0.82, 1, t), 0.6 * (1 - sstep(0, 0.06, t))));     // the tail stalk and the tip of the snout are dark
+      tone(t, a, c);
       col.push(c.r, c.g, c.b);
     }
     for (let i = 0; i < TS.length - 1; i++) for (let k = 0; k < SEG; k++) {
@@ -847,14 +852,15 @@ export function lampfish() {
   }
 
   // ---- light organs: a row along the lower edge of each side, and a few higher on the flank ----
+  // Every corner of a dot sits at the dot's middle, has the colour of the skin under it, and carries
+  // aSpot = [which way out from the middle, x and y, and the dot's radius]. The material opens each one into a
+  // small pale disc that faces the camera, and makes it give off light (life.js, fleshMaterial).
   {
-    const pos = [], col = [], mid = new THREE.Color(0xeef8ff), rim = new THREE.Color(0x9cc2de);
-    const put = (p, c) => { pos.push(p.x, p.y, p.z); col.push(c.r, c.g, c.b); };
+    const pos = [], col = [], nrm = [], spot = [];
     const dot = (t, a, rad) => {
-      const c0 = skin(t, a, 0.00014), out = skin(t, a, 0.0012).sub(c0).normalize();
-      const u = new THREE.Vector3().crossVectors(V(0, 0, 1), out).normalize(), v = new THREE.Vector3().crossVectors(out, u);
-      const at = (k) => c0.clone().addScaledVector(u, Math.cos(k / 6 * 6.2832) * rad).addScaledVector(v, Math.sin(k / 6 * 6.2832) * rad);
-      for (let k = 0; k < 6; k++) { put(c0, mid); put(at(k), rim); put(at(k + 1), rim); }
+      const c0 = skin(t, a, 0.00014), out = skin(t, a, 0.0012).sub(c0).normalize(), c = tone(t, a);
+      const put = (sx, sy) => { pos.push(c0.x, c0.y, c0.z); nrm.push(out.x, out.y, out.z); col.push(c.r, c.g, c.b); spot.push(sx, sy, rad); };
+      for (let k = 0; k < 6; k++) { put(0, 0); put(Math.cos(k / 6 * 6.2832), Math.sin(k / 6 * 6.2832)); put(Math.cos((k + 1) / 6 * 6.2832), Math.sin((k + 1) / 6 * 6.2832)); }
     };
     for (const sx of [-1, 1]) {
       for (let k = 0; k < 16; k++) { const t = 0.15 + 0.79 * k / 15; dot(t, sx * (150 + 5 * Math.sin(k * 1.7)) * deg, 0.00052 - 0.00014 * sstep(0.7, 1, t)); }
@@ -863,7 +869,8 @@ export function lampfish() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.computeVertexNormals();
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    g.setAttribute('aSpot', new THREE.Float32BufferAttribute(spot, 3));
     parts.push(g);
   }
 
@@ -891,6 +898,7 @@ export function lampfish() {
     }
     fin(B, T, { M: 3, notch: 0.05 });
   }
+  for (const g of parts) if (!g.attributes.aSpot) tag(g, 'aSpot', [0, 0, 0]);      // nothing but the light organs is a light
   return merge(parts);
 }
 

@@ -14,6 +14,7 @@ export const W = {
   uScat: { value: 0.04 },
   uAmbE: { value: new THREE.Vector3() },
   uExpose: { value: 1 },                   // the camera's exposure, for things that must not burn out
+  uPx: { value: 800 },                     // how many pixels one metre covers at one metre from the camera
   tDepth: { value: null },
   uRes: { value: new THREE.Vector2(1, 1) },
   uNearFar: { value: new THREE.Vector2(0.1, 3000) },
