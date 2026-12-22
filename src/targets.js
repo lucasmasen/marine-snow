@@ -343,25 +343,80 @@ function buildWhale() {
       }
     }
   }
-  // skull: braincase, long arched rostrum, cheek arches
-  const head = spine[0];
-  const brain = new THREE.SphereGeometry(1, 14, 10);
-  place(brain, head.x - 0.35, 0.22, head.z, 0, 0, 0, [0.4, 0.21, 0.46]);       // low and wide: a whale's braincase is a wedge, not a ball
-  bone(brain);
-  const rostrum = [];
-  for (let j = 0; j <= 10; j++) { const u = j / 10; rostrum.push(V(head.x - 0.6 - u * 1.75, 0.3 + Math.sin(u * 2.6) * 0.16 - u * 0.22, head.z + u * 0.12)); }
-  const beak = tubeAlong(rostrum, (u) => 0.26 - 0.2 * u, 8);
-  beak.scale(1, 0.55, 1);
-  bone(beak);
+  // ---- skull ----
+  // A gray whale's skull is a long arched beak on a broad braincase, two metres of it here. From
+  // above it is an arrow: narrow at the snout, widening back to two flat wings of bone that roofed
+  // the eyes, and behind those two thick prongs that held the jaw. Between wing and prong on each
+  // side is a hole clean through, where the jaw muscle ran. The nostrils are a wide pit on top, well
+  // back from the tip. The beak is arched, so the skull rests on its tip and on its back, and the
+  // roof of the mouth stands clear of the mud between the two.
+  const head = spine[0], SKL = 2.2, tipX = head.x - 0.15 - SKL;
+  const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const curve = (k) => (t) => {      // a smooth curve through values spaced evenly from the snout (0) to the back of the skull (1)
+    const n = k.length - 1, x = Math.min(0.9999, Math.max(0, t)) * n, i = Math.floor(x), f = x - i;
+    const a = k[Math.max(0, i - 1)], b = k[i], c = k[i + 1], d = k[Math.min(n, i + 2)];
+    return 0.5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f * f + (3 * b - a - 3 * c + d) * f * f * f);
+  };
+  const sTop = curve([0.09, 0.17, 0.24, 0.29, 0.33, 0.36, 0.38, 0.41, 0.47, 0.45, 0.30]);
+  const sBot = curve([0.02, 0.07, 0.12, 0.16, 0.19, 0.20, 0.17, 0.10, 0.04, 0.03, 0.10]);
+  const sWid = curve([0.045, 0.085, 0.12, 0.15, 0.175, 0.20, 0.235, 0.25, 0.23, 0.27, 0.15]);
+  const skX = (u) => tipX + u * SKL, skZ = (u) => head.z + (1 - u) * 0.12;
+  {
+    const NU = 44, NS = 28, pos = [], shade = [], idx = [];
+    for (let i = 0; i <= NU; i++) {
+      const u = i / NU;
+      const round = Math.max(0.03, Math.sqrt(Math.max(0, 1 - Math.max(0, (0.035 - u) / 0.035, (u - 0.93) / 0.07) ** 2)));   // both ends close in a curve
+      const top = sTop(u), bot = sBot(u), mid = bot + (top - bot) * (0.18 + 0.27 * sstep(0.6, 0.82, u));
+      const W = sWid(u) * round, peak = 1.35 - 0.55 * sstep(0.62, 0.85, u);       // a roof over the beak, a dome over the brain
+      const pit = (0.012 + 0.02 * sstep(0.1, 0.5, u) + 0.085 * Math.exp(-(((u - 0.63) / 0.065) ** 2))) * sstep(0.02, 0.08, u) * (1 - sstep(0.72, 0.79, u));
+      for (let j = 0; j < NS; j++) {
+        const a = (j / NS) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), z = W * c;
+        let y = s >= 0 ? mid + (top - mid) * round * s ** peak : mid - (mid - bot) * round * (-s) ** 0.8, dark = 0;
+        if (s > 0) {
+          const g = Math.exp(-((z / (0.42 * sWid(u))) ** 2));       // the groove down the middle of the beak, deepening into the nostrils
+          y -= pit * g * s;
+          dark = 0.94 * g * g * Math.exp(-(((u - 0.63) / 0.06) ** 2));
+        }
+        pos.push(skX(u), y, skZ(u) + z); shade.push(dark);
+      }
+    }
+    for (let i = 0; i < NU; i++) for (let j = 0; j < NS; j++) {
+      const a = i * NS + j, b = i * NS + (j + 1) % NS, c = a + NS, d = b + NS;
+      idx.push(a, c, b, b, c, d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx); g.computeVertexNormals();
+    bone(g);
+    const col = g.attributes.color;
+    for (let i = 0; i < col.count; i++) { const k = 1 - shade[i]; col.setXYZ(i, col.getX(i) * k, col.getY(i) * k, col.getZ(i) * k); }
+  }
   for (const sz of [-1, 1]) {
-    const arch = [];
-    for (let j = 0; j <= 8; j++) { const u = j / 8; arch.push(V(head.x - 0.2 - u * 0.75, 0.12 + Math.sin(u * Math.PI) * 0.1, head.z + sz * (0.34 + Math.sin(u * Math.PI) * 0.2))); }
-    bone(tubeAlong(arch, 0.05, 6), 1);
-    // lower jaws, fallen away to each side
+    // the wing of bone over the eye: a thin plate reaching out and down from the base of the beak
+    const wing = [], wx = skX(0.735);
+    for (let j = 0; j <= 10; j++) { const s = j / 10; wing.push(V(wx + 0.012 * s, 0.37 - 0.15 * s ** 1.3, skZ(0.735) + sz * (0.16 + 0.42 * s))); }
+    const plate = tubeAlong(wing, (s) => (0.027 - 0.009 * s) * Math.sqrt(Math.min(1, (1 - s) / 0.05 + 0.1)), 10, true, true);
+    plate.translate(-wx, 0, 0); plate.scale(6.2, 1, 1); plate.translate(wx, 0, 0);
+    plate.computeVertexNormals();
+    bone(plate);
+    // the prong that held the jaw: it leaves the back corner of the braincase and curves out and forward
+    const prong = new THREE.CatmullRomCurve3([V(skX(0.955), 0.2, skZ(0.95) + sz * 0.2), V(skX(0.93), 0.2, skZ(0.93) + sz * 0.38),
+      V(skX(0.875), 0.16, skZ(0.875) + sz * 0.5), V(skX(0.815), 0.13, skZ(0.815) + sz * 0.53)]).getPoints(12);
+    bone(tubeAlong(prong, (t) => (0.085 - 0.04 * t) * Math.sqrt(Math.min(1, (1 - t) / 0.1 + 0.08)), 9, true, true), 1);
+    // one of the two knobs the skull turned on
+    const knob = new THREE.SphereGeometry(0.07, 8, 6);
+    knob.deleteAttribute('uv');
+    knob.translate(skX(1) + 0.01, 0.15, skZ(1) + sz * 0.085);
+    bone(knob, 1);
+    // The lower jaws, fallen away to each side and lying flat. Each is one long bowed bone, deepest
+    // near the hinge, with a low hump a little way along where the muscle pulled.
     const jaw = [];
-    for (let j = 0; j <= 10; j++) { const u = j / 10; jaw.push(V(head.x - 0.15 - u * 2.15, 0.07 + Math.sin(u * Math.PI) * 0.05, head.z + sz * (0.62 + Math.sin(u * Math.PI) * 0.42 + (sz > 0 ? 0.25 : 0)))); }
-    bone(tubeAlong(jaw, (u) => 0.075 - 0.03 * u, 7));
-    spots.push([jaw[5].x, 0.17, jaw[5].z], [jaw[3].x, 0.16, jaw[3].z], [jaw[8].x, 0.14, jaw[8].z]);
+    for (let j = 0; j <= 20; j++) { const u = j / 20; jaw.push(V(head.x - 0.15 - u * 2.15, Math.sin(u * Math.PI) * 0.03, head.z + sz * (0.62 + Math.sin(u * Math.PI) * 0.42 + (sz > 0 ? 0.25 : 0)))); }
+    const jawBone = tubeAlong(jaw, (u) => (0.088 - 0.04 * u + 0.03 * Math.exp(-(((u - 0.15) / 0.05) ** 2))) * Math.sqrt(Math.min(1, u / 0.04 + 0.06)) * Math.sqrt(Math.min(1, (1 - u) / 0.08 + 0.04)), 8, true, true);
+    jawBone.scale(1, 0.62, 1); jawBone.translate(0, 0.075, 0);
+    jawBone.computeVertexNormals();
+    bone(jawBone);
+    spots.push([jaw[10].x, 0.15, jaw[10].z], [jaw[6].x, 0.145, jaw[6].z], [jaw[16].x, 0.13, jaw[16].z]);
     // shoulder blade and flipper bones
     const blade = new THREE.CylinderGeometry(0.34, 0.2, 0.05, 12, 1, false, 0, Math.PI);
     place(blade, spine[8].x, 0.05, spine[8].z + sz * 1.25, 0.1 * sz, sz * 0.8, 0);
@@ -369,7 +424,7 @@ function buildWhale() {
     bone(tubeAlong([V(spine[9].x, 0.07, spine[9].z + sz * 1.5), V(spine[9].x + 0.3, 0.06, spine[9].z + sz * 1.8)], 0.07, 7));
     for (let f = 0; f < 3; f++) bone(tubeAlong([V(spine[9].x + 0.35 + f * 0.05, 0.04, spine[9].z + sz * (1.85 + f * 0.1)), V(spine[9].x + 0.85 + f * 0.1, 0.04, spine[9].z + sz * (2.1 + f * 0.22))], 0.035, 5));
   }
-  spots.push([head.x - 0.35, 0.6, head.z], [head.x - 0.9, 0.5, head.z], [head.x - 1.5, 0.36, head.z + 0.05], [head.x - 0.2, 0.55, head.z + 0.2]);
+  spots.push([skX(0.88), sTop(0.88) - 0.01, skZ(0.88) + 0.05], [skX(0.5), sTop(0.5) - 0.03, skZ(0.5) + 0.07], [skX(0.28), sTop(0.28) - 0.03, skZ(0.28) - 0.05], [skX(0.74), 0.32, skZ(0.74) + 0.36]);
   return { geo: merge(parts), spots, spine };
 }
 
