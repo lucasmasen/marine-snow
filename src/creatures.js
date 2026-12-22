@@ -1525,12 +1525,112 @@ function trail(parts, x, y, z, len, width, color, tip, wob, r, flat = true) {
   parts.push(anim(g, (px, py) => [py > y - len * 0.12 ? 1 : 0, Math.min(1, (y - py) / len)]));
 }
 
+// The sea nettle's mouth arms. Each is a long strip of thin tissue folded down its middle into a gutter,
+// and its two free edges have grown much longer than the middle they hang from, so they lie in a frill:
+// the whole side sways slowly from one face to the other, and its outer third is crinkled besides, a
+// fold every two or three centimetres, the way the edge of a lettuce leaf is. The folds are shallow, a
+// sixth as deep as they are long: cut deep, each one stands square to the arm, and seen edge on it is a
+// thorn and the arm a fish's backbone. The tissue thins toward the edge until the water shows through it. (They used to be two flat
+// sheets set crosswise with a fold every 10 cm and five points across: crumpled paper.)
+export const NETTLE_ARM = {
+  open: 1.08,                      // how far each side of the gutter stands off its middle line, radians
+  across: [0, 0.45, 0.78, 1],      // where the points sit from the middle of the arm (0) out to the edge (1)
+  perFold: 8,                      // points down the arm to every fold of the frill
+  fold: 0.62,                      // a fold is this many widths of the arm's side long…
+  foldMin: 0.02, foldMax: 0.032,   // …and never shorter or longer than this, m
+  depth: 0.1,                      // how far a fold swings the edge to each side, in widths of the arm's side
+  sway: 0.3,                       // how far the whole side sways besides…
+  swayFolds: 3.3,                  // …once in this many folds
+  sweep: 1.2,                      // how far round a fold has gone by the edge: its crest runs out on a slant, radians
+  curl: 0.04,                      // how far the edge rolls up and down the arm as it folds
+  cup: 0.14,                       // how far each side of the gutter curls in toward the other, at its edge
+  scallop: 0.07,                   // and how much the edge runs in and out as it goes, once a fold
+  sheer: 0.5,                      // how much of the tissue the water shows through at the very edge…
+  sheerFrom: 0.5,                  // …and how far out from the middle of the arm it starts to
+  top: 0.074,                      // where an arm starts: this far above the bell's rim, m
+};
+// How wide one side of the arm is, m, t of the way down it: narrow where it leaves the mouth, then tapering.
+export const nettleArmWidth = (t) => (0.05 * Math.pow(1 - t, 0.8) + 0.007) * Math.min(1, 0.2 + t / 0.07);
+// How long one fold of the frill is there, m. No two folds quite the same length.
+export const nettleFoldLength = (t, L = 1, ph = 0) => Math.min(NETTLE_ARM.foldMax, Math.max(NETTLE_ARM.foldMin, NETTLE_ARM.fold * nettleArmWidth(t))) * (1 + 0.22 * Math.sin(t * L * 13 + ph));
+// Where the points go down an arm L metres long: [t, how far through its folds the frill is there, radians].
+// They are dealt out by the folds, so many to each, however long or short a fold is.
+export function nettleArmStations(L, ph = 0) {
+  const out = [[0, 0]], step = (2 * Math.PI) / NETTLE_ARM.perFold, n = 4000;
+  let phase = 0, next = step;
+  for (let i = 1; i <= n; i++) {
+    const t0 = (i - 1) / n, d = ((2 * Math.PI * L) / n) / nettleFoldLength((i - 0.5) / n, L, ph);
+    while (phase + d >= next) { out.push([t0 + ((next - phase) / d) / n, next]); next += step; }
+    phase += d;
+  }
+  if (out[out.length - 1][0] < 1 - 1e-4) out.push([1, phase]);
+  return out;
+}
+// Where the frill puts a point, e of the way out to the edge: [off the face of its side, along the arm,
+// farther out], in widths of that side. Nothing at the middle of the arm; the folds all in the outer third.
+export function nettleFrill(e, phase) {
+  // the sway bends the side as it goes out, it does not swing it like a door: a flat side turned edge on
+  // to the eye is one straight bright line from the middle of the arm to the edge, and that is a thorn too
+  const broad = e * e, fine = Math.pow(e, 1.8), p = phase + NETTLE_ARM.sweep * e * e, s = Math.sin(p);
+  const lobe = s / Math.sqrt(0.4 + 0.6 * s * s);      // broad across the top of a fold: a lobe, where a plain wave comes to a point
+  return [
+    NETTLE_ARM.sway * broad * Math.sin(phase / NETTLE_ARM.swayFolds + 0.7)
+      + NETTLE_ARM.depth * fine * (lobe + 0.35 * Math.sin(p * 1.62 + 1.3)),      // no two folds alike
+    NETTLE_ARM.curl * fine * Math.cos(p + 0.9),
+    NETTLE_ARM.scallop * fine * Math.cos(p),      // farthest out between two swings, never at the tip of one: that is a thorn
+  ];
+}
+// How much of the tissue the water shows through there: none of it down the middle of the arm.
+export function nettleSheer(e) {
+  const k = Math.min(1, Math.max(0, (e - NETTLE_ARM.sheerFrom) / (1 - NETTLE_ARM.sheerFrom)));
+  return NETTLE_ARM.sheer * k * k * (3 - 2 * k);
+}
+// One arm: its two sides, each { rows, cols, pos: [x, y, z, ...] row by row from the mouth down, each row
+// from the middle of the arm out to the edge }, and how long it is. a0 is where round the mouth it hangs.
+// It starts at y0, up under the roof of the bell's hollow, and comes down through the hollow as a narrow
+// stalk. (It used to start in mid water 5 cm under that roof: two prongs, seen through the bell.)
+export function nettleArm(a0, L, turns, ph, y0 = NETTLE_ARM.top) {
+  const st = nettleArmStations(L, ph), cols = NETTLE_ARM.across.length;
+  const mid = (t) => {
+    const th = a0 + 1.4 * t + 0.5 * Math.sin(t * 4 + ph);                // the arm wanders slowly round the axis
+    const rho = 0.018 + 0.05 * Math.pow(t, 0.6) * (1 - 0.5 * t);         // and stands a little off it lower down
+    // the four trail together in one lazy bend, as anything soft does in moving water
+    return [Math.cos(th) * rho + 0.07 * t * Math.sin(t * L * 1.9 + 1), y0 - t * L, Math.sin(th) * rho + 0.06 * t * Math.sin(t * L * 1.5 + 2.5)];
+  };
+  const sides = [];
+  for (let k = 0; k < 2; k++) {
+    const pos = [], sgn = k ? -1 : 1;
+    for (const [t, phase] of st) {
+      const c = mid(t), c0 = mid(Math.max(0, t - 0.002)), c1 = mid(Math.min(1, t + 0.002));
+      let tx = c1[0] - c0[0], ty = c1[1] - c0[1], tz = c1[2] - c0[2];
+      const tl = Math.hypot(tx, ty, tz); tx /= tl; ty /= tl; tz /= tl;
+      const u = t * L;
+      // the gutter turns as it falls, and opens and closes a little
+      const phi = a0 + turns * Math.PI * 2 * t + 0.3 * Math.sin(u * 7 + ph) + sgn * NETTLE_ARM.open * (1 + 0.2 * Math.sin(u * 5 + ph * 2 + k));
+      // out along this side: level, then squared up to the way the arm runs
+      let dx = Math.cos(phi), dy = 0, dz = Math.sin(phi);
+      const along = dx * tx + dy * ty + dz * tz;
+      dx -= tx * along; dy -= ty * along; dz -= tz * along;
+      const dl = Math.hypot(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl;
+      const nx = ty * dz - tz * dy, ny = tz * dx - tx * dz, nz = tx * dy - ty * dx;      // off its face
+      const W = nettleArmWidth(t), deep = 1 + 0.22 * Math.sin(u * 17 + ph * 1.7 + k * 2) + 0.1 * Math.sin(u * 41 + ph + k);
+      for (const e of NETTLE_ARM.across) {
+        const [off, roll, reach] = nettleFrill(e, phase + k * 2.3);
+        const o = (off * deep - sgn * NETTLE_ARM.cup * e * e) * W, r = roll * deep * W, w = (e + reach) * W;
+        pos.push(c[0] + dx * w + nx * o + tx * r, c[1] + dy * w + ny * o + ty * r, c[2] + dz * w + nz * o + tz * r);
+      }
+    }
+    sides.push({ rows: st.length, cols, pos });
+  }
+  return { sides, stations: st, length: L, y0 };
+}
+
 export function seaNettle() {
   // Chrysaora fuscescens. Three things make it: a golden-brown bell whose rim is cut into flaps;
   // two dozen maroon tentacles as thin as string trailing from that rim; and, from the mouth, four
-  // oral arms that are most of the animal: long pale curtains, frilled down both edges and wound
-  // into a loose spiral. (The arms used to be four flat tapes, and the tentacles kinked at every
-  // joint, because each ring of a tentacle chose its own way to face.)
+  // oral arms that are most of the animal: long pale gutters of tissue, frilled down both edges and
+  // wound into a loose spiral (nettleArm, above). (The tentacles used to kink at every joint, because
+  // each ring of a tentacle chose its own way to face.)
   const r = rng(21), parts = [];
   const R = 0.14, H = 0.128;
   const beat = (y) => Math.min(1, Math.max(0, 1 - y / H));      // how much of the pulse reaches this height
@@ -1594,38 +1694,28 @@ export function seaNettle() {
   }
   const pale = new THREE.Color(0xe4d0b6), blush = new THREE.Color(0xd8ae92), tone = new THREE.Color();
   for (let j = 0; j < 4; j++) {
-    const a0 = (j / 4) * Math.PI * 2 + 0.4, L = 0.85 + r() * 0.7, turns = 1.3 + r() * 0.7, ph = r() * 6.28, y0 = 0.03;
-    // each arm is two curtains set crosswise, so it has some body from every side
-    for (let leaf = 0; leaf < 2; leaf++) {
-      const N = 64, M = 4, pos = [], col = [], idx = [];
-      for (let i = 0; i <= N; i++) {
-        const t = i / N;
-        const th = a0 + 1.4 * t + 0.5 * Math.sin(t * 4 + ph);                  // the arm wanders slowly round the axis
-        const rho = 0.018 + 0.05 * Math.pow(t, 0.6) * (1 - 0.5 * t);           // and stands a little off it lower down
-        // the four trail together in one lazy bend, as anything soft does in moving water
-        const cx = Math.cos(th) * rho + 0.07 * t * Math.sin(t * L * 1.9 + 1), cz = Math.sin(th) * rho + 0.06 * t * Math.sin(t * L * 1.5 + 2.5), cy = y0 - t * L;
-        const phi = a0 + leaf * Math.PI / 2 + turns * Math.PI * 2 * t;         // the curtain turns as it falls
-        const W = (0.05 * Math.pow(1 - t, 0.8) + 0.007) * (leaf ? 0.7 : 1) * Math.min(1, 0.2 + t / 0.07);      // narrow where it leaves the mouth
-        for (let m = 0; m <= M; m++) {
-          const s = (m / M) * 2 - 1, e = Math.pow(Math.abs(s), 1.4);
-          // the frill: each edge thrown into folds of its own, about one every 10 cm, flat along the middle
-          const wave = t * L * 64 + ph + (s > 0 ? 0 : 2.1) + leaf * 1.3;
-          const fold = Math.sin(wave) * 0.55 * W * e, lift = Math.cos(wave * 0.83 + 1) * 0.3 * W * e;
-          pos.push(cx + Math.cos(phi) * s * W - Math.sin(phi) * fold, cy + lift, cz + Math.sin(phi) * s * W + Math.cos(phi) * fold);
-          tone.copy(pale).lerp(blush, e).multiplyScalar(1 - 0.3 * t);
-          col.push(tone.r, tone.g, tone.b);
-        }
+    const a0 = (j / 4) * Math.PI * 2 + 0.4, L = 0.85 + r() * 0.7, turns = 1.3 + r() * 0.7, ph = r() * 6.28;
+    const arm = nettleArm(a0, L, turns, ph), y0 = arm.y0;
+    for (const side of arm.sides) {
+      const col = [], idx = [], sheer = [], M = side.cols;
+      for (let i = 0; i < side.rows; i++) {
+        const t = arm.stations[i][0];
+        // paler and denser down the middle, flushed where the frill thins out
+        for (const e of NETTLE_ARM.across) { tone.copy(pale).lerp(blush, Math.pow(e, 1.4)).multiplyScalar(1 - 0.3 * t); col.push(tone.r, tone.g, tone.b); sheer.push(nettleSheer(e)); }
       }
-      for (let i = 0; i < N; i++) for (let m = 0; m < M; m++) { const a = i * (M + 1) + m, b = a + M + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+      for (let i = 0; i < side.rows - 1; i++) for (let m = 0; m < M - 1; m++) { const a = i * M + m, b = a + M; idx.push(a, b, a + 1, a + 1, b, b + 1); }
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('position', new THREE.Float32BufferAttribute(side.pos, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setAttribute('aSheer', new THREE.Float32BufferAttribute(sheer, 1));
       g.setIndex(idx);
       g.computeVertexNormals();
       parts.push(anim(g, (px, py) => [Math.max(0, 1 - (y0 - py) / 0.12), Math.min(1, Math.max(0, (y0 - py) / L))]));
     }
   }
   parts.push(dome);
+  // only the arms are sheer anywhere; merge() keeps what every piece carries
+  for (const g of parts) if (!g.attributes.aSheer) g.setAttribute('aSheer', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1));
   return merge(parts);
 }
 

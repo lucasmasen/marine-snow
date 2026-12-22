@@ -1241,3 +1241,102 @@ test('the ship is there when the hatch is sealed: a hull the sub can see and can
   assert.ok(sh.vertexShader.includes('vShipP = position;'), 'by where each point is on her, so it is as sharp close up as far off');
   assert.ok(th.y - th.r > -keelDepth(th.u) && th.y + th.r < -0.4, 'the mouth of her bow tunnel is on her side, under water');
 });
+
+test('the sea nettle\'s arms are frilled gutters of thin tissue: many shallow folds and none a thorn, sheer at the edge, hung from the roof of the bell', async () => {
+  const { seaNettle, nettleArm, nettleArmStations, nettleArmWidth, nettleFrill, nettleSheer, NETTLE_ARM: A } = await import('../src/creatures.js');
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], len = (v) => Math.hypot(...v), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const angle = (a, b) => Math.acos(Math.max(-1, Math.min(1, dot(a, b) / (len(a) * len(b))))) * 180 / Math.PI;
+  const at = (xs, q) => xs.slice().sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * q))];
+
+  // the frill itself: nothing down the middle of the arm, the inner half hardly moved, and no two folds alike
+  let inner = 0, edge = 0; const tops = [];
+  for (let i = 0, was = 0, before = 0; i < 6000; i++) {
+    const ph = i * 0.011, off = nettleFrill(1, ph)[0];
+    assert.deepEqual(nettleFrill(0, ph).map((v) => Math.abs(v)), [0, 0, 0], 'the middle of the arm takes no part in the frill');
+    inner = Math.max(inner, Math.abs(nettleFrill(0.45, ph)[0])); edge = Math.max(edge, Math.abs(off));
+    if (was > before && was > off && was > 0) tops.push(was);
+    before = was; was = off;
+  }
+  assert.ok(inner < 0.27 * edge, `a side bends as it goes out, it does not swing like a door: the inner half moves ${(inner / edge).toFixed(2)} of what the edge does`);
+  assert.ok(Math.max(...tops) > 2 * Math.min(...tops), 'no two folds alike: some swing the edge more than twice as far as others');
+  assert.ok(A.depth / A.fold < 0.2, `folds are shallow, about a sixth as deep as they are long, not ${(A.depth / A.fold).toFixed(2)}`);
+  assert.ok(A.cup > 0.08 && A.curl < 0.1 && A.scallop < 0.1, 'each side curls in a little, and its edge neither rolls nor runs out far');
+  assert.ok(A.sway > 2 * A.depth && A.sway < 0.45, 'the whole side sways too, further than any one fold swings it');
+  assert.ok(A.perFold >= 8, 'a fold drawn with fewer points than eight is a zigzag');
+
+  // how sheer: none of it down the middle, half the tissue gone at the edge, and never thinner going in
+  assert.equal(nettleSheer(0), 0); assert.equal(nettleSheer(A.sheerFrom), 0);
+  assert.ok(A.sheer >= 0.35 && A.sheer <= 0.65, 'the edge lets about half the water through: more and the arm is a ghost in daylight');
+  assert.ok(Math.abs(nettleSheer(1) - A.sheer) < 1e-9);
+  for (let e = 0.02; e <= 1; e += 0.02) assert.ok(nettleSheer(e) >= nettleSheer(e - 0.02) - 1e-12, 'thinner toward the edge, all the way');
+
+  // an arm is narrow where it leaves the bell, widest just under it, and thin again at its end
+  const widest = Math.max(...Array.from({ length: 101 }, (_, i) => nettleArmWidth(i / 100)));
+  assert.ok(nettleArmWidth(0) < 0.3 * widest && nettleArmWidth(1) < 0.2 * widest && widest > 0.045 && widest < 0.07);
+
+  for (const [a0, L, turns, ph] of [[0.4, 0.85, 1.3, 0.5], [2, 1.2, 1.6, 1], [3.5, 1.55, 2, 5]]) {
+    const st = nettleArmStations(L, ph), arm = nettleArm(a0, L, turns, ph);
+    assert.equal(st[0][0], 0); assert.equal(st[st.length - 1][0], 1);
+    for (let i = 1; i < st.length; i++) {
+      assert.ok(st[i][0] > st[i - 1][0], 'the points run down the arm in order');
+      assert.ok(st[i][1] - st[i - 1][1] <= (2 * Math.PI) / A.perFold + 1e-6, `every fold has its ${A.perFold} points`);
+    }
+    // a fold every two or three centimetres all the way down, where there used to be one every ten
+    for (let i = A.perFold; i < st.length - 1; i++) {
+      const fold = (st[i][0] - st[i - A.perFold][0]) * L;
+      assert.ok(fold > 0.015 && fold < 0.04, `a fold ${(fold * 100).toFixed(1)} cm long`);
+    }
+    assert.equal(arm.sides.length, 2, 'two sides to the gutter');
+    assert.deepEqual(arm.stations, st);
+    const P = (s, i, c) => { const q = (i * s.cols + c) * 3; return [s.pos[q], s.pos[q + 1], s.pos[q + 2]]; };
+    let top = -Infinity, low = Infinity;
+    for (const s of arm.sides) {
+      assert.equal(s.rows, st.length); assert.equal(s.cols, A.across.length); assert.equal(s.pos.length, s.rows * s.cols * 3);
+      assert.ok(s.pos.every(Number.isFinite));
+      let mid = 0, rim = 0; const steep = A.across.map(() => []);
+      for (let i = 0; i < s.rows; i++) {
+        top = Math.max(top, P(s, i, 0)[1]); low = Math.min(low, P(s, i, 0)[1]);
+        if (!i) continue;
+        const m = sub(P(s, i, 0), P(s, i - 1, 0));
+        mid += len(m); rim += len(sub(P(s, i, s.cols - 1), P(s, i - 1, s.cols - 1)));
+        for (let c = 1; c < s.cols; c++) { const e = sub(P(s, i, c), P(s, i - 1, c)); steep[c].push(Math.min(angle(m, e), 180 - angle(m, e))); }
+      }
+      // the edge has grown longer than the middle it hangs from: that is what a frill is
+      assert.ok(rim / mid > 1.3 && rim / mid < 1.8, `the edge is ${(rim / mid).toFixed(2)} times as long as the middle of the arm`);
+      // and it is folded at the edge, hardly at all half way in, and nowhere into walls that stand square to the arm
+      const last = s.cols - 1;
+      assert.ok(at(steep[last], 0.5) > 25 && at(steep[last], 0.5) < 50, `the edge runs ${at(steep[last], 0.5).toFixed(0)} degrees off the line of the arm, as often as not`);
+      assert.ok(at(steep[1], 0.5) < 20, `half way in it runs ${at(steep[1], 0.5).toFixed(0)} degrees off`);
+      assert.ok(at(steep[last - 1], 0.95) < 66, `short of the edge a fold is never a wall across the arm: ${at(steep[last - 1], 0.95).toFixed(0)} degrees at its steepest`);
+    }
+    // it hangs from the roof of the bell's hollow (0.078 m over the rim), not from mid water under it
+    assert.ok(Math.abs(top - A.top) < 1e-9 && A.top > 0.066 && A.top < 0.078, `the arm starts ${top.toFixed(3)} m above the rim`);
+    assert.ok(Math.abs((top - low) - L) < 0.01, 'and is as long as it was asked to be');
+    // the gutter: its two sides stand well apart, and curl in toward each other as they go out
+    const [s0, s1] = arm.sides; let open = 0, openEdge = 0, n = 0;
+    for (let i = 0; i < s0.rows; i++) {
+      if (st[i][0] < 0.1 || st[i][0] > 0.9) continue;
+      const m = P(s0, i, 0);
+      assert.ok(len(sub(m, P(s1, i, 0))) < 1e-9, 'both sides hang from one middle line');
+      open += angle(sub(P(s0, i, 1), m), sub(P(s1, i, 1), m)); openEdge += angle(sub(P(s0, i, s0.cols - 1), m), sub(P(s1, i, s1.cols - 1), m)); n++;
+    }
+    assert.ok(open / n > 90 && open / n < 135, `the gutter stands open ${(open / n).toFixed(0)} degrees`);
+    assert.ok(open / n - openEdge / n > 5, `its sides curl in ${(open / n - openEdge / n).toFixed(1)} degrees by the edge`);
+  }
+
+  // the animal as the game draws it
+  const g = seaNettle(), p = g.getAttribute('position'), sheer = g.getAttribute('aSheer');
+  assert.ok(sheer && sheer.itemSize === 1 && sheer.count === p.count, 'every point of the nettle says how sheer it is');
+  assert.ok(Array.from(p.array).every(Number.isFinite));
+  assert.ok(p.count / 3 < 32000, `the nettle is ${p.count / 3} triangles`);
+  let thin = 0, most = 0;
+  for (let i = 0; i < sheer.count; i++) { const v = sheer.getX(i); assert.ok(v >= 0 && v <= A.sheer + 1e-6); if (v > 0) { thin++; most = Math.max(most, v); assert.ok(p.getY(i) < A.top + 0.01, 'only the arms are sheer: nothing of the bell above them'); } }
+  assert.ok(Math.abs(most - A.sheer) < 1e-6 && thin / sheer.count > 0.2 && thin / sheer.count < 0.6, `${(100 * thin / sheer.count).toFixed(0)}% of the nettle is sheer tissue`);
+  assert.equal(combJelly().getAttribute('aSheer'), undefined, 'no other animal has to carry it');
+
+  // and the shader thins what it draws by it, for every animal that does not carry it too
+  const src = readFileSync(new URL('../src/life.js', import.meta.url), 'utf8');
+  assert.ok(src.includes('attribute float aSheer;') && src.includes('vThin = 1.0 - aSheer;'), 'the jelly shader reads aSheer');
+  assert.ok(src.includes('mat.defaultAttributeValues.aSheer = [0, 0];'), 'and takes it as none where an animal has none');
+  assert.ok(src.indexOf('vThin = 1.0 - aSheer;') < src.indexOf('vThin = aThread.w * size / r;'), 'a thread still sets its own thinness after it');
+});

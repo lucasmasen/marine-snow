@@ -201,6 +201,7 @@ attribute float aHang;      // metres up to the point a hanging part grows from;
 attribute float aFlap;      // a fin: metres out along it from where it joins the body, signed by its side (x); 0 for everything else
 uniform float uTime, uPhase, uPulse, uSway;
 attribute vec4 aThread;     // a thread: the way out from its middle line, and how far out, metres; 0 for everything else
+attribute float aSheer;     // tissue so thin the water shows through it: how much of it, 0 to 1; 0 for everything else
 uniform vec2 uFlap;         // how far a fin swings, radians, and how fast it beats, radians a second
 uniform vec2 uRes;
 varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL, vRest;
@@ -224,7 +225,7 @@ void main() {
   p.x -= aFlap * (1.0 - cos(fa));
   // A thread finer than a pixel is drawn as a row of dots. From where it would be, draw it a pixel and a
   // half wide and as much fainter as it is wider: it thins away with distance and never breaks up.
-  vThin = 1.0;
+  vThin = 1.0 - aSheer;
   if (aThread.w > 0.0) {
     float size = length(modelMatrix[0].xyz);
     float px = -(viewMatrix * modelMatrix * vec4(p, 1.0)).z * 2.0 / (projectionMatrix[1][1] * uRes.y);      // metres to a pixel, out where it is
@@ -399,6 +400,7 @@ function jellyMaterial(opts) {
   mat.defaultAttributeValues.aHang = [0, 0];      // most animals have no hanging parts and carry no such attribute
   mat.defaultAttributeValues.aFlap = [0, 0];      // nor fins
   mat.defaultAttributeValues.aThread = [0, 0, 0, 0];      // nor threads
+  mat.defaultAttributeValues.aSheer = [0, 0];      // nor tissue the water shows through
   return mat;
 }
 
