@@ -227,7 +227,7 @@ void main() {
     float flash = pow(0.5 + 0.5 * sin(w), 3.0);
     vec3 hue = rainbow(w * 0.11 + ndv * 0.8 + uPhase + (vWorld.x + vWorld.y + vWorld.z) * 22.0);
     float near = dot(n, v) > 0.0 ? 1.0 : 0.3;      // combs on the far side show through the body, dimmed
-    col = (vec3(0.5, 0.56, 0.6) * 0.035 + mix(vec3(0.75), hue, 0.8) * flash * 0.34) * e * near;
+    col = (vec3(0.5, 0.56, 0.6) * 0.04 + mix(vec3(0.75), hue, 0.8) * flash * 0.44) * e * near;
     a = (0.18 + 0.7 * flash) * near;
   }
   if (vKind > 2.5 && vKind < 3.5) {
@@ -252,6 +252,25 @@ void main() {
     for (int i = 0; i < NL; i++) wet += pow(max(dot(n, normalize(normalize(uLampPos[i] - vWorld) + v)), 0.0), 120.0);
     col = vCol * e * (mix(0.17, 0.1 + 0.16 * ndv, skin) + 0.5 * fres * skin) + e * wet * 0.075 * skin * (1.0 - thick);
     a = mix(0.6, 0.82, thick) + mix(0.32, 0.14, thick) * fres * skin;
+  }
+  if (vKind > 5.3 && vKind < 5.5) {
+    // A solid body of jelly dyed right through (the comb jelly). Light goes into it and comes back out
+    // from as deep as the dye lets it, so what shows is how much jelly the eye is looking through: rose
+    // and half clear where it is thin, round the rim and in the lobes; blood red where it is thick; and
+    // darkest where the stomach stands in the way, which is what the animal is named for. (Shaded as a
+    // skin it was a red plastic capsule, brightest round its outline.)
+    float through = ndv * mix(0.16, 1.0, smoothstep(0.02, 0.092, vRest.y));
+    float full = 1.0 - exp(-3.0 * through);
+    vec3 bellyR = vec3(0.021, 0.04, 0.012);
+    vec3 ro = (vEyeL - vec3(0.0, 0.086, 0.0)) / bellyR, rd = normalize((vLocal - vEyeL) / bellyR);
+    float belly = 1.0 - smoothstep(0.55, 1.5, length(ro - dot(ro, rd) * rd));
+    vec3 dye = mix(vec3(0.8, 0.1, 0.1), vec3(0.42, 0.008, 0.017), full);
+    dye = mix(dye, vec3(0.16, 0.003, 0.008), belly * 0.85);
+    dye *= mix(1.0, clamp(vCol.r / 0.479, 0.0, 1.6), 0.8);      // the canals under the comb rows, and the paler lip
+    float wet = 0.0;
+    for (int i = 0; i < NL; i++) wet += pow(max(dot(n, normalize(normalize(uLampPos[i] - vWorld) + v)), 0.0), 420.0);
+    col = dye * e * (0.05 + 0.3 * full) + e * wet * 0.1;
+    a = max(0.08 + 0.78 * full + 0.12 * fres, 0.9 * belly);
   }
   if (vKind > 5.5 && vKind < 6.5) {
     // skin: solid, so only the side that faces the eye is drawn. Soft at the edges, where light comes through, and wet

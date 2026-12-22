@@ -20,6 +20,7 @@ import { siltDepth } from '../src/targets.js';
 import { orbitElevation } from '../src/camera.js';
 import * as THREE from '../vendor/three.module.js';
 import { bakeWear } from '../src/submodel.js';
+import { combJelly } from '../src/creatures.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -534,4 +535,15 @@ test('wear on the hull is laid out in the boat\'s own frame, so it stays put whe
   root.position.set(-30, -900, 7); root.rotation.set(0, -2, 0);
   bakeWear(root);
   Array.from(stbd.geometry.getAttribute('wearP').array).forEach((v, i) => near(v, before[i], 'after moving'));
+});
+
+test('the comb jelly is a solid body of dyed jelly, and the jelly shader has a way to draw one', () => {
+  const kinds = new Map(), marks = combJelly().getAttribute('aAnim');
+  for (let i = 0; i < marks.count; i++) { const k = Math.round(marks.getZ(i) * 10) / 10; kinds.set(k, (kinds.get(k) || 0) + 1); }
+  assert.deepEqual([...kinds.keys()].sort((a, b) => a - b), [1, 3, 5, 5.4], 'combs, stomach, the lining of the lobes, and the body');
+  assert.ok(kinds.get(5.4) > kinds.get(5) && kinds.get(5.4) > kinds.get(1), 'the body is the most of it');
+  // the body's mark means nothing unless the shader gives it its own shading: without that it falls
+  // back to a thick bell, which is the red capsule this replaced
+  const shader = readFileSync(path.join(DATA, '..', 'src', 'life.js'), 'utf8');
+  assert.match(shader, /if \(vKind > 5\.3 && vKind < 5\.5\)/);
 });

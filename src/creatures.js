@@ -9,7 +9,8 @@ const noise3 = (x, y, z) => gnoise(x + z * 0.7, y - z * 0.4, 3);
 // Jelly-shader values per vertex: [pulse with the bell, trail and wave, kind]. Kind: 0 soft jelly,
 // 1 comb (flashes as its row beats; the second value is then how far along the row it sits), 2 light
 // organ, 3 solid flesh, 4 clear jelly, 5 jelly dyed right through, 6 skin (solid, the near side only),
-// 7 the lining of a hollow (solid, seen only from inside it). One piece, one kind.
+// 7 the lining of a hollow (solid, seen only from inside it). One piece, one kind. (5.4 is a solid
+// body of dyed jelly, shaded by how much of it the eye looks through: the comb jelly.)
 function anim(geo, fn) {
   const p = geo.attributes.position, arr = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) { const a = fn(p.getX(i), p.getY(i), p.getZ(i)); arr[i * 3] = a[0]; arr[i * 3 + 1] = a[1]; arr[i * 3 + 2] = a[2] || 0; }
@@ -1714,7 +1715,7 @@ export function combJelly() {
     return out.set(out.x * 0.8 * k, yLip + (YC + 0.012 - yLip) * Math.sin(w * Math.PI * 0.5), out.z * 0.8 * k);
   };
   const flap = (y) => 0.04 + 0.3 * (1 - sstep(0.0, 0.085, y));                         // the lobes open and close; the top hardly moves
-  const sheet = (fn, u0, u1, NU, NV, colour, flip) => {
+  const sheet = (fn, u0, u1, NU, NV, colour, flip, kind = 5) => {
     const pos = [], col = [], idx = [], v = V(), c = new THREE.Color();
     for (let i = 0; i <= NU; i++) for (let j = 0; j < NV; j++) {
       const u = u0 + ((u1 - u0) * i) / NU, th = (j / NV) * Math.PI * 2;
@@ -1730,7 +1731,7 @@ export function combJelly() {
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
-    return anim(g, (x, y) => [flap(y), 0, 5]);
+    return anim(g, (x, y) => [flap(y), 0, kind]);
   };
   const cDeep = new THREE.Color(0x6e0a12), cSkin = new THREE.Color(0xb8141e), cCanal = new THREE.Color(0x5a0610), cLip = new THREE.Color(0xd2403c);
   parts.push(sheet(lining, 0, 1, 9, 36, (w, th, c) => c.copy(cDeep).lerp(cCanal, w), false));      // faces inward: seen across the hollow
@@ -1743,7 +1744,7 @@ export function combJelly() {
   const canal = tubeAlong([V(0, 0.108, 0), V(0, 0.122, 0), V(0, 0.131, 0)], (t) => 0.0034 - 0.002 * t, 6, false);
   paint(canal, 0x4a0408);
   parts.push(anim(canal, () => [0.04, 0, 3]));
-  parts.push(sheet(skin, 0, 1.2, 30, 40, (u, th, c) => c.copy(cSkin).lerp(cCanal, 0.75 * ridge(Math.min(1, u), th)).lerp(cLip, 0.5 * sstep(0.85, 1.1, u)), false));
+  parts.push(sheet(skin, 0, 1.2, 30, 40, (u, th, c) => c.copy(cSkin).lerp(cCanal, 0.75 * ridge(Math.min(1, u), th)).lerp(cLip, 0.5 * sstep(0.85, 1.1, u)), false, 5.4));
   // the combs: bars a few millimetres wide across each row, leaning back like roof tiles
   const pos = [], nrm = [], an = [], p0 = V(), p1 = V(), p2 = V(), t = V(), n = V(), c = V(), l = V();
   for (const R of ROWS) {
