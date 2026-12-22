@@ -1170,15 +1170,26 @@ export function featherStar(seed = 6) {
 
 // A block fallen from the canyon wall. The wall is bedded mudstone, and it lets go along its beds and
 // its joints, so what lands is a slab: two flat bedding faces, joint faces round the sides, a corner
-// or two knocked off, and every edge worn. (It used to be a ball pushed about with noise, and it read
-// as a lump of putty.) The beds lie across the slab's short axis, y, and weather back unevenly, so the
-// sides step in and out. Only the rock's broad blotches are painted here. Its beds, cracks, borings and
-// the mud lying on it are drawn by the rock look in life.js, which knows which way up each block has
-// come to rest.
-export function boulder(seed = 7) {
-  const r = rng(seed * 131 + 5);
-  const g = new THREE.IcosahedronGeometry(1, 4);
-  const faces = [];                                                  // [the way it faces, how far from the middle it lies]
+// or two knocked off. Rock that has broken has flat faces that meet in an edge, so the block is cut
+// out exactly: it is whatever lies inside all of its faces, each face a flat many-sided piece with a
+// sharp edge to the next, and only then roughened a little, the joint faces more than the beds.
+// (First it was a ball pushed about with noise, a lump of putty. Then a ball pulled out toward the
+// same faces, which rounded every edge over a hand's width: a cushion.) The beds lie across the
+// slab's short axis, y, and weather back unevenly, so the sides step in and out. Only the rock's
+// broad blotches are painted here. Its beds, cracks, borings and the mud lying on it are drawn by
+// the rock look in life.js, which knows which way up each block has come to rest.
+export const BOULDER = {
+  cuts: 2,           // each edge of a face is cut into this many: the grain of the roughening
+  hackle: 0.03,      // how far a joint face is roughened in and out, as a part of the block's size
+  beds: 0.05,        // how far one bed stands proud of the next on a joint face, likewise
+  spalls: 7,         // edges that have lost a flake along some of their length
+  nicks: 4,          // corners that have been knocked off small
+  bite: [0.03, 0.1], // how deep a spall or a nick goes, as a part of the block's size
+  most: 0.15,        // the most a nick may bare, where the bedding faces are about 2: more than that is not a nick
+};
+// The faces a block is cut by: [the way each faces (x, y, z), how far from the middle it lies].
+export function boulderFaces(seed = 7) {
+  const r = rng(seed * 131 + 5), faces = [];
   const face = (x, y, z, h) => { const l = Math.hypot(x, y, z); faces.push([x / l, y / l, z / l, h]); };
   face((r() - 0.5) * 0.16, 1, (r() - 0.5) * 0.16, 0.52);             // the two bedding faces, all but parallel
   face((r() - 0.5) * 0.16, -1, (r() - 0.5) * 0.16, 0.5);
@@ -1190,25 +1201,95 @@ export function boulder(seed = 7) {
     const a = r() * Math.PI * 2;
     face(Math.cos(a), (r() < 0.5 ? -1 : 1) * (0.6 + 0.5 * r()), Math.sin(a), 0.76 + 0.1 * r());
   }
+  // Nothing that has fallen keeps a clean edge. A flake comes off along an edge, deeper at one end than
+  // the other, and a corner loses its point: each is one more flat face, a small one.
+  const bite = () => BOULDER.bite[0] + (BOULDER.bite[1] - BOULDER.bite[0]) * r() * r();
+  for (let k = 0; k < BOULDER.spalls; k++) {
+    const edges = new Map();
+    faces.forEach((_, i) => { const poly = boulderFacet(faces, i); poly.forEach((a, m) => { const b = poly[(m + 1) % poly.length], key = [a, b].map((q) => [q.x, q.y, q.z].map((v) => Math.round(v * 1e3)).join(',')).sort().join('|'), e = edges.get(key) || { a, b, of: [] }; e.of.push(i); edges.set(key, e); }); });
+    const all = [...edges.values()].filter((e) => e.of.length === 2 && e.a.distanceTo(e.b) > 0.25);
+    if (!all.length) break;
+    let pick = r() * all.reduce((t, e) => t + e.a.distanceTo(e.b), 0), e = all[0];
+    for (const c of all) { pick -= c.a.distanceTo(c.b); if (pick <= 0) { e = c; break; } }
+    const f = faces[e.of[0]], g = faces[e.of[1]], lean = 0.25 + 0.5 * r(), along = e.b.clone().sub(e.a).normalize(), tip = (r() - 0.5) * 0.5;
+    const d = V(f[0] * lean + g[0] * (1 - lean) + along.x * tip, f[1] * lean + g[1] * (1 - lean) + along.y * tip, f[2] * lean + g[2] * (1 - lean) + along.z * tip).normalize();
+    faces.push([d.x, d.y, d.z, Math.max(e.a.dot(d), e.b.dot(d)) - bite()]);
+  }
+  for (let k = 0, tries = 0; k < BOULDER.nicks && tries < 40; tries++) {
+    const z = r() * 2 - 1, a = r() * Math.PI * 2, q = Math.sqrt(1 - z * z), d = V(q * Math.cos(a), z, q * Math.sin(a));
+    let far = 0;
+    faces.forEach((_, i) => { for (const c of boulderFacet(faces, i)) far = Math.max(far, c.dot(d)); });
+    faces.push([d.x, d.y, d.z, far - bite()]);
+    // aimed square at a face it would plane the whole face back, which is not a nick: try another way
+    if (facetArea(boulderFacet(faces, faces.length - 1)) > BOULDER.most) faces.pop(); else k++;
+  }
+  return { faces, r };
+}
+// The area of one face, from its corners.
+export function facetArea(poly) {
+  const s = V(0, 0, 0);
+  for (let k = 1; k < poly.length - 1; k++) s.add(poly[k].clone().sub(poly[0]).cross(poly[k + 1].clone().sub(poly[0])));
+  return s.length() / 2;
+}
+// What one face keeps once every other face has cut it: its corners in order, anticlockwise seen from outside.
+export function boulderFacet(faces, i) {
+  const [nx, ny, nz, h] = faces[i];
+  const n = V(nx, ny, nz), u = (Math.abs(ny) < 0.9 ? V(0, 1, 0) : V(1, 0, 0)).cross(n).normalize(), w = n.clone().cross(u);
+  let poly = [[-5, -5], [5, -5], [5, 5], [-5, 5]].map(([a, b]) => n.clone().multiplyScalar(h).addScaledVector(u, a).addScaledVector(w, b));
+  for (let j = 0; j < faces.length && poly.length; j++) {
+    if (j === i) continue;
+    const g = faces[j], side = (q) => q.x * g[0] + q.y * g[1] + q.z * g[2] - g[3], out = [];
+    for (let k = 0; k < poly.length; k++) {
+      const a = poly[k], b = poly[(k + 1) % poly.length], da = side(a), db = side(b);
+      if (da <= 0) out.push(a);
+      if ((da < 0 && db > 0) || (da > 0 && db < 0)) out.push(a.clone().lerp(b, da / (da - db)));
+    }
+    poly = out;
+  }
+  // corners that fall on top of one another are one corner
+  return poly.filter((q, k) => q.distanceTo(poly[(k + poly.length - 1) % poly.length]) > 1e-5);
+}
+export function boulder(seed = 7) {
+  const { faces, r } = boulderFaces(seed);
   // beds of uneven thickness, each standing a little proud of the slab's side or worn back into it
   const tops = [-0.5], back = [r() * 2 - 1];
   while (tops[tops.length - 1] < 0.4) { tops.push(tops[tops.length - 1] + 0.13 + 0.16 * r()); back.push(r() * 2 - 1); }
   const bedAt = (y) => { let v = back[0]; for (let i = 1; i < back.length; i++) v += (back[i] - back[i - 1]) * sstep(tops[i] - 0.03, tops[i] + 0.03, y); return v; };
-  const p = g.attributes.position, s = seed * 3.7;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    // how far out the slab reaches this way: to the nearest face, with the edge between two faces rounded off
-    let sum = 0;
-    for (const f of faces) sum += Math.pow(Math.max(1e-4, x * f[0] + y * f[1] + z * f[2]) / f[3], 18);
-    const rad = Math.pow(sum, -1 / 18);
-    let px = x * rad, py = y * rad, pz = z * rad;
-    const side = 1 - sstep(0.38, 0.49, Math.abs(py));               // the bedding faces themselves stay flat
-    const chip = gnoise(px * 5 + pz * 3.1 + s, py * 5 - pz * 2.3, 6) + 0.5 * gnoise(px * 11 - pz * 6.7, py * 11 + pz * 5.1 + s, 8);
-    const k = 1 + side * (0.075 * bedAt(py) + 0.035 * chip);
-    px *= k; pz *= k; py *= 1 + (1 - side) * 0.035 * chip;
-    p.setXYZ(i, px, py, pz);
+  const s = seed * 3.7, N = BOULDER.cuts;
+  // Roughening moves a point by where it is and by nothing else, so two faces agree about the edge they share.
+  const rough = (q) => {
+    const side = 1 - sstep(0.38, 0.49, Math.abs(q.y));              // the bedding faces themselves stay flat
+    const chip = gnoise(q.x * 5 + q.z * 3.1 + s, q.y * 5 - q.z * 2.3, 6) + 0.5 * gnoise(q.x * 11 - q.z * 6.7, q.y * 11 + q.z * 5.1 + s, 8);
+    const k = 1 + side * (BOULDER.beds * bedAt(q.y) + BOULDER.hackle * chip);
+    return [q.x * k, q.y * (1 + (1 - side) * BOULDER.hackle * chip), q.z * k];
+  };
+  const pos = [], own = [];                                          // own: which face each corner belongs to
+  for (let f = 0; f < faces.length; f++) {
+    const poly = boulderFacet(faces, f);
+    if (poly.length < 3) continue;
+    const mid = V(0, 0, 0); for (const q of poly) mid.add(q); mid.multiplyScalar(1 / poly.length);
+    for (let e = 0; e < poly.length; e++) {
+      const a = poly[e], b = poly[(e + 1) % poly.length];
+      const at = (i, j) => rough(mid.clone().addScaledVector(a.clone().sub(mid), i / N).addScaledVector(b.clone().sub(mid), j / N));
+      for (let i = 0; i < N; i++) for (let j = 0; j < N - i; j++) {
+        pos.push(...at(i, j), ...at(i + 1, j), ...at(i, j + 1)); own.push(f, f, f);
+        if (i + j < N - 1) { pos.push(...at(i + 1, j), ...at(i + 1, j + 1), ...at(i, j + 1)); own.push(f, f, f); }
+      }
+    }
   }
-  smooth(g);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  // one face shades as one surface, and it does not share its shading with the face across an edge
+  g.computeVertexNormals();
+  const p = g.attributes.position, nr = g.attributes.normal, acc = new Map(), keys = [];
+  for (let i = 0; i < p.count; i++) {
+    const k = `${own[i]}:${Math.round(p.getX(i) * 1e4)},${Math.round(p.getY(i) * 1e4)},${Math.round(p.getZ(i) * 1e4)}`;
+    keys.push(k);
+    const a = acc.get(k) || [0, 0, 0];
+    a[0] += nr.getX(i); a[1] += nr.getY(i); a[2] += nr.getZ(i);
+    acc.set(k, a);
+  }
+  for (let i = 0; i < p.count; i++) { const a = acc.get(keys[i]), l = Math.hypot(a[0], a[1], a[2]) || 1; nr.setXYZ(i, a[0] / l, a[1] / l, a[2] / l); }
   const col = new Float32Array(p.count * 3);
   const rock = new THREE.Color(0x6c6454), dark = new THREE.Color(0x403a30), c = new THREE.Color();
   for (let i = 0; i < p.count; i++) {

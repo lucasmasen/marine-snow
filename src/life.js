@@ -8,6 +8,27 @@ import { NOISE3_GLSL } from './targets.js';
 import { hash2, rng, gnoise } from './noise.js';
 import { CHUNK } from './terrain.js';
 
+// How the mud lies on a block of rock (the numbers the rock look below is drawn with).
+// `up` is how squarely a face looks at the surface: 1 level, 0 a wall.
+export const ROCK_MUD = {
+  lies: [0.25, 0.8],       // up: below the first nothing stays on the face; from the second the film is whole
+  film: [0.1, 0.36],       // how much of the rock a film hides, where it is thinnest and where it is thickest
+  level: [0.8, 0.97],      // up: a drift needs a face this near level to build on
+  driftPerMetre: 1.9,      // drifts come about this many to the metre: patches a few hand widths across
+  drift: [0.54, 0.61],     // the share of level rock under a drift: the top of this band and above, of a noise that averages 0.5
+  thick: 0.94,             // how much of the rock a drift hides
+  proud: 0.004,            // m a drift stands above the rock round it
+};
+// How much of the rock is hidden at a spot: `up` as above, `fine` and `broad` 0 to 1 (the patchiness of
+// the film, and where the drifts are). The same sum the shader does.
+export function rockMud(up, fine = 0.5, broad = 0.5) {
+  const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const M = ROCK_MUD;
+  const film = ss(M.lies[0], M.lies[1], up) * (M.film[0] + (M.film[1] - M.film[0]) * ss(0.3, 0.7, fine));
+  const drift = ss(M.drift[0], M.drift[1], broad) * ss(M.level[0], M.level[1], up);
+  return Math.max(film, drift * M.thick);
+}
+
 // ---- materials -----------------------------------------------------------------------------
 // Lit material for seafloor animals; tall soft ones lean and sway in the current.
 // pores: cells per metre of a sponge's sieve of dark pores; 0 for everything that is not a sponge.
@@ -142,12 +163,25 @@ function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide
         rkCol = mix(rkCol, rkCol * vec3(1.14, 1.04, 0.84), smoothstep(0.62, 0.9, rkKind) * rkBedSeen);
         rkCol *= (0.88 + 0.24 * rkLam) * (0.9 + 0.2 * rkGrain);
         rkCol *= (1.0 - 0.4 * rkPart) * (1.0 - 0.7 * rkCrack) * (1.0 - 0.9 * rkBore);
+        // The mud. It does not lie as an even coat. A film of it dusts whatever faces up, thin enough for
+        // the rock to show through, beds, cracks and borings and all. It only builds up to hide the rock
+        // in drifts, patches a few hand widths across on the level parts, and the current keeps every
+        // edge and hump swept. The mud is the seabed's own: mottled, never one flat shade. (It used to
+        // cover the whole top of a block, edge to edge, in one smooth pale colour, and a slab lying
+        // bedding face up was a bar of soap.)
         float rkUp = inverseTransformDirection(normalize(vNormal), viewMatrix).y;
-        float rkDust = smoothstep(0.3, 0.8, rkUp + (rkBig - 0.5) * 0.4 + (rkMid - 0.5) * 0.3);
-        rkCol = mix(rkCol, vec3(0.36, 0.34, 0.26) * (0.9 + 0.2 * rkGrain), rkDust * 0.93);
+        float rkLie = smoothstep(${ROCK_MUD.lies[0].toFixed(2)}, ${ROCK_MUD.lies[1].toFixed(2)}, rkUp + (rkMid - 0.5) * 0.2);
+        float rkFilm = rkLie * mix(${ROCK_MUD.film[0].toFixed(2)}, ${ROCK_MUD.film[1].toFixed(2)}, smoothstep(0.3, 0.7, mNoise3(rkP * 6.0 + 2.0)));
+        float rkDriftAt = mNoise3(rkP * ${ROCK_MUD.driftPerMetre.toFixed(1)} + 11.0) * 0.7 + rkBig * 0.2 + rkMid * 0.1 + (mNoise3(rkP * 15.0 + 3.0) - 0.5) * 0.07;
+        float rkDrift = smoothstep(${ROCK_MUD.drift[0].toFixed(2)}, ${ROCK_MUD.drift[1].toFixed(2)}, rkDriftAt) * smoothstep(${ROCK_MUD.level[0].toFixed(2)}, ${ROCK_MUD.level[1].toFixed(2)}, rkUp);
+        float rkDust = max(rkFilm, rkDrift * ${ROCK_MUD.thick.toFixed(2)});
+        float rkMottle = mix(0.5, mNoise3(rkP * 27.0 + 6.0) * 0.6 + mNoise3(rkP * 71.0 + 1.0) * 0.4, clamp(1.5 - rkFw * 60.0, 0.0, 1.0));
+        rkCol = mix(rkCol, vec3(0.36, 0.34, 0.26) * (0.68 + 0.64 * (rkMottle * 0.65 + rkMid * 0.35)) * (0.9 + 0.2 * rkGrain), rkDust);
         diffuseColor.rgb = rkCol;
-        // how far each mark is cut into the face, metres: the lamps pick out its edges
-        float rkDeep = (0.004 * rkCrack + 0.0015 * rkPart + 0.006 * rkBore - 0.0012 * (rkLam - 0.5)) * (1.0 - 0.9 * rkDust);`)
+        // how far each mark is cut into the face, metres: the lamps pick out its edges. A drift stands a
+        // few millimetres proud of the rock it lies on, and its own surface is not smooth either.
+        float rkDeep = (0.004 * rkCrack + 0.0015 * rkPart + 0.006 * rkBore - 0.0012 * (rkLam - 0.5)) * (1.0 - 0.9 * rkDust)
+          - ${ROCK_MUD.proud.toFixed(4)} * rkDrift - 0.0012 * (rkMottle - 0.5) * rkDust;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
           vec3 rkDx = dFdx(-vViewPosition), rkDy = dFdy(-vViewPosition);
@@ -157,7 +191,7 @@ function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide
           normal = normalize(abs(rkDet) * normal - rkGrad);
         }`);
   };
-  hook.cacheKey = `flesh-${sway}-${fish}-${pores}-${lights}-${rock ? 'rock3' : ''}`;
+  hook.cacheKey = `flesh-${sway}-${fish}-${pores}-${lights}-${rock ? 'rock4' : ''}`;
   return waterize(mat, hook);
 }
 

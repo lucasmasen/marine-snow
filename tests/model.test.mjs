@@ -1022,3 +1022,74 @@ test('what holds on to rock is dealt out by the rock: a cliff carries its share,
   const real = scatter('wall', seabed(3), { x: 0, z: 0 }, -2, 2, -2, 2);
   BENTHIC.forEach((d, di) => { if (d.ground !== 'rock' || d.id === 'boulder') return; const seen = real.filter((it) => it.di === di && Math.hypot(it.x, it.z) < d.see + 3).length; assert.ok(seen < d.cap, `${d.id} ${di}: ${seen} within sight, room for ${d.cap}`); });
 });
+
+test('a fallen block is broken rock: flat faces that meet in sharp edges, flaked and nicked, under a film of mud with drifts on it', async () => {
+  const { Life, ROCK_MUD, rockMud } = await import('../src/life.js');
+  const { boulder, boulderFaces, boulderFacet, facetArea, BOULDER } = await import('../src/creatures.js');
+  const deg = Math.PI / 180;
+
+  // the shape: what is left inside all of its faces
+  const { faces } = boulderFaces(7), polys = faces.map((_, i) => boulderFacet(faces, i)), areas = polys.map((p) => (p.length < 3 ? 0 : facetArea(p)));
+  const base = 11;                                                   // two beds, six joints, three corners gone in the fall
+  assert.equal(faces.length, base + BOULDER.spalls + BOULDER.nicks);
+  assert.ok(areas.every((a) => a > 0), 'every face is there to see');
+  const edges = new Map();
+  for (const p of polys) p.forEach((a, k) => { const b = p[(k + 1) % p.length], key = [a, b].map((q) => [q.x, q.y, q.z].map((v) => Math.round(v * 1e3)).join(',')).sort().join('|'); edges.set(key, (edges.get(key) || 0) + 1); });
+  assert.ok([...edges.values()].every((n) => n === 2), 'it is closed: every edge is where exactly two faces meet');
+  const bed = Math.min(areas[0], areas[1]);
+  assert.ok(Math.abs(faces[0][1]) > 0.98 && Math.abs(faces[1][1]) > 0.98 && bed > 1.5 && areas.slice(2).every((a) => a < bed), 'a slab: its two bedding faces are its biggest, and they lie across y');
+  const flakes = areas.slice(base);
+  assert.ok(flakes.every((a) => a < 0.25 * bed), `a flake is a small face: ${flakes.map((a) => a.toFixed(2))}`);
+  assert.ok(areas.slice(base + BOULDER.spalls).every((a) => a <= BOULDER.most), 'and a nick a smaller one');
+  assert.ok(flakes.filter((a) => a > 0.01).length >= 5, 'but enough of them are big enough to see');
+
+  // the mesh made of it
+  const g = boulder(7), P = g.attributes.position, N = g.attributes.normal, tris = P.count / 3;
+  assert.ok(tris <= 520, `it costs no more to draw than the block it replaces (500 triangles): ${tris}`);
+  g.computeBoundingBox();
+  const bb = g.boundingBox;
+  assert.ok(bb.min.y > -0.62 && bb.max.y < 0.62 && bb.max.x - bb.min.x > 1.7 && bb.max.z - bb.min.z > 1.7 && Math.max(bb.max.x, bb.max.z, -bb.min.x, -bb.min.z) < 1.15, 'a slab about two across and one thick');
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), vn = new THREE.Vector3();
+  let flat = 0, all = 0, outward = 0;
+  for (let i = 0; i < P.count; i += 3) {
+    a.fromBufferAttribute(P, i); b.fromBufferAttribute(P, i + 1); c.fromBufferAttribute(P, i + 2);
+    n.copy(b).sub(a).cross(c.clone().sub(a));
+    const area = n.length() / 2;
+    if (n.dot(a.clone().add(b).add(c)) > 0) outward++;
+    let onFace = true;
+    for (let k = 0; k < 3; k++) { vn.fromBufferAttribute(N, i + k); if (!faces.some((f) => vn.x * f[0] + vn.y * f[1] + vn.z * f[2] > Math.cos(12 * deg))) onFace = false; }
+    all += area; if (onFace) flat += area;
+  }
+  assert.equal(outward, tris, 'every triangle faces out');
+  assert.ok(flat / all > 0.9, `nearly all of it is lit as one flat face or another, not as a curve from face to face: ${flat / all}`);
+  const at = new Map();
+  for (let i = 0; i < P.count; i++) { const k = [P.getX(i), P.getY(i), P.getZ(i)].map((v) => Math.round(v * 1e4)).join(','); if (!at.has(k)) at.set(k, []); at.get(k).push([N.getX(i), N.getY(i), N.getZ(i)]); }
+  let sharp = 0;
+  for (const ns of at.values()) { let least = 1; for (const p of ns) for (const q of ns) least = Math.min(least, p[0] * q[0] + p[1] * q[1] + p[2] * q[2]); if (least < Math.cos(30 * deg)) sharp++; }
+  assert.ok(sharp > 60, `its edges are edges: the light turns sharply across them at ${sharp} places`);
+
+  // the mud on it
+  assert.equal(rockMud(ROCK_MUD.lies[0] - 0.05, 1, 1), 0, 'nothing stays on a steep face');
+  assert.ok(rockMud(1, 0, 0) > 0.05 && rockMud(1, 1, 0) < 0.45, `away from a drift the rock shows through the film: ${rockMud(1, 0, 0)} to ${rockMud(1, 1, 0)} of it hidden`);
+  assert.ok(rockMud(1, 0.5, 1) > 0.9, 'a drift hides it');
+  assert.ok(rockMud(ROCK_MUD.level[0], 0.5, 1) < 0.45 && rockMud(ROCK_MUD.level[0], 0.5, 1) < rockMud(0.9, 0.5, 1), 'and a drift needs somewhere level to lie');
+  for (let up = 0; up < 1; up += 0.05) assert.ok(rockMud(up + 0.05, 0.5, 0.7) >= rockMud(up, 0.5, 0.7) - 1e-9, 'the nearer level, the more mud');
+  let hidden = 0, drifted = 0, count = 0;      // over the top of a level block: most of it is rock seen through a film
+  for (let i = 0; i < 4000; i++) { const fine = 0.5 + 0.3 * Math.sin(i * 1.7), broad = 0.5 + 0.17 * Math.sin(i * 0.37) + 0.08 * Math.sin(i * 2.9); const m = rockMud(1, fine, broad); hidden += m; if (m > 0.8) drifted++; count++; }
+  assert.ok(drifted / count > 0.1 && drifted / count < 0.5 && hidden / count < 0.6, `drifts cover part of a level top, never all of it: ${drifted / count} of it, ${hidden / count} hidden over all`);
+
+  // and the block in the sea is drawn with these numbers
+  const level = { _o: {}, sample() { const o = this._o; o.h = -430; o.rock = 1; o.slope = 0; return o; }, height() { return -430; }, normal(x, z, out) { out[0] = 0; out[1] = 1; out[2] = 0; return out; } };
+  const life = new Life(new THREE.Scene(), new THREE.Scene(), level, { id: 'wall', lon: -121.9 }, { main: { x: 900, z: 900 }, blocked: () => false });
+  const stones = life.benthic.find((q) => q.def.id === 'boulder');
+  assert.equal(stones.mesh.geometry.attributes.position.count / 3, tris);
+  const sh = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+  stones.mesh.material.onBeforeCompile(sh, {});
+  const f2 = (v) => v.toFixed(2);
+  for (const line of [
+    `float rkLie = smoothstep(${f2(ROCK_MUD.lies[0])}, ${f2(ROCK_MUD.lies[1])}, rkUp`,
+    `float rkFilm = rkLie * mix(${f2(ROCK_MUD.film[0])}, ${f2(ROCK_MUD.film[1])},`,
+    `float rkDrift = smoothstep(${f2(ROCK_MUD.drift[0])}, ${f2(ROCK_MUD.drift[1])}, rkDriftAt) * smoothstep(${f2(ROCK_MUD.level[0])}, ${f2(ROCK_MUD.level[1])}, rkUp);`,
+    `float rkDust = max(rkFilm, rkDrift * ${f2(ROCK_MUD.thick)});`,
+  ]) assert.ok(sh.fragmentShader.includes(line), `the rock look lays its mud by ROCK_MUD: ${line}`);
+});
