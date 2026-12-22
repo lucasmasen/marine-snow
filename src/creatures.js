@@ -765,11 +765,89 @@ function trail(parts, x, y, z, len, width, color, tip, wob, r, flat = true) {
 }
 
 export function seaNettle() {
-  const r = rng(21), parts = [bell(0.14, 0.11, 28, 0, 0xb26a26, 0x6a3a14)];
-  const inner = bell(0.11, 0.07, 20, 0, 0x8a4a1c, 0x5a2c10);
-  parts.push(inner);
-  for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; trail(parts, Math.cos(a) * 0.135, 0.005, Math.sin(a) * 0.135, 0.9 + r() * 0.9, 0.004, 0x9a4a22, 0x6a2a12, i, r, false); }
-  for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.4; trail(parts, Math.cos(a) * 0.03, 0.03, Math.sin(a) * 0.03, 0.8 + r() * 0.4, 0.06, 0xe8cfa8, 0xd9b48a, i * 2.1, r, true); }
+  // Chrysaora fuscescens. Three things make it: a golden-brown bell whose rim is cut into flaps;
+  // two dozen maroon tentacles as thin as string trailing from that rim; and, from the mouth, four
+  // oral arms that are most of the animal: long pale curtains, frilled down both edges and wound
+  // into a loose spiral. (The arms used to be four flat tapes, and the tentacles kinked at every
+  // joint, because each ring of a tentacle chose its own way to face.)
+  const r = rng(21), parts = [];
+  const R = 0.14, H = 0.11;
+  const dome = bell(R, H, 48, 0, 0xb26a26, 0x6a3a14);
+  {
+    // sixteen faint spokes, where the stomach pouches show through, strongest toward the rim
+    const p = dome.attributes.position, c = dome.attributes.color;
+    for (let i = 0; i < p.count; i++) {
+      const edge = Math.min(1, Math.hypot(p.getX(i), p.getZ(i)) / R);
+      const k = 1 - 0.22 * edge * edge * (0.5 + 0.5 * Math.cos(Math.atan2(p.getZ(i), p.getX(i)) * 16));
+      c.setXYZ(i, c.getX(i) * k, c.getY(i) * k, c.getZ(i) * k);
+    }
+  }
+  parts.push(dome, bell(0.11, 0.07, 24, 0, 0x8a4a1c, 0x5a2c10));
+  {
+    // the rim: thirty-two rounded flaps with a notch between each pair
+    const NA = 128, pos = [], col = [], idx = [], c0 = new THREE.Color(0x6a3a14), c1 = new THREE.Color(0x4e220e);
+    for (let i = 0; i <= NA; i++) {
+      const a = (i / NA) * Math.PI * 2, flap = Math.pow(Math.abs(Math.sin(a * 16)), 0.55);
+      const cx = Math.cos(a), cz = Math.sin(a);
+      pos.push(cx * R, 0.001, cz * R, cx * R * 0.985, -0.005 - 0.017 * flap, cz * R * 0.985);
+      col.push(c0.r, c0.g, c0.b, c1.r, c1.g, c1.b);
+    }
+    for (let i = 0; i < NA; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    parts.push(anim(g, () => [1, 0]));
+  }
+  for (let i = 0; i < 24; i++) {
+    const a = ((i + 0.5) / 24) * Math.PI * 2, L = 1.0 + r() * 0.9, w1 = r() * 6.28, w2 = r() * 6.28;
+    const x0 = Math.cos(a) * R * 0.97, z0 = Math.sin(a) * R * 0.97, y0 = -0.008, pts = [];
+    for (let k = 0; k <= 22; k++) {
+      const t = k / 22, inward = 1 - 0.3 * t;      // they hang a little inside the line of the rim
+      pts.push(V(
+        x0 * inward + (Math.sin(t * 3.3 + w1) - Math.sin(w1)) * L * 0.04 + Math.sin(t * 8 + w2) * L * 0.008 * t,
+        y0 - t * L,
+        z0 * inward + (Math.cos(t * 2.7 + w2) - Math.cos(w2)) * L * 0.04 + Math.cos(t * 7 + w1) * L * 0.008 * t));
+    }
+    const g = tubeAlong(pts, (t) => 0.0034 * (1 - 0.72 * t), 4, false, true);
+    paint(g, 0x5a1c0e, 0x8e3a1c, y0 - L, y0);
+    // the top of each follows the rim as the bell beats, easing off down its length, not stopping dead
+    parts.push(anim(g, (px, py) => [Math.max(0, 1 - (y0 - py) / (L * 0.14)), Math.min(1, Math.max(0, (y0 - py) / L))]));
+  }
+  const pale = new THREE.Color(0xe4d0b6), blush = new THREE.Color(0xd8ae92), tone = new THREE.Color();
+  for (let j = 0; j < 4; j++) {
+    const a0 = (j / 4) * Math.PI * 2 + 0.4, L = 0.85 + r() * 0.7, turns = 1.3 + r() * 0.7, ph = r() * 6.28, y0 = 0.03;
+    // each arm is two curtains set crosswise, so it has some body from every side
+    for (let leaf = 0; leaf < 2; leaf++) {
+      const N = 64, M = 4, pos = [], col = [], idx = [];
+      for (let i = 0; i <= N; i++) {
+        const t = i / N;
+        const th = a0 + 1.4 * t + 0.5 * Math.sin(t * 4 + ph);                  // the arm wanders slowly round the axis
+        const rho = 0.018 + 0.05 * Math.pow(t, 0.6) * (1 - 0.5 * t);           // and stands a little off it lower down
+        // the four trail together in one lazy bend, as anything soft does in moving water
+        const cx = Math.cos(th) * rho + 0.07 * t * Math.sin(t * L * 1.9 + 1), cz = Math.sin(th) * rho + 0.06 * t * Math.sin(t * L * 1.5 + 2.5), cy = y0 - t * L;
+        const phi = a0 + leaf * Math.PI / 2 + turns * Math.PI * 2 * t;         // the curtain turns as it falls
+        const W = (0.05 * Math.pow(1 - t, 0.8) + 0.007) * (leaf ? 0.7 : 1);
+        for (let m = 0; m <= M; m++) {
+          const s = (m / M) * 2 - 1, e = Math.pow(Math.abs(s), 1.4);
+          // the frill: each edge thrown into folds of its own, about one every 10 cm, flat along the middle
+          const wave = t * L * 64 + ph + (s > 0 ? 0 : 2.1) + leaf * 1.3;
+          const fold = Math.sin(wave) * 0.55 * W * e, lift = Math.cos(wave * 0.83 + 1) * 0.3 * W * e;
+          pos.push(cx + Math.cos(phi) * s * W - Math.sin(phi) * fold, cy + lift, cz + Math.sin(phi) * s * W + Math.cos(phi) * fold);
+          tone.copy(pale).lerp(blush, e).multiplyScalar(1 - 0.3 * t);
+          col.push(tone.r, tone.g, tone.b);
+        }
+      }
+      for (let i = 0; i < N; i++) for (let m = 0; m < M; m++) { const a = i * (M + 1) + m, b = a + M + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      parts.push(anim(g, (px, py) => [Math.max(0, 1 - (y0 - py) / 0.12), Math.min(1, Math.max(0, (y0 - py) / L))]));
+    }
+  }
   return merge(parts);
 }
 
