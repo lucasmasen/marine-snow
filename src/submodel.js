@@ -223,70 +223,130 @@ function roundedBlock(w, h, d, r, mat) {
   return new THREE.Mesh(soften(g), mat);
 }
 
-// A seated crew member, built around the hip point. Forward is -Z. Returns loose geometry sorted by
-// what it is made of, so three people can be merged into three meshes.
-function seatedPerson(look = 0, nod = 0) {
-  const suit = [], skin = [], dark = [];
-  const up = new THREE.Vector3(0, 1, 0), d = new THREE.Vector3(), q = new THREE.Quaternion(), mid = new THREE.Vector3();
+// A seated crew member, built around the hip point. Forward is -Z and the person's right is +X.
+// Every part comes back tinted, so the whole crew is one mesh. `p` says who this is: how tall and
+// broad, how far they lean, what they wear, their hair, where each elbow and wrist is, and where
+// they are looking. Three people cut from one pattern, in one pose, read as shop dummies.
+function seatedPerson(p) {
+  const out = [];
+  const add = (hex, ...geos) => { for (const g of geos) out.push(tint(g, hex)); };
+  const up = new THREE.Vector3(0, 1, 0), ahead = new THREE.Vector3(0, 0, -1);
+  const d = new THREE.Vector3(), q = new THREE.Quaternion(), mid = new THREE.Vector3();
   const one = new THREE.Vector3(1, 1, 1);
   // a rounded limb from one joint to the next
   const limb = (a, b, r0, r1 = r0) => {
     d.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     const len = d.length();
-    const g = new THREE.CylinderGeometry(r1, r0, len, 10, 1);
+    const g = new THREE.CylinderGeometry(r1, r0, len, 16, 1);
     q.setFromUnitVectors(up, d.normalize());
     mid.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
     g.applyMatrix4(new THREE.Matrix4().compose(mid, q, one));
     return g;
   };
-  const ball = (p, r, sx = 1, sy = 1, sz = 1) => {
-    const g = new THREE.SphereGeometry(r, 12, 9);
-    g.scale(sx, sy, sz); g.translate(p[0], p[1], p[2]);
+  const ball = (at, r, sx = 1, sy = 1, sz = 1) => {
+    const g = new THREE.SphereGeometry(r, 16, 11);
+    g.scale(sx, sy, sz); g.translate(at[0], at[1], at[2]);
     return g;
   };
-  const lean = -0.06;                                   // shoulders a little ahead of the hips
-  const sh = 0.44, shZ = lean;                          // shoulder height and how far forward
-  // trunk: hips, waist, chest, and a rounded top where the shoulders are
+  // the same, lying along a direction: a palm, a row of fingers
+  const egg = (at, r, sx, sy, sz, dir) => {
+    const g = new THREE.SphereGeometry(r, 10, 8);
+    g.scale(sx, sy, sz);
+    g.applyQuaternion(q.setFromUnitVectors(ahead, d.set(dir[0], dir[1], dir[2]).normalize()));
+    g.translate(at[0], at[1], at[2]);
+    return g;
+  };
+  const { tall, broad, lean } = p;
+  const sh = 0.44 * tall, shZ = lean;                   // shoulder height, and how far ahead of the hips they are
+  // trunk: waist, chest, and a rounded top where the shoulders are; the hips are in the trousers
   const trunk = new THREE.CylinderGeometry(0.15, 0.125, sh - 0.02, 14, 3);
-  trunk.scale(1.12, 1, 0.66);
+  trunk.scale(1.12 * broad, 1, 0.66);
   trunk.applyMatrix4(new THREE.Matrix4().makeShear(0, 0, 0, lean / (sh - 0.02), 0, 0));   // z follows y
   trunk.translate(0, (sh - 0.02) / 2, lean / 2);
-  suit.push(trunk, ball([0, 0.02, 0.01], 0.135, 1.1, 0.7, 0.8), ball([0, sh - 0.035, shZ], 0.15, 1.34, 0.46, 0.68));
+  add(p.top, trunk, ball([0, sh - 0.035, shZ], 0.15, 1.34 * broad, 0.46, 0.68));
+  add(p.legs, ball([0, 0.02, 0.01], 0.135, 1.1 * broad, 0.7, 0.8));
   for (const sx of [-1, 1]) {
-    const shoulder = [sx * 0.178, sh - 0.062, shZ], elbow = [sx * 0.225, 0.17, shZ - 0.09];
-    const wrist = [sx * 0.15, 0.17, shZ - 0.33];
-    suit.push(ball(shoulder, 0.056), limb(shoulder, elbow, 0.054, 0.047), ball(elbow, 0.049), limb(elbow, wrist, 0.045, 0.038));
-    skin.push(ball([wrist[0] - sx * 0.01, wrist[1] - 0.005, wrist[2] - 0.045], 0.04, 0.85, 0.55, 1.25));
+    const [elbow, wrist] = p.arms[sx < 0 ? 0 : 1];
+    const shoulder = [sx * 0.178 * broad, sh - 0.062, shZ];
+    // each joint is a ball a shade smaller than the sleeve ends that meet on it: the same size, and the two
+    // cut into each other along a sawtooth
+    add(p.top, ball(shoulder, 0.0525), limb(shoulder, elbow, 0.054, 0.046), ball(elbow, 0.0448), limb(elbow, wrist, 0.046, 0.036));
+    // the hand carries on from the forearm: a palm, the fingers curling down a little from it, a thumb inboard
+    const f = [wrist[0] - elbow[0], wrist[1] - elbow[1], wrist[2] - elbow[2]];
+    const fl = Math.hypot(f[0], f[1], f[2]);
+    f[0] /= fl; f[1] /= fl; f[2] /= fl;
+    const palm = [wrist[0] + f[0] * 0.036, wrist[1] + f[1] * 0.036, wrist[2] + f[2] * 0.036];
+    const tips = [palm[0] + f[0] * 0.046, palm[1] + f[1] * 0.046 - 0.015, palm[2] + f[2] * 0.046];
+    add(p.skin, ball(wrist, 0.033), egg(palm, 0.04, 0.9, 0.5, 1.0, f), egg(tips, 0.034, 0.95, 0.42, 1.0, [f[0], f[1] - 0.5, f[2]]),
+      ball([palm[0] - sx * 0.03, palm[1] - 0.006, palm[2]], 0.017, 1, 0.9, 1.25));
     const hip = [sx * 0.085, 0.03, -0.02], knee = [sx * 0.115, 0.12, -0.4], ankle = [sx * 0.11, -0.16, -0.5];
-    suit.push(limb(hip, knee, 0.082, 0.062), ball(knee, 0.064), limb(knee, ankle, 0.058, 0.046));
+    add(p.legs, limb(hip, knee, 0.082, 0.061), ball(knee, 0.0594), limb(knee, ankle, 0.061, 0.046));
     const boot = new THREE.BoxGeometry(0.085, 0.07, 0.2);
     boot.translate(ankle[0], ankle[1] - 0.025, ankle[2] - 0.045);
-    dark.push(boot);
+    add(0x1b1a19, boot);
   }
   // collar, neck and head; the head turns and nods on its own
-  suit.push(limb([0, sh - 0.01, shZ], [0, sh + 0.035, shZ - 0.004], 0.062, 0.05));
-  skin.push(limb([0, sh + 0.01, shZ - 0.004], [0, sh + 0.1, shZ - 0.012], 0.044, 0.042));
+  add(p.top, limb([0, sh - 0.01, shZ], [0, sh + 0.035, shZ - 0.004], 0.062, 0.05));
+  add(p.skin, limb([0, sh + 0.01, shZ - 0.004], [0, sh + 0.1, shZ - 0.012], 0.044, 0.042));
   const headAt = new THREE.Vector3(0, sh + 0.185, shZ - 0.02);
-  const hm = new THREE.Matrix4().compose(headAt, new THREE.Quaternion().setFromEuler(new THREE.Euler(nod, look, 0, 'YXZ')), one);
-  const head = [], top = [];
-  head.push(ball([0, 0, 0], 0.092, 0.86, 1.1, 0.98), ball([0, -0.045, -0.03], 0.062, 0.9, 0.95, 1.0));   // skull, jaw
-  head.push(ball([0, -0.012, -0.092], 0.016, 1, 1.5, 1), ball([-0.08, -0.005, 0.005], 0.02, 0.5, 1.3, 0.9), ball([0.08, -0.005, 0.005], 0.02, 0.5, 1.3, 0.9));
-  const scalp = new THREE.SphereGeometry(0.097, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
-  scalp.scale(0.88, 1.1, 1.0); scalp.rotateX(0.42); scalp.translate(0, 0.004, 0.012);
-  top.push(scalp);
-  // a comms headset: band over the crown, a cup on each ear, a boom to the mouth
-  const band = new THREE.TorusGeometry(0.093, 0.009, 6, 14, Math.PI);
-  band.translate(0, 0.012, 0.006);
-  top.push(band);
+  const hm = new THREE.Matrix4().compose(headAt, new THREE.Quaternion().setFromEuler(new THREE.Euler(p.nod, p.look, 0, 'YXZ')), one);
+  const onHead = (hex, ...geos) => { for (const g of geos) out.push(tint(g.applyMatrix4(hm), hex)); };
+  onHead(p.skin, ball([0, 0, 0], 0.092, 0.86, 1.1, 0.98), ball([0, -0.047, -0.021], 0.062, 0.88, 0.95, 1.0),   // skull, jaw
+    ball([0, -0.02, -0.087], 0.013, 0.85, 1.45, 1), ball([-0.08, -0.012, 0.005], 0.02, 0.5, 1.3, 0.9), ball([0.08, -0.012, 0.005], 0.02, 0.5, 1.3, 0.9));
+  // a face: without eyes, brows and a mouth it is an egg
+  const lips = new THREE.Color(p.skin).multiplyScalar(0.5).getHex();
+  onHead(lips, ball([0, -0.056, -0.0775], 0.016, 1.4, 0.24, 0.45));
   for (const sx of [-1, 1]) {
-    const cup = new THREE.CylinderGeometry(0.03, 0.03, 0.026, 12);
-    cup.rotateZ(Math.PI / 2); cup.translate(sx * 0.088, 0.0, 0.006);
-    top.push(cup);
+    onHead(0x16120f, ball([sx * 0.031, -0.002, -0.079], 0.011, 1.25, 0.72, 0.62));
+    onHead(p.hair, ball([sx * 0.032, 0.02, -0.078], 0.013, 1.5, 0.34, 0.62));
   }
-  top.push(limb([-0.088, -0.015, 0.0], [-0.045, -0.055, -0.085], 0.006));
-  for (const g of head) skin.push(g.applyMatrix4(hm));
-  for (const g of top) dark.push(g.applyMatrix4(hm));
-  return { suit, skin, dark };
+  // Hair stands clear of the skull all round: a cap the same size as the head lets the skin show through in patches.
+  const cap = (r, tilt, hex, high = 1.1) => {
+    const g = new THREE.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    g.scale(0.9, high, 1.0); g.rotateX(tilt); g.translate(0, 0.004, 0.004);
+    onHead(hex, g);
+  };
+  if (p.style === 'beanie') {
+    // a knitted hat: it is cold in the sphere by the time the sub is on the bottom
+    cap(0.105, 0.5, p.hat, 1.2);
+    const cuff = new THREE.CylinderGeometry(0.1075, 0.1085, 0.034, 20, 1);
+    cuff.translate(0, 0.012, 0); cuff.scale(0.9, 1, 1.0); cuff.rotateX(0.5); cuff.translate(0, 0.004, 0.004);
+    onHead(new THREE.Color(p.hat).multiplyScalar(0.8).getHex(), cuff);
+    onHead(p.hair, ball([0, -0.03, 0.062], 0.05, 1.25, 0.8, 0.7));        // what shows of the hair, at the nape
+  } else {
+    cap(0.102, 0.62, p.hair);
+    if (p.style === 'tied') onHead(p.hair, ball([0, 0.035, 0.108], 0.04, 1, 1, 0.9), ball([0, -0.03, 0.07], 0.045, 1.3, 0.9, 0.7));   // tied up at the back
+  }
+  if (p.headset) {
+    // a comms headset: band over the crown, a cup on each ear, a boom to the mouth
+    const band = new THREE.TorusGeometry(0.109, 0.008, 6, 16, Math.PI);
+    band.scale(0.87, 1, 1); band.translate(0, 0.008, 0.004);
+    const parts = [band, limb([-0.094, -0.02, 0.0], [-0.04, -0.058, -0.094], 0.005), ball([-0.036, -0.06, -0.097], 0.011)];
+    for (const sx of [-1, 1]) {
+      const cup = new THREE.CylinderGeometry(0.03, 0.03, 0.026, 12);
+      cup.rotateZ(Math.PI / 2); cup.translate(sx * 0.093, -0.008, 0.006);
+      parts.push(cup);
+    }
+    onHead(0x17140f, ...parts);
+  }
+  // what they are holding
+  if (p.holds === 'controller') {
+    // the pilot's hand controller, in the lap
+    const box = new THREE.BoxGeometry(0.17, 0.04, 0.085);
+    box.translate(0, 0.192, -0.375);
+    const lead = limb([0.06, 0.185, -0.34], [0.2, 0.06, -0.2], 0.006);
+    add(0x1c1e21, box, lead);
+    for (const sx of [-1, 1]) add(0x3a3d42, limb([sx * 0.045, 0.21, -0.385], [sx * 0.045, 0.235, -0.39], 0.011, 0.009));
+  } else if (p.holds === 'board') {
+    // a clipboard on the knees, and the dive log on it
+    const place = (g) => { g.rotateX(0.4); g.translate(0.01, 0.228, -0.27); return g; };
+    add(0x4a3b2b, place(new THREE.BoxGeometry(0.2, 0.008, 0.27)));
+    const sheet = new THREE.BoxGeometry(0.18, 0.004, 0.24); sheet.translate(0, 0.006, 0.005);
+    add(0xd9d5c6, place(sheet));
+    const clip = new THREE.BoxGeometry(0.07, 0.012, 0.022); clip.translate(0, 0.01, -0.118);
+    add(0x7d8086, place(clip));
+  }
+  return out;
 }
 
 export function buildSub() {
@@ -922,36 +982,39 @@ export function buildSub() {
         vPanelGlow = (0.1 + 0.9 * max(dot(normalize(objectNormal), toPanel / panelD), 0.0)) / (0.3 + panelD * panelD);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vPanelGlow;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vPanelGlow;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vPanelGlow * vColor.rgb;');
   };
   panelGlow.cacheKey = 'panel-glow';
-  const glowing = (params) => waterize(new THREE.MeshStandardMaterial(params), panelGlow);
-  const suit = glowing({ color: 0x1d3552, roughness: 0.85, emissive: new THREE.Color(0.0008, 0.0015, 0.0016) });
-  const skin = glowing({ color: 0xb98c6f, roughness: 0.7, emissive: new THREE.Color(0.0034, 0.0031, 0.0026) });
+  // one material for all three: each part carries its own colour, and glows by as much as it would reflect
+  const crewMat = waterize(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.8, emissive: new THREE.Color(0.008, 0.013, 0.017) }), panelGlow);
   const floor = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.7, 0.08, 28), seatMat);
   floor.position.set(sphereC.x, sphereC.y - 0.62, sphereC.z);
   cabin.add(floor);
-  // three people, seated low with their knees up, the way a sphere this size makes you sit
-  const crew = { suit: [], skin: [], dark: [] };
-  const seats = [
-    { x: 0, z: 0.22, turn: 0, look: 0, nod: -0.1 },             // pilot, hands on the controls
-    { x: -0.46, z: -0.12, turn: 0.3, look: 0.55, nod: -0.3 },   // port observer, watching the seabed
-    { x: 0.46, z: -0.12, turn: -0.25, look: -0.4, nod: 0.05 },  // starboard observer, looking out
+  // Three people, seated low with their knees up, the way a sphere this size makes you sit: the pilot
+  // flying it from a hand controller, one scientist leaning forward to watch the seabed, the other
+  // keeping the dive log. Different people, dressed for the cold, each doing their own job.
+  const people = [
+    { x: 0, z: 0.22, turn: 0, look: 0, nod: -0.1, tall: 1, broad: 1.02, lean: -0.07,
+      top: 0x1d3552, legs: 0x1d3552, skin: 0xb98c6f, hair: 0x17140f, style: 'crop', headset: true, holds: 'controller',
+      arms: [[[-0.225, 0.185, -0.11], [-0.075, 0.2, -0.31]], [[0.225, 0.185, -0.11], [0.075, 0.2, -0.31]]] },
+    { x: -0.46, z: -0.12, turn: 0.3, look: 0.55, nod: -0.3, tall: 1.04, broad: 1.08, lean: -0.2,
+      top: 0x8f3a27, legs: 0x2b2e34, skin: 0x8a5a3e, hair: 0x14110e, style: 'beanie', hat: 0x3d6f93,
+      arms: [[[-0.165, 0.215, -0.25], [-0.04, 0.2, -0.47]], [[0.165, 0.215, -0.25], [0.04, 0.2, -0.47]]] },
+    { x: 0.46, z: -0.12, turn: -0.25, look: -0.12, nod: -0.42, tall: 0.94, broad: 0.9, lean: -0.04,
+      top: 0x6b7784, legs: 0x33415c, skin: 0xd0a98f, hair: 0x6a3f22, style: 'tied', holds: 'board',
+      arms: [[[-0.2, 0.17, -0.06], [-0.11, 0.21, -0.25]], [[0.2, 0.18, -0.08], [0.07, 0.25, -0.24]]] },
   ];
-  for (const st of seats) {
+  const crew = [];
+  for (const st of people) {
     const seat = roundedBlock(0.4, 0.5, 0.14, 0.05, seatMat);
     seat.position.set(sphereC.x + st.x, sphereC.y - 0.2, sphereC.z + st.z + 0.2);
     cabin.add(seat);
-    const parts = seatedPerson(st.look, st.nod);
     const m = new THREE.Matrix4().compose(
       new THREE.Vector3(sphereC.x + st.x, sphereC.y - 0.37, sphereC.z + st.z + 0.06),
       new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), st.turn), new THREE.Vector3(1, 1, 1));
-    for (const k of ['suit', 'skin', 'dark']) for (const g of parts[k]) crew[k].push(g.applyMatrix4(m));
+    for (const g of seatedPerson(st)) crew.push(g.applyMatrix4(m));
   }
-  const hair = glowing({ color: 0x17140f, roughness: 0.9, emissive: new THREE.Color(0.00018, 0.00022, 0.00022) });
-  for (const [k, mat] of [['suit', suit], ['skin', skin], ['dark', hair]]) {
-    cabin.add(new THREE.Mesh(merge(crew[k]), mat));
-  }
+  cabin.add(new THREE.Mesh(merge(crew), crewMat));
   const consoleMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.004, 0.011, 0.01) });
   const panel = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.2, 0.06), seatMat);
   panel.position.set(sphereC.x, sphereC.y - 0.32, sphereC.z - 0.55); panel.rotation.x = -0.6;
