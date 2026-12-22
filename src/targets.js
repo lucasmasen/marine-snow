@@ -7,6 +7,7 @@ import { hash2, rng, gnoise, smoothstep } from './noise.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 const _eY = new THREE.Euler(0, 0, 0, 'YXZ');      // heading first, then tilt
+const _n = new THREE.Vector3(), _qn = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 
 function instanced(geo, mat, matrices, tints) {
   const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
@@ -130,14 +131,14 @@ rustLook.cacheKey = 'rust-look';
 const shellLook = (empty) => {
   const look = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vShellP;\nvarying vec3 vShellSeed;\nvarying float vShellUp;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aGround;\nvarying vec3 vShellP;\nvarying vec3 vShellSeed;\nvarying float vShellUp;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vShellP = position;
         vShellSeed = vec3(0.0);
         vShellUp = 1.0;
         #ifdef USE_INSTANCING
           vShellSeed = instanceMatrix[3].xyz * 7.31;
-          vShellUp = (instanceMatrix * vec4(position, 1.0)).y - instanceMatrix[3].y;      // height above where it was set down
+          vShellUp = dot((instanceMatrix * vec4(position, 1.0)).xyz - instanceMatrix[3].xyz, aGround);      // height above the mud it was set in, square to the slope
         #endif`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -620,14 +621,24 @@ export class Targets {
         this.subjects.push({ id: 'mat', x: mx, y: sb.height(mx, mz) + 0.05, z: mz, r: Math.max(0.4, mr * 0.7) });
       }
       const rc = rng(300 + i), n = Math.round(50 + size * size * 330);
-      const live = [], liveTint = [], dead = [], deadTint = [];
+      const live = [], liveTint = [], liveUp = [], dead = [], deadTint = [], deadUp = [];
+      // The seeps are on the canyon wall, where the mud lies at 13 to 37 degrees. A clam digs into
+      // the mud, so its "down" is into the slope. (They were set by the plumb line: the ones facing
+      // downhill lay on top with their noses in the water, the ones across the slope fell on their
+      // sides, and the whole bed looked like a spill of pebbles.)
+      const ground = (px, pz) => {
+        const e = 0.1;
+        _n.set(sb.height(px - e, pz) - sb.height(px + e, pz), 2 * e, sb.height(px, pz - e) - sb.height(px, pz + e)).normalize();
+        return _qn.setFromUnitVectors(_up, _n);
+      };
       const spot = (reach = 1) => {
         const b = rc() * 6.28, rr = Math.pow(rc(), 0.62) * size * reach * (0.78 + 0.3 * Math.sin(b * 3 + i));
         return [x + Math.cos(b) * rr, z + Math.sin(b) * rr];
       };
       const put = (px, pz, sink, sc) => {
-        _q.setFromEuler(_eY);
-        live.push(new THREE.Matrix4().compose(_p.set(px, sb.height(px, pz) - sink * sc, pz), _q, _s.set(sc, sc, sc)));
+        _q.setFromEuler(_eY).premultiply(ground(px, pz));
+        live.push(new THREE.Matrix4().compose(_p.set(px, sb.height(px, pz), pz).addScaledVector(_n, -sink * sc), _q, _s.set(sc, sc, sc)));
+        liveUp.push(_n.x, _n.y, _n.z);
         liveTint.push(col.setHSL(0.1, 0.2, 0.68 + rc() * 0.26).clone());
       };
       // This species lives about half buried: dug in front-first at a slant, the long back end clear of the mud
@@ -661,12 +672,17 @@ export class Targets {
       for (let k = Math.round(n * 0.12); k > 0; k--) {
         const [px, pz] = spot(1.2), sc = 0.6 + rc() * rc() * 0.7, hollowUp = rc() < 0.5;
         _eY.set((rc() - 0.5) * 0.3, rc() * 6.28, (hollowUp ? -1.57 : 1.57) + (rc() - 0.5) * 0.5);
-        _q.setFromEuler(_eY);
-        dead.push(new THREE.Matrix4().compose(_p.set(px, sb.height(px, pz) + (hollowUp ? 0.011 : -0.002) * sc, pz), _q, _s.set(sc, sc, sc)));
+        _q.setFromEuler(_eY).premultiply(ground(px, pz));
+        dead.push(new THREE.Matrix4().compose(_p.set(px, sb.height(px, pz), pz).addScaledVector(_n, (hollowUp ? 0.011 : -0.002) * sc), _q, _s.set(sc, sc, sc)));
+        deadUp.push(_n.x, _n.y, _n.z);
         deadTint.push(col.setHSL(0.1, 0.12, 0.8 + rc() * 0.18).clone());
       }
       // one mesh per patch, so only the patches in view are drawn
-      for (const mesh of [instanced(shut, shutMat, live, liveTint), instanced(valve, valveMat, dead, deadTint)]) {
+      for (const [geo, mat, mats, tints, ups] of [[shut, shutMat, live, liveTint, liveUp], [valve, valveMat, dead, deadTint, deadUp]]) {
+        // each patch has its own copy of the shell, so each clam can carry the slope it sits on
+        const own = geo.clone();
+        own.setAttribute('aGround', new THREE.InstancedBufferAttribute(new Float32Array(ups), 3));
+        const mesh = instanced(own, mat, mats, tints);
         mesh.computeBoundingSphere();
         mesh.frustumCulled = true;
         this.group.add(mesh);
