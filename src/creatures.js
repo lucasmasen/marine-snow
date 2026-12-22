@@ -166,43 +166,54 @@ export function brittleStar(seed = 1) {
 
 // Liponema, the pom-pom anemone. There is hardly any column to it: the mouth disc is spread wide and
 // folded down over the body on every side, like a mop head, so nearly all that shows is tentacles.
-// A couple of hundred of them, short, thick as a finger and blunt at the tip, standing up round the
-// mouth and hanging limp toward the mud at the rim.
+// A few hundred of them, short, thick as a finger and blunt at the tip, packed shoulder to shoulder
+// from the lips to the rim: they flop every which way round the mouth and hang limp toward the mud
+// at the edge. Flesh pink at the root, paler toward the tip.
 export function pomPom(seed = 2) {
   const r = rng(seed), parts = [];
   const R = 0.1, H = 0.066;                                  // the mound under the tentacles: half its width, and its height
   const dome = new THREE.SphereGeometry(1, 20, 9, 0, Math.PI * 2, 0, Math.PI * 0.56);
   place(dome, 0, 0, 0, 0, 0, 0, [R * 0.93, H * 0.93, R * 0.93]);
-  parts.push(paint(roughen(dome, 0.05, 3, noise3), 0xdcaa9a, 0xf0cbbe, 0, H));
-  // the mouth: a ring of puckered lips in the middle of a small bare patch, with the slit dark between them
+  parts.push(paint(roughen(dome, 0.05, 3, noise3), 0xa85c4c, 0xc88072, 0, H));     // what shows between tentacles is in their shade
+  // the mouth: a ring of puckered lips with the slit dark between them, all but lost among the tentacles
   const lips = new THREE.SphereGeometry(1, 12, 6);
   place(lips, 0, H * 0.93, 0, 0, 0, 0, [0.015, 0.0065, 0.0125]);
-  parts.push(paint(lips, 0xd79888));
+  parts.push(paint(lips, 0xcb7d6e));
   const slit = new THREE.SphereGeometry(1, 8, 4);
   place(slit, 0, H * 0.93 + 0.0052, 0, 0, 0, 0, [0.0095, 0.0026, 0.003]);
-  parts.push(paint(slit, 0x6a3a38));
-  const N = 240, GOLD = Math.PI * (3 - Math.sqrt(5)), down = V(0, -1, 0);
-  const tips = [0xfdeee8, 0xfbe6dc, 0xfff4ee];
+  parts.push(paint(slit, 0x5a2e2c));
+  const N = 270, SEG = 5, GOLD = Math.PI * (3 - Math.sqrt(5)), EL = Math.PI * 0.53, SPAN = 1 - Math.cos(EL), down = V(0, -1, 0);
+  const roots = [0xc7705f, 0xbd6656, 0xcf7c6a], tips = [0xf4cbc2, 0xf0c0b6, 0xf7d9d2];
+  const girth = [1, 1, 0.97, 0.94, 0.92, 0.9, 0.66, 0.05];   // a finger with a round end, not a pipe
   for (let i = 0; i < N; i++) {
-    // 0 at the mouth, 1 at the rim: spread evenly over the disc, a little thicker toward the middle
-    const rho = Math.min(1, 0.15 + 0.85 * Math.pow((i + 0.5) / N, 0.5) + (r() - 0.5) * 0.05);
-    const az = i * GOLD + (r() - 0.5) * 0.6, el = rho * Math.PI * 0.53;
+    // an even cover over the whole mound, a little crowded toward the mouth; rho is 0 at the lips, 1 at the rim
+    const el = Math.acos(1 - (0.018 + 0.982 * Math.pow((i + 0.5) / N, 1.1)) * SPAN) + (r() - 0.5) * 0.04;
+    const rho = Math.min(1, el / EL), az = i * GOLD + (r() - 0.5) * 0.6;
     const sn = Math.sin(el), cs = Math.cos(el), ca = Math.cos(az), sa = Math.sin(az);
-    const p0 = V(R * 0.88 * sn * ca, H * 0.88 * cs, R * 0.88 * sn * sa);
+    const p0 = V(R * 0.86 * sn * ca, H * 0.86 * cs, R * 0.86 * sn * sa);
     const out = V(sn * ca / R, cs / H, sn * sa / R).normalize(), side = V(-sa, 0, ca), away = V(ca, 0, sa);
-    const L = (0.03 + 0.028 * r()) * (0.6 + 0.4 * rho);        // short round the mouth, longest at the rim
-    const limp = 0.42 + 0.58 * rho * rho, lean = (r() - 0.5) * 0.8;   // the rim ones hang, the inner ones flop over; each leans its own way
-    const w = 0.0052 + 0.0014 * r();
-    const d1 = out.clone().addScaledVector(side, lean * 0.4).addScaledVector(away, 0.35 * (1 - rho)).normalize();
-    const d2 = d1.clone().addScaledVector(down, 0.9 * limp).addScaledVector(away, 0.5 * (1 - rho)).addScaledVector(side, lean * 0.5).normalize();
-    const d3 = d2.clone().addScaledVector(down, 1.3 * limp).normalize();
-    const p1 = p0.clone().addScaledVector(d1, L * 0.42 + 0.01);
-    const p2 = p1.clone().addScaledVector(d2, L * 0.33);
-    const p3 = p2.clone().addScaledVector(d3, L * 0.25);
-    const tip = p3.clone().addScaledVector(d3, w * 0.8);       // a blunt, rounded end
-    for (const q of [p1, p2, p3, tip]) q.y = Math.max(q.y, w * 0.8);      // the lowest ones lie on the mud, not in it
-    const g = tubeAlong([p0, p1, p2, p3, tip], (t) => w * (t < 0.99 ? 1 - 0.16 * t : 0.03), 5, false, true);
-    parts.push(paintAlong(g, 5, [[0, 0xe8b4a6], [0.45, 0xf4d0c4], [1, tips[Math.floor(r() * 3)]]]));
+    const L = (0.03 + 0.03 * r()) * (0.55 + 0.45 * rho);       // short round the mouth, longest at the rim
+    const w = 0.0058 + 0.002 * r(), floor = w * 0.85;
+    // where its tip ends up pointing: the inner ones flop over whichever way, the rim ones hang
+    const flop = r() * Math.PI * 2;
+    const end = out.clone().addScaledVector(V(Math.cos(flop), 0, Math.sin(flop)), 0.8 * (1 - rho))
+      .addScaledVector(side, (r() - 0.5) * 0.7).addScaledVector(down, 0.35 + 2.3 * rho * rho).normalize();
+    const pts = [p0], dir = out.clone();
+    let p = p0.clone().addScaledVector(out, 0.012), lying = false;       // the root is inside the mound
+    pts.push(p.clone());
+    for (let k = 1; k <= SEG - 1; k++) {
+      if (lying) dir.set(dir.x + away.x * 0.6, 0, dir.z + away.z * 0.6).normalize();     // the mud turns it outward
+      else dir.copy(out).lerp(end, k / (SEG - 1)).normalize();              // one even curve, no knuckle near the tip
+      p = p.clone().addScaledVector(dir, L / (SEG - 1));
+      if (p.y < floor) { p.y = floor; lying = true; }
+      pts.push(p);
+    }
+    if (lying) dir.y = Math.max(dir.y, 0);
+    pts.push(p.clone().addScaledVector(dir, w * 0.7), p.clone().addScaledVector(dir, w));
+    for (const q of pts) if (q !== p0) q.y = Math.max(q.y, floor * 0.9);
+    const g = tubeAlong(pts, (t) => w * girth[Math.round(t * (pts.length - 1))], 5, false, true);
+    const root = roots[Math.floor(r() * 3)], tip = tips[Math.floor(r() * 3)];
+    parts.push(paintAlong(g, 5, [[0, root], [0.3, root], [0.72, tip], [1, tip]]));
   }
   return merge(parts);
 }
