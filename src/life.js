@@ -165,10 +165,11 @@ const JELLY_VERT = /* glsl */ `
 attribute vec3 aAnim;
 attribute float aHang;      // metres up to the point a hanging part grows from; 0 for everything else
 uniform float uTime, uPhase, uPulse, uSway;
-varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL;
+varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL, vRest;
 varying float vViewZ, vKind, vBeat, vRow;
 void main() {
   vec3 p = position;
+  vRest = position;      // where this is on the animal at rest: what is stuck to it stays put as it moves
   float beat = sin(uTime * uPulse + uPhase);
   float sq = 1.0 - aAnim.x * (0.15 * beat + 0.05);
   p.xz *= sq;
@@ -195,10 +196,11 @@ const JELLY_FRAG = /* glsl */ `
 precision highp float;
 uniform float uTime, uOpacity, uGlow, uPhase, uExpose;
 uniform vec3 uGlowCol, uHollow;
-varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL;
+varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL, vRest;
 varying float vViewZ, vKind, vBeat, vRow;
 ${LAMP_GLSL}
 ${DEPTH_GLSL}
+${NOISE3_GLSL}
 vec3 rainbow(float t) { return 0.5 + 0.5 * cos(6.28318 * (t + vec3(0.0, 0.33, 0.67))); }
 void main() {
   if (vViewZ < sceneViewZ()) discard;
@@ -266,11 +268,39 @@ void main() {
     col = vCol * e * (0.14 + 0.42 * ndv + 0.26 * fres) + e * wet * 0.012;
     a = 0.97;
   }
-  if (vKind > 6.5) {
+  if (vKind > 6.5 && vKind < 7.5) {
     // the lining of a hollow: seen only from inside it, and dull
     if (dot(n, v) > 0.0) discard;
     col = vCol * e * (0.12 + 0.3 * ndv);
     a = 0.97;
+  }
+  if (vKind > 7.5) {
+    // A veil of mucus. It has no skin to shine and no clean edge: it shows as cloud where the stuff lies
+    // thick, as threads where it has been pulled into strings, and by the snow that has stuck to it,
+    // which is what a house is for. All of it is worked out from where the point is on the veil, so it
+    // is as fine at arm's length as from across the beam.
+    vec3 q = vRest;
+    float fw = length(fwidth(q));      // metres of veil to a pixel
+    float lie = 0.6 * mNoise3(q * 4.0 + 11.0) + 0.4 * mNoise3(q * 11.0 + 3.0);      // where it lies thick
+    float cloud = smoothstep(0.4, 0.82, lie);
+    float pull = mNoise3(vec3(q.x * 13.0, q.y * 4.5, q.z * 13.0) + 5.0) + 0.3 * mNoise3(q * 34.0);
+    float thread = (1.0 - smoothstep(0.0, 0.03 + fw * 22.0, abs(pull - 0.66))) * clamp(1.6 - fw * 110.0, 0.25, 1.0);
+    float veil = (0.03 + 0.4 * cloud + 0.55 * thread * (0.3 + 0.7 * cloud)) * (0.3 + 2.2 * vCol.b);
+    // flecks of snow of every size up to a few millimetres, each where it happened to land, most of
+    // them where the mucus is thickest; and here and there a clot of them
+    vec3 g1 = q * 60.0, c1 = floor(g1), g2 = q * 19.0 + 9.0, c2 = floor(g2);
+    float h1 = mHash3(c1 + 17.0), h2 = mHash3(c1 + 41.0), h3 = mHash3(c1 + 73.0);
+    float rad = 0.07 + 0.2 * h2 * h2;
+    float fleck = step(0.9 - 0.22 * cloud, h1) * (0.35 + 0.65 * h3) * clamp(rad / (fw * 60.0), 0.0, 1.0)
+      * (1.0 - smoothstep(rad * 0.4, rad + fw * 60.0, length(fract(g1) - 0.5 - 0.5 * (vec3(h2, h3, fract(h1 * 7.3)) - 0.5))));
+    float k2 = mHash3(c2 + 5.0);
+    float clot = step(0.9, k2) * (1.0 - smoothstep(0.04, 0.3, length(fract(g2) - 0.5 - 0.3 * (vec3(fract(k2 * 5.1), fract(k2 * 9.7), fract(k2 * 13.3)) - 0.5))));
+    float stuck = fleck + 0.6 * clot * (0.4 + 0.6 * mNoise3(q * 150.0));
+    // It is a loose web, not a film: where the eye skims it there is a little more of it in the way, and
+    // then it frays out into the water with no outline at all
+    float along = (1.0 + 0.6 * fres) * (1.0 - 0.9 * smoothstep(0.4, 0.95, fres));
+    col = vec3(0.62, 0.74, 0.8) * e * (0.13 * veil + 0.13 * stuck) * along;
+    a = clamp((0.3 * veil + 0.5 * stuck) * along, 0.0, 0.9);
   }
   float own = uGlow * (0.25 + fres);
   if (vKind > 1.5 && vKind < 2.5) own += 0.5 * (0.6 + 0.4 * vBeat);      // light organs that are always lit

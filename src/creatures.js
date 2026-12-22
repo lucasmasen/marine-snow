@@ -2061,19 +2061,21 @@ export function vampireSquid() {
 export function larvaceanHouse() {
   const parts = [];
   // the outer house: a sagging veil of mucus, thin as breath in places and clotted in others
-  const outer = new THREE.IcosahedronGeometry(0.5, 6);
-  roughen(outer, 0.2, 1.1, noise3);
+  const outer = new THREE.IcosahedronGeometry(0.5, 8);
+  roughen(outer, 0.3, 1.1, noise3);
+  roughen(outer, 0.07, 3.7, noise3);      // slack folds in it: a house is a bag, not a bubble
+  outer.scale(1.12, 0.86, 0.98);          // and it sags under its own load
   const op = outer.attributes.position, on = outer.attributes.normal, oc = new Float32Array(op.count * 3);
   const n01 = (x, y, z) => Math.min(1, Math.max(0, 0.5 + 0.72 * noise3(x, y, z)));
   for (let i = 0; i < op.count; i++) {
     const x = op.getX(i), y = op.getY(i), z = op.getZ(i), l = Math.hypot(x, y, z) || 1;
     on.setXYZ(i, x / l, y / l, z / l);          // an icosphere's own normals are one per face, which shows as facets
     const wide = n01(x * 3.1 + 4, y * 3.1, z * 3.1), clot = n01(x * 11, y * 11 + 2, z * 11);
-    const k = 0.05 + 0.5 * wide * wide + 0.45 * clot * clot * clot;
+    const k = 0.05 + 0.5 * wide * wide + 0.45 * clot * clot * clot;      // how much mucus there is here: the material draws the rest
     oc[i * 3] = 0.21 * k; oc[i * 3 + 1] = 0.32 * k; oc[i * 3 + 2] = 0.39 * k;
   }
   outer.setAttribute('color', new THREE.BufferAttribute(oc, 3));
-  parts.push(hang(anim(outer, () => [0.03, 0.05])));
+  parts.push(hang(anim(outer, () => [0.03, 0.05, 8])));
 
   // the inner house is the filter, about two hands wide: a plump lobe each side of the tail, like a pair of
   // lungs, pleated into fine ribs that sweep out from the middle. The pleats are what catch the light
