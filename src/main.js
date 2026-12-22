@@ -7,7 +7,7 @@ import { Terrain, terrainMaterial, setStains } from './terrain.js';
 import { createSnow } from './snow.js';
 import { createBubbles } from './bubbles.js';
 import { createSilt } from './silt.js';
-import { orbitElevation } from './camera.js';
+import { orbitElevation, flashFor, flashStop } from './camera.js';
 import { buildSub } from './submodel.js';
 import { loadGrid, Seabed } from './bathy.js';
 import * as ocean from './ocean.js';
@@ -277,7 +277,8 @@ function onSubEvent(e) {
 // corner of the sample basket, outside the sphere and clear of everything the pilot has to look past. It
 // turns to whatever is in the brackets and zooms until that fills the picture. What it cannot do that for
 // (something abeam or behind it, or hidden from down there) is taken through the window instead, and what is
-// too big to fill a picture (the container, the wall) is taken wide, as the middle of the window. Gives back
+// too big to fill a picture (the container, the wall) is taken wide, as the middle of the window. Under the
+// lamps the still camera fires its flash (camera.js); a picture through the window is by the lamps alone. Gives back
 // the picture, null if one could not be kept, or false if neither had a clear line to the subject: the pilot's
 // brackets do not know what stands in the way, and a picture of the sub's own hull is not a photograph of a crab.
 const thumbCanvas = document.createElement('canvas');
@@ -286,11 +287,11 @@ const stillCam = new THREE.PerspectiveCamera(30, 1, 0.08, 3000);
 // per kind: how far above the point it is listed at its middle is, and how much of it to frame (both in radii)
 const STILL = {
   seapen: [0.85, 0.75], thorny: [0.1, 0.55], crab: [0, 0.9], pompom: [0.25, 0.85], seapig: [0.3, 0.95],
-  nettle: [-0.9, 1.5], nanomia: [-0.35, 0.55], comb: [0, 0.55], helmet: [-0.15, 0.7], atolla: [-0.2, 0.8], vampire: [0, 0.75],
+  nettle: [-0.9, 1.5], nanomia: [-0.35, 0.55], comb: [0.4, 0.55], helmet: [-0.15, 0.7], atolla: [-0.2, 0.8], vampire: [0, 0.75],
   rattail: [0, 0.62],
 };
 const FILL = 0.7;                      // how much of the picture's height the subject spans
-const STOP = 0.6;                      // the still camera's exposure under the lamps, against the eye's
+const _flashAt = new THREE.Vector3();
 const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sf = new THREE.Vector3(), _sh = new THREE.Vector3();
 const _sray = new THREE.Ray(), _sinv = new THREE.Matrix4();
 function takeStill(hit, view) {
@@ -321,9 +322,25 @@ function takeStill(hit, view) {
     stillCam.updateProjectionMatrix();
     stillCam.updateMatrixWorld(true);
     su.uPx.value = ph / (2 * t);
-    // exposed for the subject, a stop or so under what the eye has settled on for the whole lit seabed
-    if (G.model._level > 0.15) { renderer.exposureBias = bias * STOP; W.uExpose.value = ue * STOP; }
-    renderer.render(scene, postScene, stillCam, { ...view, port: 0, flash: 0 }, 0);
+    const lamps = G.model._level > 0.15;
+    let exposed = 0;
+    if (lamps) {
+      _flashAt.copy(G.model.flash).applyMatrix4(root);
+      // the water takes its share of the flash on the way out and again on the way back
+      const { expose, power } = flashFor(renderer.exposure * bias, _flashAt.distanceTo(_sd.set(tx, ty, tz)), d, W.uExt.value.y);
+      // wide enough to light the whole picture from where the flash sits, corner to corner and a little over
+      G.model.flashOn(_sd, Math.min(0.95, Math.max(0.14, Math.atan(t * 2.04) * 1.25 + 0.04)), power);
+      renderer.exposureBias = expose / renderer.exposure; W.uExpose.value = expose;
+      exposed = expose;
+    }
+    const sv = { ...view, port: 0, flash: 0, meter: lamps ? 0.4 : 0 };
+    renderer.render(scene, postScene, stillCam, sv, 0);
+    if (lamps) {
+      G.model.flashOff();
+      // then it meters its own picture, and stops down for one that came out too bright
+      const down = flashStop(renderer.centreLum, exposed);
+      if (down > 1) { renderer.exposureBias /= down; renderer.present(sv); }
+    }
     renderer.exposureBias = bias; W.uExpose.value = ue;
     // the pilot sits higher than this camera: what is plain from the sphere can be behind a wall or a ledge from here
     taken = renderer.centreDistance() > d - margin;

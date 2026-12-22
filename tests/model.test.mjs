@@ -17,9 +17,10 @@ import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 import { SiltSim } from '../src/silt.js';
 import { profileScale } from '../src/screens.js';
 import { siltDepth } from '../src/targets.js';
-import { orbitElevation } from '../src/camera.js';
+import { orbitElevation, FLASH, flashFor, flashStop } from '../src/camera.js';
 import * as THREE from '../vendor/three.module.js';
-import { bakeWear } from '../src/submodel.js';
+import { bakeWear, buildSub, LAMPS, FLASH_POS } from '../src/submodel.js';
+import { W } from '../src/water.js';
 import { combJelly } from '../src/creatures.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
@@ -546,4 +547,92 @@ test('the comb jelly is a solid body of dyed jelly, and the jelly shader has a w
   // back to a thick bell, which is the red capsule this replaced
   const shader = readFileSync(path.join(DATA, '..', 'src', 'life.js'), 'utf8');
   assert.match(shader, /if \(vKind > 5\.3 && vKind < 5\.5\)/);
+});
+
+test('the flash puts the same light on a crab at one metre and a fish at five, and does not burn out a picture in daylight', () => {
+  const loss = 0.1;
+  // what comes back to the lens from the flash: out through the water, off the subject, back, and through the exposure
+  const seen = (eye, far, back) => {
+    const { expose, power } = flashFor(eye, far, back, loss);
+    return (power / (far * far)) * Math.exp(-loss * (far + back)) * expose;
+  };
+  // in the dark, with the eye wide open: the same at any distance within reach, and whatever the eye had settled on
+  for (const eye of [2, 5, 14]) for (const d of [0.6, 1, 3, 5, FLASH.reach]) near(seen(eye, d, d), FLASH.light * FLASH.expose, 1e-9, `eye ${eye} at ${d} m:`);
+  assert.ok(seen(14, 12, 12) < 0.25 * seen(14, 5, 5), 'past its reach the subject falls away into the dark');
+  // the picture is exposed as it would have been without a flash, so what the flash misses is no darker than it was
+  assert.equal(flashFor(2, 3, 3, loss).expose, 2 * FLASH.stop);
+  assert.equal(flashFor(100, 3, 3, loss).expose, FLASH.expose * FLASH.open, 'but it only opens up so far');
+  // the wider the exposure, the weaker it fires
+  assert.ok(flashFor(5, 3, 3, loss).power < flashFor(2, 3, 3, loss).power);
+  // in daylight near the surface the eye is stopped right down, and the picture stays exposed for the daylight:
+  // the flash cannot make that up (it has a top power), so it is a touch of fill and nothing more
+  const day = flashFor(0.03, 3, 3, loss);
+  assert.equal(day.expose, 0.03 * FLASH.stop);
+  near(day.power, FLASH.boost * flashFor(1 / FLASH.stop, 3, 3, loss).power, 1e-9, 'top power:');
+  assert.ok(seen(0.03, 3, 3) < 0.05 * FLASH.light, 'fill, not a second sun');
+
+  // after the flash it meters the subject and stops down for what came out too bright, by a stop at most
+  assert.equal(flashStop(FLASH.hot * 0.5, 1), 1, 'a dim reading is left alone: it never opens up on one');
+  assert.equal(flashStop(0, 3), 1, 'black water with a jelly in it reads as nothing, and is left alone');
+  assert.equal(flashStop(FLASH.hot, 1), 1, 'on the mark');
+  near(flashStop(FLASH.hot * 1.5, 1), 1.5, 1e-9);
+  near(flashStop(FLASH.hot * 0.5, 3), 1.5, 1e-9, 'the reading counts through the exposure:');
+  assert.equal(flashStop(FLASH.hot * 9, 1), 2, 'no more than a stop');
+});
+
+test('the flash borrows the spot lamp for one picture and hands it back exactly as it was', () => {
+  // the sub's decals are drawn on a canvas: out of a browser, a canvas that draws nothing will do
+  const ctx = new Proxy({}, {
+    get: (t, k) => (k in t ? t[k] : k === 'measureText' ? () => ({ width: 10 })
+      : k === 'getImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) })
+        : /Gradient$/.test(String(k)) ? () => ({ addColorStop() {} }) : () => {}),
+    set: (t, k, v) => { t[k] = v; return true; },
+  });
+  const had = globalThis.document;
+  globalThis.document = { createElement: () => ({ width: 0, height: 0, style: {}, getContext: () => ctx }) };
+  let sub;
+  try { sub = buildSub(); } finally { if (had === undefined) delete globalThis.document; else globalThis.document = had; }
+
+  // it sits on the camera's own side of the sub, up by the flood and well away from the lens
+  assert.deepEqual(sub.flash.toArray(), FLASH_POS);
+  assert.ok(sub.flash.x > 0 && sub.still.x > 0, 'starboard, like the camera: the arm is folded to port');
+  assert.ok(sub.flash.distanceTo(sub.still) > 1.2, 'a flash beside the lens lights the snow and flattens the subject');
+  assert.ok(sub.flash.y > sub.still.y + 1 && sub.flash.y < LAMPS[1].pos[1], 'above the lens, under the flood');
+
+  sub.root.position.set(40, -880, -12); sub.root.rotation.set(0.05, 2.2, -0.03);
+  for (let i = 0; i < 30; i++) sub.updateLamps(2, 0.1);
+  const lights = []; sub.root.traverse((o) => { if (o.isSpotLight) lights.push(o); });
+  assert.equal(lights.length, LAMPS.length, 'the flash is not a fourth light: the shaders are built for three');
+  const spot = lights[2];
+  const state = () => JSON.stringify([
+    lights.map((L) => [L.position.toArray(), L.target.position.toArray(), L.intensity, L.angle, L.penumbra, L.color.toArray(), L.visible]),
+    W.uLampPos.value.map((v) => v.toArray()), W.uLampDir.value.map((v) => v.toArray()), W.uLampCol.value.map((v) => v.toArray()),
+    W.uLampCone.value.map((v) => v.toArray()), [...W.uLampBack.value],
+  ]);
+  const before = state(), others = () => JSON.stringify([0, 1].map((i) => [W.uLampPos.value[i].toArray(), W.uLampCol.value[i].toArray(), lights[i].intensity]));
+  const floods = others();
+  assert.ok(spot.intensity > 30, 'the spot is lit to begin with');
+
+  const target = new THREE.Vector3(43, -882.5, -15), at = sub.flash.clone().applyMatrix4(sub.root.matrixWorld);
+  sub.flashOn(target, 0.3, 55);
+  assert.notEqual(state(), before);
+  assert.equal(others(), floods, 'the floods burn on through the picture');
+  near(W.uLampPos.value[2].distanceTo(at), 0, 1e-9, 'the water is lit from where the flash is:');
+  near(W.uLampDir.value[2].angleTo(target.clone().sub(at)), 0, 1e-6, 'toward the subject:');
+  assert.equal(spot.intensity, 55);
+  near(W.uLampCol.value[2].y, 55 * 0.985, 1e-9, 'at its power:');
+  near(spot.angle, 0.3, 1e-12);
+  near(W.uLampCone.value[2].x, Math.cos(0.3), 1e-12, 'and no wider than it is opened:');
+  near(spot.getWorldPosition(new THREE.Vector3()).distanceTo(at), 0, 1e-9, 'the light itself is there too:');
+  near(spot.target.getWorldPosition(new THREE.Vector3()).distanceTo(target), 0, 1e-6, 'aimed at the subject:');
+
+  // a second picture before the first is cleared away must not lose the lamp for good
+  sub.flashOn(new THREE.Vector3(38, -883, -9), 0.6, 9);
+  sub.flashOff();
+  assert.equal(state(), before, 'every setting of the lamp and of the water it lights is back');
+  sub.flashOff();
+  assert.equal(state(), before, 'and clearing away twice does no harm');
+  // the lamps carry on as before
+  sub.updateLamps(2, 0.1);
+  assert.equal(state(), before);
 });

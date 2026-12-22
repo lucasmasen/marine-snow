@@ -17,6 +17,9 @@ export const LAMPS = [
   { name: 'spot', pos: [1.42, 0.0, -1.2], yaw: -6.5, pitch: -7.5, angle: 15, penumbra: 0.6, kcd: 34, shadow: true },
 ];
 const LAMP_COLOR = new THREE.Color(1.0, 0.975, 0.94);
+// The still camera's flash head, in the sub's own frame, and which lamp's light stands in for it when it fires.
+export const FLASH_POS = [1.0, 0.98, -1.6];
+const FLASH_LAMP = 2, FLASH_COLOR = new THREE.Color(0.97, 0.985, 1.0), FLASH_SOFT = 0.55;
 const LEVELS = [0, 0.3, 1];
 
 function tube(a, b, r, mat, seg = 10) {
@@ -985,6 +988,21 @@ export function buildSub() {
     ext.add(port);
     lamps.push({ def: L, light, glass, port, pos, dir, level: 0 });
   });
+  // The still camera's flash: a xenon tube behind a square window, in a housing on a bracket under the
+  // starboard flood. It is a long way from the lens on purpose. A flash beside a lens lights every speck of
+  // marine snow between the camera and its subject, and lights the subject flat; from up here it throws
+  // shadows to read a shape by, and the snow it lights is mostly out of the picture. It is on the camera's
+  // own side of the sub because the arm is folded on the other, and would throw its shadow across the picture.
+  {
+    const fp = new THREE.Vector3(...FLASH_POS), fd = new THREE.Vector3(-0.1, -0.42, -1).normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), fd);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.075, 0.13), dark);
+    body.position.copy(fp).addScaledVector(fd, -0.07); body.quaternion.copy(q);
+    // the window is a frosted diffuser: pale, and the one thing about the housing that says what it is
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(0.085, 0.05).rotateY(Math.PI), lit({ color: 0xc4ccce, roughness: 0.32, metalness: 0 }));
+    win.position.copy(fp).addScaledVector(fd, -0.004); win.quaternion.copy(q);
+    ext.add(body, win, tube([fp.x, fp.y + 0.02, fp.z + 0.1], [LAMPS[1].pos[0] - 0.02, LAMPS[1].pos[1] - 0.06, LAMPS[1].pos[2] + 0.1], 0.012, frame));
+  }
 
   // --- pressure sphere and crew ---
   const sphereC = new THREE.Vector3(...BALL_C);
@@ -1133,6 +1151,7 @@ export function buildSub() {
     eye: new THREE.Vector3(0, 0.26, -0.72),        // pilot's eye point
     ball: sphereC.clone(), ballR: BALL_R,          // the pressure sphere: sea outside it, cabin air inside
     still: new THREE.Vector3(0.70, -0.595, -2.2),   // the still camera's lens, on its post beside the basket
+    flash: new THREE.Vector3(...FLASH_POS),         // and its flash, up under the starboard flood
     vents,
     // the sample basket and what stands in it, as a box: its mesh floor lets light through but not a clear picture
     basket: new THREE.Box3(new THREE.Vector3(-0.42, -1.1, -2.27), new THREE.Vector3(0.72, -0.78, -1.63)),
@@ -1166,6 +1185,40 @@ export function buildSub() {
       });
       if (api.warmFrames > 0) api.warmFrames--;
       screen.material.color.setRGB(0.012, 0.03, 0.035);
+    },
+
+    // Fire the still camera's flash for the picture about to be drawn: at `target` (a point in the world),
+    // opened to `half` radians either side, with `power` in the lamps' own units (kilocandela). The game has
+    // three lit lamps and a set of shaders built for three, so for that one picture the spot lamp's light
+    // stands in for the flash, and the spot itself is missing from the photograph. flashOff() puts it back.
+    flashOn(target, half, power) {
+      const i = FLASH_LAMP, L = lamps[i].light;
+      root.updateWorldMatrix(true, false);
+      if (!api._flash) {
+        api._flash = {
+          pos: L.position.clone(), aim: L.target.position.clone(), intensity: L.intensity, angle: L.angle, penumbra: L.penumbra, color: L.color.clone(),
+          uPos: W.uLampPos.value[i].clone(), uDir: W.uLampDir.value[i].clone(), uCol: W.uLampCol.value[i].clone(), uCone: W.uLampCone.value[i].clone(), uBack: W.uLampBack.value[i],
+        };
+      }
+      L.position.copy(api.flash);
+      L.target.position.copy(target).applyMatrix4(new THREE.Matrix4().copy(root.matrixWorld).invert());
+      L.intensity = power; L.angle = half; L.penumbra = FLASH_SOFT; L.color.copy(FLASH_COLOR);
+      L.updateMatrixWorld(true); L.target.updateMatrixWorld(true);
+      W.uLampPos.value[i].copy(api.flash).applyMatrix4(root.matrixWorld);
+      W.uLampDir.value[i].copy(target).sub(W.uLampPos.value[i]).normalize();
+      W.uLampCol.value[i].set(FLASH_COLOR.r, FLASH_COLOR.g, FLASH_COLOR.b).multiplyScalar(power);
+      W.uLampCone.value[i].set(Math.cos(half), Math.cos(half * (1 - FLASH_SOFT)));
+      W.uLampBack.value[i] = 0.05 / Math.tan(half);
+    },
+    flashOff() {
+      const f = api._flash, i = FLASH_LAMP, L = lamps[i].light;
+      if (!f) return;
+      api._flash = null;
+      L.position.copy(f.pos); L.target.position.copy(f.aim);
+      L.intensity = f.intensity; L.angle = f.angle; L.penumbra = f.penumbra; L.color.copy(f.color);
+      L.updateMatrixWorld(true); L.target.updateMatrixWorld(true);
+      W.uLampPos.value[i].copy(f.uPos); W.uLampDir.value[i].copy(f.uDir); W.uLampCol.value[i].copy(f.uCol); W.uLampCone.value[i].copy(f.uCone);
+      W.uLampBack.value[i] = f.uBack;
     },
 
     spinProps(thr, dt) {

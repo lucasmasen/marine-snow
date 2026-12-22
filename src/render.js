@@ -92,6 +92,7 @@ export class Renderer {
     this.maxExposure = 9000;
     this.keyMax = 1;              // lamp-lit scenes are held darker than daylight ones      // eyes used to lamp light do not open all the way up
     this.meterLum = 1;
+    this.centreLum = 0;           // how bright the subject of the last metered picture was (meterCentre)
     this.frame = 0;
     this.steps = 8;
     this.sceneRT = null; this.fogRT = null; this.bloomRT = [];
@@ -201,7 +202,8 @@ export class Renderer {
       this.down.render(gl, dst);
       src = dst;
     }
-    if (this.frame % 4 === 0) this.measure(dt * 4);
+    if (view.meter) this.centreLum = this.meterCentre(view.meter);
+    else if (this.frame % 4 === 0) this.measure(dt * 4);
     gl.autoClear = false;
     for (let i = BLOOM_LEVELS - 1; i > 0; i--) {
       const s = this.bloomRT[i], d = this.bloomRT[i - 1];
@@ -210,8 +212,13 @@ export class Renderer {
       this.up.render(gl, d);
     }
     gl.autoClear = true;
+    this.present(view);
+  }
 
-    const cu = this.composite.uniforms;
+  // Put the frame just drawn on the glass, at the exposure as it stands now. A camera that has metered its
+  // own picture calls this a second time with the exposure it settled on: the picture need not be drawn twice.
+  present(view) {
+    const gl = this.gl, cu = this.composite.uniforms;
     cu.tColor.value = this.fogRT.texture;
     cu.tBloom.value = this.bloomRT[0].texture;
     cu.uExposure.value = this.exposure * this.exposureBias;
@@ -234,6 +241,22 @@ export class Renderer {
     gl.readRenderTargetPixels(this.probeRT, 0, 0, 1, 1, this.probeBuf);
     gl.setRenderTarget(null);
     return ((this.probeBuf[0] * 256 + this.probeBuf[1]) / 65535) * 64;
+  }
+
+  // How bright the subject of the frame being drawn is, the way a camera meters for a flash: the middle of the
+  // picture (`part` of its width and of its height), and the bright end of that, since the subject is what
+  // the light fell on and the water behind it is black. In the scene's own linear units, before any exposure.
+  meterCentre(part) {
+    const gl = this.gl;
+    this.meter.uniforms.tSrc.value = this.bloomRT[2].texture;
+    this.meter.render(gl, this.meterRT);
+    gl.readRenderTargetPixels(this.meterRT, 0, 0, METER_W, METER_H, this.meterBuf);
+    const b = this.meterBuf, v = this.meterVals;
+    const x0 = Math.floor(METER_W * (0.5 - part / 2)), x1 = Math.ceil(METER_W * (0.5 + part / 2));
+    const y0 = Math.floor(METER_H * (0.5 - part / 2)), y1 = Math.ceil(METER_H * (0.5 + part / 2));
+    let n = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * METER_W + x) * 4; v[n++] = (b[i] + b[i + 1] / 255) / 255 * 40 - 24; }
+    return Math.pow(2, v.subarray(0, n).sort()[Math.floor(n * 0.9)]);
   }
 
   // Read a tiny copy of the frame and move the exposure toward what the eye would settle on.
