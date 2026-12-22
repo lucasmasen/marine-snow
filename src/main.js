@@ -476,7 +476,10 @@ function tick(dt) {
   W.uCaus.value.set(SUN_W.x / SUN_W.y, SUN_W.z / SUN_W.y, W.uTime.value, Math.max(0, 1 - depth / 45));
 
   G.model.updateLamps(s.lights, dt, s.battery > 0);
-  renderer.maxExposure = G.model._level > 0.02 ? Math.min(9000, 30 / G.model._level) : 9000;
+  // How far the eye opens up with the lamps on. The lamps light a pool some ten metres across, and past
+  // it the sea is black. An eye that opened further (it went to 30) turned the faint glow of the beams
+  // in empty water into a grey fog over half the view, and lit the mud twenty metres off like a car park.
+  renderer.maxExposure = G.model._level > 0.02 ? Math.min(9000, 14 / G.model._level) : 9000;
   G.model.spinProps({ fwd: s.thrF, yaw: s.thrY, vert: s.thrV, side: s.thrS }, dt);
   G.model.setWeights(s.descentWeights, s.ascentWeights);
 
