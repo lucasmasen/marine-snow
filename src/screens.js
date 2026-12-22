@@ -55,6 +55,14 @@ export class Screens {
     s.append(el('h1', '', r.site.name));
     const how = r.entry.surfaced ? 'Back on the surface.' : (r.endDepth > 5 ? `You ended the dive ${metres(r.endDepth)} metres down.` : 'You ended the dive at the surface.');
     s.append(el('p', 'lede', `${how} ${r.entry.complete ? 'Every task done.' : `${r.tasks.filter((t) => t.done).length} of ${r.tasks.length} tasks done.`}`));
+    // which ones: a count alone leaves the pilot guessing what the next dive is for
+    const list = el('ul', 'checks');
+    for (const t of r.tasks) {
+      const li = el('li', t.done ? 'done' : '');
+      li.append(el('span', 'state', t.done ? 'Done: ' : 'Not done: '), document.createTextNode(t.text));
+      list.append(li);
+    }
+    s.append(list);
     const stats = el('div', 'stats');
     const mins = Math.round(r.duration / 60), h = Math.floor(mins / 60), m = mins % 60;      // round first: never '1 h 60 min'
     const stat = (v, label) => { const d = el('div'); d.append(el('b', '', v), document.createTextNode(label)); stats.append(d); };
