@@ -85,15 +85,6 @@ ${LAMP_GLSL}
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566371 * pow(1.0 + g2 - 2.0 * g * c, 1.5)); }
 
-float caustic(vec2 p, float t) {
-  vec2 q = p * 0.42;
-  float v = sin(q.x * 1.7 + t * 0.8 + sin(q.y * 1.3 + t * 0.5) * 1.5);
-  v += sin(q.y * 2.1 - t * 0.6 + sin(q.x * 1.1 - t * 0.4) * 1.7);
-  v += sin((q.x + q.y) * 1.3 + t * 0.7 + sin((q.x - q.y) * 0.9) * 1.2);
-  v = v / 3.0 * 0.5 + 0.5;
-  return v * v * v * 2.4;
-}
-
 // The stretch of a view ray that lies inside a lamp's cone: x = start, y = end (end < start = miss).
 vec2 coneSpan(vec3 co, vec3 d, vec3 A, float c, float tmax) {
   float dA = dot(d, A), cA = dot(co, A);
@@ -184,23 +175,43 @@ void main() {
     }
     acc += lc * sum * ((thB - thA) / (D * uSteps));
   }
-  // Sun shafts near the surface.
+  // Sun shafts near the surface. Waves focus the sunlight into sheets that hang in the water along
+  // the sun's direction. Each sheet pattern here is one sinusoid across the surface, and the light
+  // such a pattern adds along the eye's ray has an exact sum, so nothing is marched and nothing is
+  // noisy. A ray that runs along a sheet stays in its light; a ray that cuts across many sheets
+  // averages them away. That is why shafts fan out from the sun and fade to the side of it. (The
+  // first version stepped ten times along the ray through a pattern eight metres wide, and showed
+  // nothing at all.)
+  vec3 shafts = vec3(0.0);
   if (uRays > 0.0) {
-    float sunPhase = hg(dot(sunW, rd), 0.82) * 9.0;
-    float smax = min(dist, 45.0);
-    vec3 rays = vec3(0.0);
-    for (int i = 0; i < 10; i++) {
-      float f = (float(i) + j) / 10.0;
-      float t = smax * f * f;
-      float dt = smax * 2.0 * f / 10.0;
-      vec3 q = uCamPos + rd * t;
-      float d = max(-q.y, 0.0);
-      vec2 sp = q.xz + uSunDir.xz * (d / max(uSunDir.y, 0.25));
-      float c = caustic(sp, uTime) - 0.38;
-      rays += uEd * exp(uKd * min(q.y - uCamPos.y, -uCamPos.y)) * (c * exp(-d * 0.035)) * exp(-uExt * t) * dt;
+    float d0 = max(-uCamPos.y, 0.0);
+    vec2 slope = sunW.xz / sunW.y;
+    vec2 m = rd.xz - slope * rd.y;            // how fast the foot of the sunbeam through the ray's point slides over the surface
+    vec2 s0 = uCamPos.xz + slope * d0;
+    float sg = max(uExt.g - uKd.g * rd.y, 0.03);
+    float T = min(rd.y > 0.001 ? min(dist, d0 / rd.y) : dist, 80.0);
+    float eT = exp(-sg * T);
+    float sum = 0.0, wide = 0.0, kk = 1.6;
+    for (int i = 0; i < 20; i++) {
+      float fi = float(i);
+      float ang = fi * 2.399963 + 0.4 * sin(uTime * 0.17 + fi * 1.9);
+      vec2 kv = vec2(cos(ang), sin(ang)) * kk;
+      float kap = dot(kv, m);
+      float th = dot(kv, s0) + uTime * 0.6 * sqrt(9.81 * kk) + fi * 4.1;
+      float thT = th + kap * T;
+      float amp = pow(kk, -0.2) / (1.0 + 0.00025 * kk * kk * d0 * d0);      // fine shafts blur out first on the way down
+      amp *= 0.65 + 0.35 * sin(dot(vec2(-kv.y, kv.x), m) * (3.0 / kk) + fi * 2.3 + uTime * 0.3);      // no sheet is evenly lit along its length
+      float one = amp * ((sg * cos(th) - kap * sin(th)) - eT * (sg * cos(thT) - kap * sin(thT))) / (sg * sg + kap * kap);
+      one = max(one, 0.35 * one);      // focused light makes thin bright sheets with wide dim gaps between, not thin dark ones
+      sum += one;
+      wide += one / (1.0 + 0.1 * kk * kk);
+      kk *= 1.17;
     }
-    acc += rays * sunPhase * uRays * 0.05;
+    // toward the sun every shaft shows; to the side and behind, only the broad ones, and faintly
+    float side = 0.02 * uRays * smoothstep(-0.2, 0.6, dot(rd, sunW));      // on the sun's side of the sky they carry well off the glare
+    shafts = uScat * uEd * (((0.30 * glare + side) * sum + 0.012 * uRays * wide) * 0.6);
   }
+  col += shafts;
   col += max(acc, vec3(0.0)) * uScat;
   gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
 }

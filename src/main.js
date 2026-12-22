@@ -51,6 +51,13 @@ sun.position.copy(SUN_DIR);
 renderer.water.uniforms.uSunDir.value.copy(SUN_DIR);       // one sun: the glow and shafts under water follow the disc
 const SUN_W = new THREE.Vector3(SUN_DIR.x / 1.333, 0, SUN_DIR.z / 1.333);
 SUN_W.y = Math.sqrt(1 - SUN_W.x * SUN_W.x - SUN_W.z * SUN_W.z);
+// Put the sun at a compass bearing (radians, clockwise from north), keeping its height.
+function setSunBearing(az) {
+  SUN_DIR.set(0.4328 * Math.sin(az), 0.9, -0.4328 * Math.cos(az)).normalize();
+  renderer.water.uniforms.uSunDir.value.copy(SUN_DIR);
+  SUN_W.set(SUN_DIR.x / 1.333, 0, SUN_DIR.z / 1.333);
+  SUN_W.y = Math.sqrt(1 - SUN_W.x * SUN_W.x - SUN_W.z * SUN_W.z);
+}
 scene.add(hemi, sun, sun.target);
 
 const surface = new THREE.Mesh(
@@ -143,6 +150,7 @@ async function startDive(site, opts = {}) {
   G.terrain.onRemove = (c) => G.life.removeChunk(c);
   const sx = site.start.dx, sz = site.start.dz;
   const heading = Math.atan2(-sx, sz);       // face the target
+  setSunBearing(heading + 0.61);              // the sun ahead and to starboard, so its shafts cross the first view under water
   const s = G.sub = phys.createSub(sx, sz, heading);
   if (opts.atBottom) {
     s.mbt = 0; s.mbtTarget = 0; s.descentWeights = 0;
