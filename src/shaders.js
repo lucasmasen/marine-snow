@@ -565,11 +565,33 @@ alb *= 0.80 + 0.40 * vMat.y;
 // stained mud and bacterial mats: painted into the seabed itself so they follow every bump
 if (uStainN > 0) {
   float rag = tri(tRockA, vWPos * 0.83 + 5.1, tw).a + (tri(tRockA, vWPos * 3.1, tw).a - 0.5) * 0.5;
+  float matLump = -1.0, matTuft = 0.5, matThread = 0.5;
   for (int i = 0; i < 48; i++) {
     if (i >= uStainN) break;
     float r = length(vWPos.xz - uStain[i].xy) / uStain[i].z;
     if (r > 1.45) continue;
-    float k = (1.0 - smoothstep(0.45, 1.0, r + (rag - 0.62) * 0.75)) * uStainCol[i].a;
+    float edge = r + (rag - 0.62) * 0.75;
+    if (uStainCol[i].r > 0.3) {
+      // A bacterial mat is a felt of white threads lying on the mud, not a wash of paint. It is thick and
+      // chalky where the sulphide comes up, thins to a grey veil, and is torn into tufts and islands round
+      // its edge, with the dark mud showing through the gaps. Lumps a hand across, tufts a finger across
+      // and the threads themselves, each fading to its average once it is finer than a pixel. Worked out
+      // once, and only on ground that has a mat on it.
+      if (matLump < 0.0) {
+        matLump = mix(0.5, tNoise3(vWPos * 8.5 + 11.7), clamp(1.5 - grainFw * 10.0, 0.0, 1.0));
+        matTuft = mix(0.5, tNoise3(vWPos * 33.0 + 4.3), clamp(1.5 - grainFw * 40.0, 0.0, 1.0));
+        float th = tNoise3(vWPos * 95.0 + matLump * 6.0);
+        matThread = mix(0.5, 1.0 - abs(th * 2.0 - 1.0), clamp(1.5 - grainFw * 115.0, 0.0, 1.0));
+      }
+      float cover = 0.74 - edge + (matLump - 0.5) * 0.62 + (matTuft - 0.5) * 0.34;
+      float soft = 0.04 + grainFw * 8.0;       // the torn edge is sharp up close and no sharper than a pixel from far off, so it never glitters
+      float veil = smoothstep(-soft, soft, cover + 0.01 + (matThread - 0.5) * 0.07);
+      float thick = smoothstep(0.03, 0.42, cover);
+      vec3 felt = uStainCol[i].rgb * (0.62 + 0.42 * thick + 0.30 * (matThread - 0.5));
+      alb = mix(alb, felt, veil * (0.42 + 0.58 * thick) * uStainCol[i].a);
+      continue;
+    }
+    float k = (1.0 - smoothstep(0.45, 1.0, edge)) * uStainCol[i].a;
     alb = mix(alb, uStainCol[i].rgb * (0.55 + 0.9 * rag), k);
   }
 }

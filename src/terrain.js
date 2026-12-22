@@ -63,7 +63,7 @@ export function terrainMaterial(tex) {
       .replace('#include <roughnessmap_fragment>', SH.TERRAIN_FRAG_ROUGH)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + SH.TERRAIN_FRAG_NORMAL);
   };
-  hook.cacheKey = 'terrain-v4';
+  hook.cacheKey = 'terrain-v5';
   return waterize(mat, hook);
 }
 
