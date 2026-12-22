@@ -1526,18 +1526,96 @@ export function helmetJelly() {
   return merge(parts);
 }
 
+// Atolla, the deep-sea crown jelly. From the side it is a crown: a low domed centre, a deep groove
+// right round it, and outside the groove a ring of thick pads, with the edge of the bell cut into
+// small flaps below them. Twenty-two tentacles lie in the furrows between the pads and are held
+// out stiffly, not hung; one of them is several times longer than the rest and trails away. (The
+// first version was a smooth red lozenge with tentacles hanging straight down like a bead curtain.)
+// Parts are listed inside first, since the jelly shader draws in order.
 export function atolla() {
-  const r = rng(23), parts = [];
-  const disc = bell(0.075, 0.03, 26, 0, 0x8a1812, 0x4a0a08);
-  parts.push(disc);
-  const groove = new THREE.TorusGeometry(0.052, 0.006, 6, 26);
-  groove.rotateX(Math.PI / 2); groove.translate(0, 0.02, 0);
-  paint(groove, 0x2a0505);
-  parts.push(anim(groove, () => [0.5, 0]));
-  for (let i = 0; i < 22; i++) {
-    const a = (i / 22) * Math.PI * 2;
-    trail(parts, Math.cos(a) * 0.074, 0.002, Math.sin(a) * 0.074, i === 0 ? 0.95 : 0.14 + r() * 0.08, i === 0 ? 0.0032 : 0.0024, 0x8a2018, 0x5a0e0a, i, r, false);
+  const r = rng(23), parts = [], NT = 22, TAU = Math.PI * 2;
+  const c = new THREE.Color(), k1 = new THREE.Color(), hex = (h) => new THREE.Color(h);
+  const tint = (g, fn) => {
+    const p = g.attributes.position, arr = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) { fn(c, Math.hypot(p.getX(i), p.getZ(i)), Math.atan2(p.getZ(i), p.getX(i))); arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return g;
+  };
+  // The shader draws a skin only where its normal faces the eye, so each skin must know which way is out.
+  const face = (g, up) => {
+    g.computeVertexNormals();
+    const n = g.attributes.normal;
+    let sum = 0;
+    for (let i = 0; i < n.count; i++) sum += n.getY(i);
+    if ((sum > 0) !== up) for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
+    return g;
+  };
+  const squeeze = (rad) => 0.12 + 0.88 * sstep(0.044, 0.08, rad);      // the centre is stiff; the ring and the flaps do the swimming
+  const pad = (th) => 1 - Math.pow(1 - Math.abs(Math.sin((th * NT) / 2)), 3);      // 1 across a pad, 0 in the furrow between two
+  // the stomach: a dark lens under the dome
+  const gut = lathe([[0.001, 0.01], [0.018, 0.0102], [0.032, 0.0125], [0.0385, 0.017], [0.036, 0.022], [0.027, 0.0265], [0.014, 0.029], [0.001, 0.0297]], 28);
+  paint(gut, 0x2c0605, 0x520c09, 0.01, 0.03);
+  parts.push(anim(gut, () => [0.12, 0, 3]));
+  // the underside: the mouth in the middle, eight pale gonads round it, then the band of muscle that closes the bell
+  const MOUTH = hex(0x1c0403), FLOOR = hex(0x6a140e), GONAD = hex(0xc07a5c), MUSCLE = hex(0xa8452a), FOLD = hex(0x6e2416);
+  const under = face(lathe([[0.001, 0.0105], [0.012, 0.0105], [0.024, 0.0102], [0.03, 0.01], [0.036, 0.0096], [0.046, 0.0086], [0.056, 0.0072], [0.064, 0.0058], [0.0695, 0.0046]], 176), false);
+  tint(under, (c, rad, th) => {
+    c.copy(MOUTH).lerp(FLOOR, sstep(0.008, 0.017, rad));
+    c.lerp(GONAD, 0.55 * sstep(0.15, 0.75, Math.cos(th * 8)) * sstep(0.02, 0.025, rad) * (1 - sstep(0.034, 0.039, rad)));
+    k1.copy(FOLD).lerp(MUSCLE, 0.5 + 0.5 * Math.cos(th * 44));
+    c.lerp(k1, sstep(0.041, 0.046, rad) * (1 - 0.6 * sstep(0.062, 0.0695, rad)));
+  });
+  parts.push(anim(under, (x, y, z) => [squeeze(Math.hypot(x, z)), 0, 6]));
+  // the tentacles: out along a furrow, a little upward, then drooping toward the tip
+  const R0 = 0.053, Y0 = 0.019, ROOT = hex(0x761911), TIP = hex(0x4c0c08);
+  for (let i = 0; i < NT; i++) {
+    const a = (i / NT) * TAU, cx = Math.cos(a), cz = Math.sin(a), long = i === 4, pts = [];
+    const L = long ? 0.95 : 0.17 + r() * 0.09, rise = long ? 0.08 : -0.05 + r() * 0.6, droop = long ? 0.85 : 0.12 + r() * 0.62;
+    const reach = long ? 0.45 : 0.6 + r() * 0.35, bend = (r() - 0.5) * 0.12, N = long ? 24 : 10;
+    for (let k = 0; k <= N; k++) {
+      const t = k / N, rad = R0 + L * reach * (t - 0.32 * t * t), side = L * (bend * t * t + (long ? 0.035 * Math.sin(t * 5) : 0));
+      pts.push(V(cx * rad - cz * side, Y0 + L * (rise * t - droop * t * t), cz * rad + cx * side));
+    }
+    const g = tubeAlong(pts, (t) => (long ? 0.0036 : 0.0024) * (1 - 0.8 * t) + 0.0004, 5, false, true);
+    const n = g.attributes.position.count, col = new Float32Array(n * 3), an = new Float32Array(n * 3);
+    for (let v = 0; v < n; v++) {
+      const t = Math.floor(v / 5) / N;
+      c.copy(ROOT).lerp(TIP, t);
+      col.set([c.r, c.g, c.b], v * 3);
+      an.set(long ? [0.22 * (1 - t), Math.min(1, t * 1.3), 0] : [0.22 + 0.25 * t, Math.min(0.55, t * 0.6), 0], v * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('aAnim', new THREE.BufferAttribute(an, 3));
+    parts.push(g);
   }
+  // the edge of the bell, cut into forty-four thin flaps
+  const flaps = lathe([[0.0815, -0.0062], [0.0782, 0.0012], [0.0735, 0.0068], [0.0685, 0.0102]], 176);
+  const fp = flaps.attributes.position;
+  for (let i = 0; i < fp.count; i++) {
+    const x = fp.getX(i), z = fp.getZ(i), rad = Math.hypot(x, z);
+    const notch = sstep(0.07, 0.0815, rad) * (1 - Math.sqrt(Math.abs(Math.cos(Math.atan2(z, x) * NT)))), k = (rad - 0.0075 * notch) / rad;
+    fp.setXYZ(i, x * k, fp.getY(i) + 0.004 * notch, z * k);
+  }
+  flaps.computeVertexNormals();
+  const FLAP = hex(0x5e150e), EDGE = hex(0x8e2e1e);
+  tint(flaps, (c, rad) => c.copy(FLAP).lerp(EDGE, sstep(0.07, 0.082, rad)));
+  parts.push(anim(flaps, (x, y, z) => [squeeze(Math.hypot(x, z)), 0, 0]));
+  // the top: dome, groove, and the ring of pads
+  const top = lathe([[0.0695, 0.0098], [0.066, 0.0145], [0.061, 0.018], [0.056, 0.0185], [0.052, 0.015], [0.0492, 0.0098], [0.0468, 0.0135], [0.044, 0.0205], [0.039, 0.0262], [0.031, 0.0305], [0.021, 0.0332], [0.011, 0.0346], [0.001, 0.035]], 176);
+  const tp = top.attributes.position;
+  for (let i = 0; i < tp.count; i++) {
+    const x = tp.getX(i), z = tp.getZ(i), rad = Math.hypot(x, z);
+    tp.setY(i, tp.getY(i) + 0.0048 * sstep(0.0495, 0.0555, rad) * (1 - 0.75 * sstep(0.064, 0.0705, rad)) * pad(Math.atan2(z, x)));
+  }
+  face(top, true);
+  const DOME = hex(0x8e1a12), SHOULDER = hex(0x6a110c), GROOVE = hex(0x2a0605), PAD = hex(0xa62a1a), FURROW = hex(0x480b08);
+  tint(top, (c, rad, th) => {
+    c.copy(DOME).lerp(SHOULDER, sstep(0.02, 0.046, rad));
+    c.lerp(GROOVE, sstep(0.0445, 0.049, rad));
+    k1.copy(FURROW).lerp(PAD, pad(th));
+    c.lerp(k1, sstep(0.0492, 0.0545, rad));
+  });
+  parts.push(anim(top, (x, y, z) => [squeeze(Math.hypot(x, z)), 0, 5]));
   return merge(parts);
 }
 
