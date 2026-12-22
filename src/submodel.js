@@ -531,6 +531,7 @@ export function buildSub() {
   }
 
   // --- side pods: batteries and ballast ---
+  const vents = [];      // where the air leaves the ballast tanks when they flood: { p, out }, in the sub's own frame
   for (const sx of [-1, 1]) {
     // a painted tube with a domed cap at each end (a capsule's own texture coordinates squeeze the
     // whole tube into one sliver, so the paint would not sit on it)
@@ -544,6 +545,18 @@ export function buildSub() {
     pod.rotation.x = Math.PI / 2;
     pod.position.set(sx * 1.38, -0.5, 0.35);
     ext.add(pod);
+    // two vent valves along the top of each tank, set a little outboard so the air clears the struts
+    for (const z of [-0.6, 1.4]) {
+      const out = new THREE.Vector3(sx * 0.342, 0.94, 0);
+      const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.055, 0.04, 18), frame);
+      valve.position.set(sx * 1.38, -0.5, z).addScaledVector(out, 0.412);
+      valve.rotation.z = -sx * 20 * DEG;
+      const mouth = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.044, 14), dark);
+      mouth.position.copy(valve.position);
+      mouth.rotation.z = valve.rotation.z;
+      ext.add(valve, mouth);
+      vents.push({ p: new THREE.Vector3(sx * 1.38, -0.5, z).addScaledVector(out, 0.44), out });
+    }
     const batt = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.9, 6, 14), titanium);
     batt.rotation.x = Math.PI / 2;
     batt.position.set(sx * 0.98, -0.92, 0.5);
@@ -1035,6 +1048,7 @@ export function buildSub() {
     eye: new THREE.Vector3(0, 0.26, -0.72),        // pilot's eye point
     ball: sphereC.clone(), ballR: BALL_R,          // the pressure sphere: sea outside it, cabin air inside
     still: new THREE.Vector3(0.70, -0.595, -2.2),   // the still camera's lens, on its post beside the basket
+    vents,
     // the sample basket and what stands in it, as a box: its mesh floor lets light through but not a clear picture
     basket: new THREE.Box3(new THREE.Vector3(-0.42, -1.1, -2.27), new THREE.Vector3(0.72, -0.78, -1.63)),
     lampLevel: 0, _level: 0,

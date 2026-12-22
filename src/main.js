@@ -5,6 +5,7 @@ import { W, installWaterLighting } from './water.js';
 import { buildSeabedTextures } from './textures.js';
 import { Terrain, terrainMaterial, setStains } from './terrain.js';
 import { createSnow } from './snow.js';
+import { createBubbles } from './bubbles.js';
 import { buildSub } from './submodel.js';
 import { loadGrid, Seabed } from './bathy.js';
 import * as ocean from './ocean.js';
@@ -82,6 +83,8 @@ scene.add(surface);
 
 const snow = createSnow();
 postScene.add(snow);
+const bubbles = createBubbles(snow.material.uniforms.uHull);
+postScene.add(bubbles.points);
 
 const G = {
   state: 'loading', site: null, seabed: null, terrain: null, sub: null, model: null,
@@ -90,6 +93,7 @@ const G = {
   flow: new THREE.Vector3(), flash: 0, fade: 0,
 };
 window.__game = G;
+G.bubbles = bubbles;
 Object.assign(G, { renderer, camera, W, hud, screens, audio, book, settings });
 
 const keys = new Set();
@@ -158,6 +162,7 @@ async function startDive(site, opts = {}) {
   const heading = Math.atan2(-sx, sz);       // face the target
   setSunBearing(heading + 0.61);              // the sun ahead and to starboard, so its shafts cross the first view under water
   const s = G.sub = phys.createSub(sx, sz, heading);
+  bubbles.clear();
   if (opts.atBottom) {
     s.mbt = 0; s.mbtTarget = 0; s.descentWeights = 0;
     s.y = G.seabed.height(sx, sz) + phys.SUB.skid + 3.2;
@@ -410,15 +415,18 @@ const _lampWhite = [1, 1, 1];
 function tick(dt) {
   if (G.state !== 'dive') return;
   const s = G.sub;
+  let vented = 0;      // how much of a tankful of ballast air left in this tick
 
   if (G.paused) { input.fwd = input.side = input.vert = input.yaw = input.pump = 0; } else readInput();
   if (!G.paused) {
     G.warp = Math.min(G.warp, G.mission.maxWarp());
     const steps = G.warp;
+    const air = s.mbt;
     for (let i = 0; i < steps; i++) {
       phys.stepSub(s, input, dt, env);
       if (s.events.length) { for (const e of s.events) onSubEvent(e); s.events.length = 0; }
     }
+    vented = Math.max(0, air - s.mbt);
     G.time += dt * steps;
     current(phys.depthOf(s), _cur);
     G.flow.x += _cur[0] * dt * steps; G.flow.z += _cur[1] * dt * steps;
@@ -427,6 +435,7 @@ function tick(dt) {
   W.uTime.value = G.vtime || 0;
 
   placeCamera();
+  if (!G.paused) bubbles.update(dt * G.warp, vented, s.mbt, G.model.root.matrixWorld, G.model.vents);
   G.terrain.update(s.x, s.z, 4);
   _vel.set(s.vx, s.vy, s.vz);
   if (!G.paused) G.life.update(dt * Math.min(G.warp, 4), camera.position, _vel, G.model._level);

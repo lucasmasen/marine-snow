@@ -13,6 +13,7 @@ import {
 } from '../src/subphysics.js';
 
 import { ClimbGauge } from '../src/hud.js';
+import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -364,4 +365,38 @@ test('the rate-of-climb reading sits at zero while the sub bobs afloat, and foll
   for (let t = 0; t < 60; t += 1 / 30) { stepSub(d, {}, 1 / 30, flat); r = deep.read(d.t, d.y); }
   assert.ok(d.vy * 60 < -3, `the heavy sub should be sinking, ${(d.vy * 60).toFixed(1)} m/min`);
   near(r, d.vy * 60, Math.abs(d.vy * 60) * 0.05, 'reading against the true rate of descent');
+});
+
+test('air let out of the ballast tanks climbs to the surface and is gone, and never rises out of the sea', () => {
+  // small bubbles all climb at about a quarter of a metre a second; fat ones climb faster, and none sinks
+  let last = 0;
+  for (let mm = 1; mm <= 30; mm++) {
+    const v = riseSpeed(mm / 1000);
+    assert.ok(v >= 0.2 && v <= 0.6, `a bubble ${mm} mm in radius climbs at ${v.toFixed(2)} m/s`);
+    assert.ok(v >= last, 'a bigger bubble never climbs slower');
+    last = v;
+  }
+  const sim = new BubbleSim(600, 3);
+  for (let i = 0; i < 400; i++) sim.spray(1.5, -2, 0, 0.34, 0.94, 0);
+  assert.equal(sim.alive, 400);
+  const size = Array.from({ length: 400 }, (_, i) => sim.info[i * 2]);
+  let t = 0;
+  for (; t < 2; t += 1 / 30) sim.step(1 / 30);
+  assert.equal(sim.alive, 400, 'two metres down, none has reached the surface in two seconds');
+  for (let i = 0; i < 400; i++) {
+    assert.ok(sim.pos[i * 3 + 1] > -2 + 0.3, 'every one has climbed');
+    assert.ok(sim.pos[i * 3 + 1] < 0, 'and none is above the surface');
+    assert.ok(sim.info[i * 2] > size[i], 'each has swelled a little on the way up');
+    assert.ok(Math.hypot(sim.pos[i * 3] - 1.5, sim.pos[i * 3 + 2]) < 1.2, 'and the plume has not blown away sideways');
+  }
+  for (; t < 12; t += 1 / 30) {
+    sim.step(1 / 30);
+    for (let i = 0; i < 400; i++) if (sim.info[i * 2] > 0) assert.ok(sim.pos[i * 3 + 1] < 0);
+  }
+  assert.equal(sim.alive, 0, 'the slowest is up within twelve seconds');
+  // a full pool takes the place of its oldest bubble, and the count stays honest
+  for (let i = 0; i < 1500; i++) sim.spray(0, -5, 0, 0, 1, 0);
+  assert.equal(sim.alive, 600);
+  sim.clear();
+  assert.equal(sim.alive, 0);
 });
