@@ -344,6 +344,47 @@ export function buildSub() {
   }
   ext.add(hatch);
 
+  // --- thrusters. Each is a ducted propeller: a nozzle ring with a wing-shaped wall, rounded where the
+  // water goes in and thin where it leaves; a motor in a pressure housing on the axis; three vanes
+  // holding the two together; and a guard of rings and spokes over the outlet. Built along +y with the
+  // outlet at the top, as one mesh. The propeller is separate (prop(), below) because it turns. ---
+  const thrusterMat = lit({ color: 0xffffff, vertexColors: true, roughness: 0.42, metalness: 0.45 });
+  const bronze = lit({ color: 0xb98f4a, roughness: 0.4, metalness: 0.5, side: THREE.DoubleSide });
+  const DUCT_R = 0.255, DUCT_L = 0.34;
+  const thrusterGeo = (() => {
+    const R = DUCT_R, L = DUCT_L, NOZZLE = 0x2c3034, TI = 0xb1b5b8, STEEL = 0x9aa0a5, BLACK = 0x1d2023, parts = [];
+    const ring = [[R + 0.014, -L / 2 + 0.004], [R + 0.03, -L * 0.4], [R + 0.04, -L * 0.2], [R + 0.04, 0], [R + 0.03, L * 0.25], [R + 0.013, L * 0.45], [R + 0.004, L / 2],
+      [R, L / 2], [R, -L * 0.3], [R + 0.004, -L * 0.44], [R + 0.008, -L / 2], [R + 0.014, -L / 2 + 0.004]];
+    parts.push(tint(new THREE.LatheGeometry(ring.map(([r, y]) => new THREE.Vector2(r, y)), 44), NOZZLE));
+    // the motor: a housing with a domed end cap, stepped down to the shaft seal behind the propeller
+    const motor = [[0.0005, -0.47], [0.04, -0.463], [0.062, -0.445], [0.068, -0.42], [0.068, -0.4], [0.072, -0.4], [0.072, -0.385], [0.068, -0.385], [0.068, -0.1], [0.06, -0.092], [0.06, -0.05], [0.0005, -0.05]];
+    parts.push(tint(new THREE.LatheGeometry(motor.map(([r, y]) => new THREE.Vector2(r, y)), 22), TI));
+    parts.push(tint(new THREE.CylinderGeometry(0.016, 0.016, 0.05, 10).translate(0.034, -0.485, 0), BLACK));          // where the cable goes in
+    for (let i = 0; i < 3; i++) {
+      const a = Math.PI / 2 + (i / 3) * Math.PI * 2, mid = (0.066 + R + 0.004) / 2;
+      parts.push(tint(new THREE.BoxGeometry(R + 0.004 - 0.066, 0.085, 0.014).translate(mid, -0.105, 0).rotateY(a), TI));
+    }
+    // the guard over the outlet
+    const gy = L / 2 + 0.014;
+    parts.push(tint(new THREE.TorusGeometry(R + 0.008, 0.0065, 6, 44).rotateX(Math.PI / 2).translate(0, gy, 0), STEEL));
+    parts.push(tint(new THREE.TorusGeometry(0.125, 0.005, 6, 30).rotateX(Math.PI / 2).translate(0, gy, 0), STEEL));
+    parts.push(tint(new THREE.CylinderGeometry(0.026, 0.026, 0.012, 12).translate(0, gy, 0), STEEL));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      parts.push(tint(tubeGeo([0.024, gy, 0], [R + 0.008, gy, 0], 0.005, 6).rotateY(a), STEEL));
+      parts.push(tint(tubeGeo([R + 0.008, gy, 0], [R + 0.008, L / 2 - 0.02, 0], 0.005, 6).rotateY(a), STEEL));      // each spoke turns down onto the nozzle
+    }
+    return merge(parts);
+  })();
+  // Stand one thruster at a point, its outlet facing along an axis: 'y' up, 'z' aft.
+  function thruster(x, y, z, axis) {
+    const m = new THREE.Mesh(thrusterGeo, thrusterMat);
+    m.position.set(x, y, z);
+    if (axis === 'z') m.rotation.x = Math.PI / 2;
+    ext.add(m);
+    return m;
+  }
+
   // --- side pods: batteries and ballast ---
   for (const sx of [-1, 1]) {
     // a painted tube with a domed cap at each end (a capsule's own texture coordinates squeeze the
@@ -368,24 +409,20 @@ export function buildSub() {
     for (const z of [-1.1, 0.1, 1.3]) ext.add(tube([sx * 1.3, -1.32, z], [sx * 1.36, -0.86, z], 0.04, frame));
     // struts from pod to hull
     for (const z of [0.0, 1.2]) ext.add(tube([sx * 1.38, -0.12, z], [sx * 1.12, 0.8, z], 0.045, frame));
-    // vertical thruster in a duct
-    const duct = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.3, 24, 1, true), shroudMat);
-    duct.position.set(sx * 1.78, 0.3, 0.55);
-    ext.add(duct);
-    ext.add(tube([sx * 1.42, 0.3, 0.55], [sx * 1.6, 0.3, 0.55], 0.05, frame));
-    const hubV = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.24, 12), titanium);
-    hubV.position.copy(duct.position);
-    ext.add(hubV);
-    // main thruster
-    const main = new THREE.Group();
-    main.position.set(sx * 0.95, 0.25, 2.28);
-    const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.26, 0.36, 28, 1, true), shroudMat);
-    shroud.rotation.x = Math.PI / 2;
-    const hub = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.3, 6, 12), titanium);
-    hub.rotation.x = Math.PI / 2;
-    main.add(shroud, hub);
-    ext.add(main);
-    ext.add(tube([sx * 0.7, 0.25, 2.1], [sx * 0.95, 0.25, 2.2], 0.05, frame));
+    // vertical thruster, outboard of the pod, on an arm from the pod's struts
+    thruster(sx * 1.78, 0.3, 0.55, 'y');
+    ext.add(tube([sx * 1.36, 0.3, 0.55], [sx * 1.5, 0.3, 0.55], 0.05, frame));
+    ext.add(tube([sx * 1.28, 0.28, 0.0], [sx * 1.4, 0.3, 0.55], 0.035, frame));
+    ext.add(tube([sx * 1.28, 0.28, 1.2], [sx * 1.4, 0.3, 0.55], 0.035, frame));
+    ext.add(new THREE.Mesh(tubeAlong([new THREE.Vector3(sx * 1.78 + 0.034, -0.2, 0.55), new THREE.Vector3(sx * 1.78 + 0.034, -0.26, 0.56), new THREE.Vector3(sx * 1.7, -0.285, 0.6), new THREE.Vector3(sx * 1.62, -0.3, 0.63)], 0.013, 6), dark));      // its cable, into the pod
+    // main thruster, beside the tail, held by two arms clamped round its motor
+    thruster(sx * 1.02, 0.25, 2.28, 'z');
+    for (const dy of [-0.09, 0.09]) ext.add(tube([sx * 0.7, 0.25 + dy * 1.6, 1.86], [sx * 0.97, 0.25 + dy * 0.5, 1.96], 0.028, frame));
+    const clamp = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.076, 0.07, 20), frame);
+    clamp.rotation.x = Math.PI / 2;
+    clamp.position.set(sx * 1.02, 0.25, 1.96);
+    ext.add(clamp);
+    ext.add(new THREE.Mesh(tubeAlong([new THREE.Vector3(sx * 1.02 + 0.034, 0.25, 1.78), new THREE.Vector3(sx * 1.02 + 0.02, 0.27, 1.7), new THREE.Vector3(sx * 0.88, 0.33, 1.64), new THREE.Vector3(sx * 0.74, 0.36, 1.66)], 0.013, 6), dark));      // its cable, into the tail
     // light boom
   }
   // lateral thruster tunnel through the tail
@@ -394,27 +431,57 @@ export function buildSub() {
   tunnel.position.set(0, 0.55, 1.75);
   ext.add(tunnel);
 
-  // --- propellers (spin with thrust) ---
+  for (const sx of [-1, 1]) {
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.02, 8, 28), frame);       // a ring to finish each mouth of the tunnel
+    lip.rotation.y = Math.PI / 2;
+    lip.position.set(sx * 0.752, 0.55, 1.75);
+    ext.add(lip);
+  }
+
+  // --- propellers (spin with thrust). Four bronze blades, each broad in the middle and round at the tip,
+  // set steep at the hub and flatter toward the tip, as a blade must be to bite evenly along its length. ---
   const props = [];
-  const bladeGeo = new THREE.BoxGeometry(0.2, 0.012, 0.07);
+  const propGeo = (R) => {
+    const parts = [], NS = 8, NC = 5, hubR = 0.046;
+    for (let b = 0; b < 4; b++) {
+      const pos = [], idx = [];
+      for (let i = 0; i <= NS; i++) {
+        const t = i / NS, s = hubR * 0.85 + (R - hubR * 0.85) * t;
+        const chord = R * (0.26 + 0.36 * Math.sin(Math.PI * Math.pow(t, 0.8))) * Math.sqrt(Math.max(0, 1 - Math.pow(t, 6)));
+        const pitch = Math.atan2(R, Math.PI * s), sweep = 0.16 * t * t;        // one turn carries the water one propeller-width
+        for (let j = 0; j <= NC; j++) {
+          const u = j / NC - 0.5, ang = (u * chord * Math.cos(pitch)) / s + sweep;
+          pos.push(Math.cos(ang) * s, u * chord * Math.sin(pitch), Math.sin(ang) * s);
+        }
+      }
+      for (let i = 0; i < NS; i++) for (let j = 0; j < NC; j++) {
+        const p0 = i * (NC + 1) + j, p1 = p0 + 1, p2 = p0 + NC + 1, p3 = p2 + 1;
+        idx.push(p0, p2, p1, p1, p2, p3);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      parts.push(g.rotateY((b / 4) * Math.PI * 2));
+    }
+    const hub = [[0.0005, -0.045], [hubR, -0.045], [hubR, 0.04], [hubR * 0.92, 0.07], [hubR * 0.7, 0.1], [hubR * 0.38, 0.122], [0.0005, 0.132]];
+    const spinner = new THREE.LatheGeometry(hub.map(([r, y]) => new THREE.Vector2(r, y)), 18);
+    spinner.deleteAttribute('uv');
+    parts.push(spinner);
+    return merge(parts);
+  };
+  const propBig = propGeo(DUCT_R - 0.012), propSmall = propGeo(0.185);
   function prop(x, y, z, axis, key, sign) {
     const mount = new THREE.Group();
     mount.position.set(x, y, z);
     if (axis === 'z') mount.rotation.x = Math.PI / 2;
     if (axis === 'x') mount.rotation.z = Math.PI / 2;
-    const g = new THREE.Group();
-    for (let i = 0; i < 5; i++) {
-      const b = new THREE.Mesh(bladeGeo, dark);
-      const hold = new THREE.Group();
-      b.position.x = 0.14; b.rotation.x = 0.5;
-      hold.rotation.y = (i / 5) * Math.PI * 2;
-      hold.add(b); g.add(hold);
-    }
+    const g = new THREE.Mesh(axis === 'x' ? propSmall : propBig, bronze);
     mount.add(g);
     ext.add(mount);
     props.push({ g, key, sign, spin: 0 });
   }
-  prop(-0.95, 0.25, 2.3, 'z', 'port', 1); prop(0.95, 0.25, 2.3, 'z', 'stbd', -1);
+  prop(-1.02, 0.25, 2.28, 'z', 'port', 1); prop(1.02, 0.25, 2.28, 'z', 'stbd', -1);
   prop(-1.78, 0.3, 0.55, 'y', 'vert', 1); prop(1.78, 0.3, 0.55, 'y', 'vert', -1);
   prop(0, 0.55, 1.75, 'x', 'side', 1);
 
