@@ -5,7 +5,9 @@ import { SPECIES } from './species.js';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const CONTOURS = [20, 50, 100, 200, 500, 1000, 1500, 2000, 2500, 3000];
-const TINTS = [[20, 166, 211, 231], [50, 189, 224, 238], [100, 207, 233, 242], [200, 222, 240, 245], [1000, 235, 245, 246], [1e9, 246, 248, 243]];
+// Water colour by depth, as on a bathymetric chart: pale on the shelf, bluer the deeper it goes. [metres, r, g, b]
+const TINTS = [[0, 233, 244, 246], [50, 221, 238, 244], [200, 205, 229, 240], [500, 190, 217, 233], [1000, 176, 206, 226], [2000, 160, 193, 218], [3200, 146, 182, 210]];
+const SEA_RELIEF = 3;       // how many times steeper than life the seabed is lit, so that the canyon shows at this scale
 const PLACES = [['Santa Cruz', 36.974, -122.030, 'left'], ['Moss Landing', 36.804, -121.787, 'left'], ['Monterey', 36.600, -121.894, 'right']];
 const SEAS = [['Monterey Bay', -121.945, 36.872, 25, 0, 7], ['Monterey Canyon', -122.165, 36.742, 19, -0.3, 5]];      // name, lon, lat, size, slant, letter spacing
 const CENTRE = { lon: -122.175, lat: 36.725 };
@@ -113,27 +115,39 @@ export class Chart {
       const lat = v.latN - ((y + 0.5) / h) * v.dLat;
       for (let x = 0; x < w; x++) E[y * w + x] = g.sampleLinear(v.lonW + ((x + 0.5) / w) * v.dLon, lat);
     }
-    // 2. tints, a little relief, contours
+    // 2. tints, relief, contours
     const img = ctx.createImageData(w, h), D = img.data;
     const band = (e) => { if (e >= 0) return -1; let b = 0; while (b < CONTOURS.length && -e > CONTOURS[b]) b++; return b; };
     const cell = v.mPerPx / scale;
+    // the seabed's slope is read across about one cell of the survey, so its squares do not show in the shading
+    const reach = Math.max(1, Math.round((this.grid.dLat * metresPerDegLat(CENTRE.lat)) / cell));
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, e = E[i], o = i * 4;
       const ex = E[y * w + Math.min(w - 1, x + 1)], ey = E[Math.min(h - 1, y + 1) * w + x];
-      // light from the north-west, as on any shaded chart
-      const sh = Math.max(-1, Math.min(1, ((ex - e) + (ey - e)) / cell * (e >= 0 ? 2.2 : 1.5)));
       let r, gr, b;
-      if (e >= 0) { r = 241 + sh * 20; gr = 229 + sh * 20; b = 190 + sh * 22; }
-      else {
-        let t = 0; while (-e > TINTS[t][0]) t++;
-        r = TINTS[t][1] + sh * 16; gr = TINTS[t][2] + sh * 13; b = TINTS[t][3] + sh * 10;
+      if (e >= 0) {
+        // light from the north-west, as on any shaded chart
+        const sh = Math.max(-1, Math.min(1, ((ex - e) + (ey - e)) / cell * 2.2));
+        r = 241 + sh * 20; gr = 229 + sh * 20; b = 190 + sh * 22;
+      } else {
+        let t = 1; while (t < TINTS.length - 1 && -e > TINTS[t][0]) t++;
+        const A = TINTS[t - 1], Z = TINTS[t], f = Math.min(1, (-e - A[0]) / (Z[0] - A[0]));
+        r = A[1] + (Z[1] - A[1]) * f; gr = A[2] + (Z[2] - A[2]) * f; b = A[3] + (Z[3] - A[3]) * f;
+        // The same light on the seabed, worked out properly: the sun 45 degrees up in the north-west, and how
+        // squarely each slope faces it. A slope turned away goes to blue-grey shade, one turned toward it to white.
+        const xl = Math.max(0, x - reach), xr = Math.min(w - 1, x + reach), yu = Math.max(0, y - reach), yd = Math.min(h - 1, y + reach);
+        const gE = ((E[y * w + xr] - E[y * w + xl]) / ((xr - xl) * cell)) * SEA_RELIEF;      // rise to the east
+        const gS = ((E[yd * w + x] - E[yu * w + x]) / ((yd - yu) * cell)) * SEA_RELIEF;      // rise to the south
+        const lit = Math.max(0, (0.5 * gE + 0.5 * gS + 0.7071) / Math.sqrt(gE * gE + gS * gS + 1)) / 0.7071 - 1;
+        if (lit < 0) { const k = -lit * 0.62; r += (58 - r) * k; gr += (92 - gr) * k; b += (128 - b) * k; }
+        else { const k = (lit / 0.4142) * 0.6; r += (255 - r) * k; gr += (255 - gr) * k; b += (255 - b) * k; }
       }
       const b0 = band(e), b1 = band(ex), b2 = band(ey);
       if (b0 !== b1 || b0 !== b2) {
         const lo = Math.min(b0, b1 === b0 ? b2 : b1), coast = lo < 0;
         const level = coast ? 0 : CONTOURS[Math.max(0, Math.min(b0, b1, b2))];
         const k = coast ? 0.9 : level % 1000 === 0 ? 0.62 : 0.32;
-        const cr = coast ? 35 : 52, cg = coast ? 50 : 104, cb = coast ? 58 : 142;
+        const cr = coast ? 35 : 40, cg = coast ? 50 : 84, cb = coast ? 58 : 122;
         r += (cr - r) * k; gr += (cg - gr) * k; b += (cb - b) * k;
       }
       D[o] = r; D[o + 1] = gr; D[o + 2] = b; D[o + 3] = 255;
@@ -231,7 +245,7 @@ export class Chart {
     // 5. soundings, on a loose grid. One that would land on a name or a mark moves to the nearest clear water.
     ctx.font = `italic 11px ${SERIF}`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(35, 50, 58, 0.62)';
+    ctx.fillStyle = 'rgba(35, 50, 58, 0.8)';
     const step = 92, TRY = [[0, 0], [-26, 0], [26, 0], [0, -22], [0, 22], [-30, -20], [30, 20], [30, -20], [-30, 20]];
     for (let yy = step * 0.6, row = 0; yy < ch - 26; yy += step, row++) for (let xx = step * (row % 2 ? 0.5 : 1); xx < cw - 30; xx += step) {
       for (const [ox, oy] of TRY) {
@@ -251,7 +265,7 @@ export class Chart {
       ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
       ctx.font = `italic ${size}px ${SERIF}`;
       if ('letterSpacing' in ctx) ctx.letterSpacing = `${spacing}px`;
-      ctx.fillStyle = 'rgba(40, 78, 110, 0.78)';
+      ctx.fillStyle = 'rgba(24, 54, 84, 0.86)';
       ctx.textAlign = 'center';
       ctx.fillText(text, 0, 0);
       ctx.restore();
