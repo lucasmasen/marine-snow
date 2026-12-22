@@ -959,10 +959,11 @@ export function osedax(seed = 4) {
 
 // One hollow sponge body: a foot on the rock, a wall that follows a leaning line, and an opening at
 // the top. The wall has a thickness, so the rim reads as a lip and the inside falls away into the
-// dark. radius(u, th) is the outside of the wall at height u (0 at the foot, 1 at the rim).
-function spongeBody({ NT, NU, NI, H, foot = [0, 0], lean = [0, 0], radius, rim = () => 0, wall = 0.014, floor = 0.3, low, high, lip, deep, r }) {
+// dark. radius(u, th) is the outside of the wall at height u (0 at the foot, 1 at the rim). silt(u, th),
+// if given, says how much settled mud (0 to 1) dulls the outside at each point.
+function spongeBody({ NT, NU, NI, H, foot = [0, 0], lean = [0, 0], radius, rim = () => 0, wall = 0.014, floor = 0.3, low, high, lip, deep, r, silt = null, mud = 0x7f765e }) {
   const pos = [], col = [], idx = [];
-  const cLow = new THREE.Color(low), cHigh = new THREE.Color(high), cLip = new THREE.Color(lip), cDeep = new THREE.Color(deep), c = new THREE.Color();
+  const cLow = new THREE.Color(low), cHigh = new THREE.Color(high), cLip = new THREE.Color(lip), cDeep = new THREE.Color(deep), cMud = new THREE.Color(mud), c = new THREE.Color();
   const put = (u, th, inset, k, lift = 0) => {
     const bend = Math.pow(u, 1.7) * H, R = Math.max(0.003, radius(u, th) - inset);
     pos.push(foot[0] + lean[0] * bend + Math.cos(th) * R, H * u * (1 + rim(th) * u * u * u) - 0.03 + lift, foot[1] + lean[1] * bend + Math.sin(th) * R);
@@ -970,8 +971,12 @@ function spongeBody({ NT, NU, NI, H, foot = [0, 0], lean = [0, 0], radius, rim =
   };
   for (let j = 0; j <= NU; j++) {
     const u = j / NU;
-    c.copy(cLow).lerp(cHigh, Math.min(1, u * 1.5)).lerp(cLip, Math.max(0, (u - 0.8) / 0.2));
-    for (let k = 0; k < NT; k++) put(u, (k / NT) * Math.PI * 2, 0, 0.84 + 0.16 * r());
+    for (let k = 0; k < NT; k++) {
+      const th = (k / NT) * Math.PI * 2;
+      c.copy(cLow).lerp(cHigh, Math.min(1, u * 1.5)).lerp(cLip, Math.max(0, (u - 0.8) / 0.2));
+      if (silt) c.lerp(cMud, silt(u, th));
+      put(u, th, 0, 0.84 + 0.16 * r());
+    }
   }
   c.copy(cLip);
   for (let k = 0; k < NT; k++) put(1, (k / NT) * Math.PI * 2, wall * 0.3, 1, wall * 0.22);      // the crown of the lip, so the rim is a rounded bead and not a knife edge
@@ -999,7 +1004,7 @@ function spongeBody({ NT, NU, NI, H, foot = [0, 0], lean = [0, 0], radius, rim =
 }
 
 // Glass sponges of the canyon walls, in three shapes: a ruffled goblet on a stalk (form 0), a stand
-// of tall boot-shaped tubes (1), and a squat barrel with a bud at its foot (2). All are pale: white to
+// of shaggy boot sponges (1), and a squat barrel with a bud at its foot (2). All are pale: white to
 // cream, greyer where silt has settled low on them. The pores are drawn by the material.
 export function sponge(seed = 5, form = 0) {
   const r = rng(seed), parts = [], TAU = Math.PI * 2;
@@ -1014,15 +1019,38 @@ export function sponge(seed = 5, form = 0) {
       low: 0xb5ad96, high: 0xece6d2, lip: 0xfaf6ea, deep: 0x6f6850,
     }));
   } else if (form === 1) {
-    [[0, 0, 0.36, 0.05, 0.06, -0.05], [0.07, 0.03, 0.25, 0.043, 0.3, 0.16], [-0.035, 0.07, 0.16, 0.036, -0.18, 0.4]].forEach(([x, z, H, rr, lx, lz], i) => {
+    // Boot sponges: fat sacks, widest below the middle and drawn in a little at the mouth, with a thick
+    // rounded lip. The outside wears a coat of fine glass needles a centimetre or two long, which holds silt.
+    const prof = curve([0.4, 0.74, 0.95, 1.0, 0.97, 0.9, 0.82, 0.78]);
+    const HAIR = new THREE.Color(0xd4cdb8), TIP = new THREE.Color(0xf6f2e6), UP = V(0, 1, 0);
+    const hp = [], hc = [], d = V(), e1 = V(), e2 = V(), B = V();
+    [[0, 0, 0.36, 0.068, 0.1, -0.12, 22, 12, 1100], [0.125, 0.03, 0.24, 0.054, 0.34, 0.1, 18, 9, 700], [-0.05, 0.115, 0.135, 0.04, -0.3, 0.42, 14, 7, 380]].forEach(([x, z, H, rr, lx, lz, NT, NU, NH], i) => {
       const p1 = r() * TAU;
-      parts.push(spongeBody({
-        NT: 14, NU: 7, NI: 3, H, foot: [x, z], lean: [lx, lz], wall: rr * 0.36, floor: 0.45, r,
-        radius: (u, th) => rr * (0.5 + 0.62 * Math.sin(Math.PI * (0.08 + 0.66 * u))) * (1 + 0.1 * Math.cos(2 * th + p1) + 0.13 * lumps(u, th, 2.6, i * 7 + 1)),
-        rim: (th) => 0.05 * Math.sin(2 * th + p1) + 0.025 * Math.sin(3 * th),
-        low: 0x9c9682, high: 0xd9d3bf, lip: 0xf1ecdd, deep: 0x5c5644,
-      }));
+      const radius = (u, th) => rr * prof(u) * (1 + 0.04 * Math.cos(2 * th + p1) + (1 - 0.6 * u * u) * (0.15 * lumps(u, th, 2.4, i * 7 + 1) + 0.06 * lumps(u, th, 6.5, i * 3 + 4)));
+      const rim = (th) => 0.03 * Math.sin(2 * th + p1) + 0.015 * Math.sin(3 * th);
+      const silt = (u, th) => 0.75 * sstep(-0.15, 0.45, lumps(u, th, 3.1, i * 11 + 9)) * (1 - 0.7 * sstep(0.8, 1, u));     // mud lies on it in patches, and thins toward the lip
+      parts.push(spongeBody({ NT, NU, NI: 4, H, foot: [x, z], lean: [lx, lz], wall: rr * 0.3, floor: 0.42, r, radius, rim, silt, low: 0x9c9682, high: 0xd9d3bf, lip: 0xf1ecdd, deep: 0x5c5644 }));
+      // The needles: each one a sliver standing out of the wall and a little upward, longest round the mouth.
+      // A sliver shows from one side only, so from anywhere about half of them are seen.
+      const u0 = Math.max(0.12, 0.045 / H);
+      for (let n = 0; n < NH; n++) {
+        const u = u0 + (0.99 - u0) * Math.pow(r(), 0.9), th = r() * TAU, cs = Math.cos(th), sn = Math.sin(th);
+        const bend = Math.pow(u, 1.7) * H, R = radius(u, th) - 0.001, top = sstep(0.88, 1, u);
+        B.set(x + lx * bend + cs * R, H * u * (1 + rim(th) * u * u * u) - 0.03, z + lz * bend + sn * R);
+        const side = (r() - 0.5) * 0.9;
+        d.set(cs - sn * side, 0.05 + 0.55 * r() + 0.8 * top, sn + cs * side).normalize();
+        const L = (0.005 + 0.008 * r()) * (1 + 0.6 * top), w = 0.0006 + 0.0004 * r(), k0 = 0.8 + 0.2 * r(), turn = r() * TAU;
+        e1.crossVectors(d, UP).normalize(); e2.crossVectors(d, e1);
+        e1.multiplyScalar(Math.cos(turn) * w).addScaledVector(e2, Math.sin(turn) * w);       // half the width of the sliver's foot
+        hp.push(B.x - e1.x, B.y - e1.y, B.z - e1.z, B.x + e1.x, B.y + e1.y, B.z + e1.z, B.x + d.x * L, B.y + d.y * L, B.z + d.z * L);
+        hc.push(HAIR.r * k0, HAIR.g * k0, HAIR.b * k0, HAIR.r * k0, HAIR.g * k0, HAIR.b * k0, TIP.r, TIP.g, TIP.b);
+      }
     });
+    const hair = new THREE.BufferGeometry();
+    hair.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3));
+    hair.setAttribute('color', new THREE.Float32BufferAttribute(hc, 3));
+    hair.computeVertexNormals();
+    parts.push(hair);
   } else {
     [[0, 0, 0.24, 0.095, 0.05, 0.03, 24, 9], [0.13, 0.04, 0.11, 0.045, 0.22, 0.08, 12, 5]].forEach(([x, z, H, rr, lx, lz, NT, NU], i) => {
       const p1 = r() * TAU;
