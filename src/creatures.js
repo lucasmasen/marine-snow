@@ -94,20 +94,73 @@ export function seaPig() {
 
 export function brittleStar(seed = 1) {
   const r = rng(seed), parts = [];
-  const disc = new THREE.SphereGeometry(1, 12, 8);
-  place(disc, 0, 0.006, 0, 0, 0, 0, [0.014, 0.006, 0.014]);
-  parts.push(paint(disc, 0xb9774a));
-  for (let i = 0; i < 5; i++) {
-    const a0 = (i / 5) * Math.PI * 2 + r() * 0.3, pts = [];
-    let a = a0, x = Math.cos(a) * 0.012, z = Math.sin(a) * 0.012;
-    const bend = (r() - 0.5) * 0.9;
-    for (let k = 0; k <= 9; k++) {
-      pts.push(V(x, 0.004 + Math.sin(k * 0.8) * 0.0015, z));
-      a += bend * 0.22 + Math.sin(k * 1.3 + i) * 0.16;
-      x += Math.cos(a) * 0.011; z += Math.sin(a) * 0.011;
+  const R = 0.015, H = 0.005, turn = r() * 6.28;                // the disc: half its width, its height, and which way arm 0 points
+  const BODY = new THREE.Color(0xc98a58), DARK = new THREE.Color(0x7d4a2c), PALE = new THREE.Color(0xf2dcc0), c = new THREE.Color();
+  // The disc is a low cushion, five-sided with its corners between the arms. On its back, either side of
+  // each arm, sits a pale oval plate; the middle is a shade darker.
+  {
+    const SEG = 40, RING = 7, pos = [], col = [], idx = [];
+    for (let j = 0; j <= RING; j++) for (let k = 0; k < SEG; k++) {
+      const rho = j / RING, th = (k / SEG) * Math.PI * 2;
+      const five = Math.cos(5 * (th - turn));                     // 1 over an arm, -1 half way between two
+      const rad = R * rho * (1 - 0.07 * five * rho);
+      pos.push(Math.cos(th) * rad, 0.0012 + H * Math.sqrt(Math.max(0, 1 - Math.pow(rho, 4))), Math.sin(th) * rad);
+      const off = Math.acos(Math.max(-1, Math.min(1, five))) / 5;  // angle to the nearest arm, 0 to 0.63
+      const plate = Math.exp(-Math.pow((off - 0.22) / 0.1, 2) - Math.pow((rho - 0.7) / 0.17, 2));
+      c.copy(BODY).lerp(DARK, 0.4 * Math.exp(-Math.pow(rho / 0.4, 2)) + 0.35 * Math.pow(rho, 6)).lerp(PALE, 0.85 * plate);
+      col.push(c.r, c.g, c.b);
     }
-    parts.push(paint(tubeAlong(pts, (t) => 0.0034 - 0.0026 * t, 4), 0xc98a58));
+    for (let j = 0; j < RING; j++) for (let k = 0; k < SEG; k++) {
+      const a = j * SEG + k, b = j * SEG + (k + 1) % SEG;
+      idx.push(a, b, a + SEG, b, b + SEG, a + SEG);                 // wound to face upward
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    parts.push(g);
   }
+  // Each arm is a string of short joints, thick at the disc and whip-thin at the tip, banded every few
+  // joints, with a short spine out to each side of every joint. It lies on the mud in a loose curve.
+  const N = 22, spinePos = [], spineCol = [];
+  const put = (p, k) => { spinePos.push(p.x, p.y, p.z); spineCol.push(k.r, k.g, k.b); };
+  for (let i = 0; i < 5; i++) {
+    const a0 = turn + (i / 5) * Math.PI * 2 + (r() - 0.5) * 0.2;
+    const L = 0.1 + r() * 0.035, ds = L / (2 * N);
+    const sweep = (r() - 0.5) * 1.5, wave = 0.4 + r() * 0.7, ph = r() * 6.28, f = 0.8 + r();
+    const thick = (t) => 0.0032 * Math.pow(1 - t, 0.8) + 0.00045;
+    let x = Math.cos(a0) * R * 0.5, z = Math.sin(a0) * R * 0.5;
+    const pts = [], rads = [], stops = [];
+    for (let k = 0; k <= 2 * N; k++) {
+      const t = k / (2 * N), a = a0 + sweep * t + wave * Math.pow(t, 0.7) * (Math.sin(ph + 6.2832 * f * t) - Math.sin(ph) * (1 - t));
+      const rr = thick(t) * (k % 2 ? 1 : 0.76);                  // pinched at every joint
+      pts.push(V(x, thick(t), z)); rads.push(rr);
+      c.copy(BODY).lerp(Math.floor(k / 6) % 2 ? DARK : PALE, Math.floor(k / 6) % 2 ? 0.22 : 0.38).lerp(DARK, k % 2 ? 0 : 0.35);
+      stops.push([t, c.getHex()]);
+      if (k % 2 && k > 2 && k < 2 * N - 4) {
+        const T = V(Math.cos(a), 0, Math.sin(a)), S = V(-Math.sin(a), 0, Math.cos(a)), y = thick(t) * 0.5;
+        const tipC = c.clone().lerp(PALE, 0.5), len = rr * 0.95 + 0.0005;
+        for (const sg of [-1, 1]) {
+          const b0 = V(x, y, z).addScaledVector(S, sg * rr * 0.7).addScaledVector(T, -ds * 0.5);
+          const b1 = V(x, y, z).addScaledVector(S, sg * rr * 0.7).addScaledVector(T, ds * 0.5);
+          const tp = V(x, y * 0.6, z).addScaledVector(S, sg * (rr + len)).addScaledVector(T, ds * 1.5);
+          put(b0, c); put(b1, c); put(tp, tipC); put(b0, c); put(tp, tipC); put(b1, c);   // seen from above and from below
+        }
+      }
+      x += Math.cos(a) * ds; z += Math.sin(a) * ds;
+    }
+    const arm = tubeAlong(pts, (t) => rads[Math.round(t * 2 * N)], 6, true, true);
+    const p = arm.attributes.position;
+    for (let k = 0; k < p.count; k++) p.setY(k, p.getY(k) * 0.72);                        // an arm is wider than it is tall
+    arm.computeVertexNormals();
+    parts.push(paintAlong(arm, 6, stops));
+  }
+  const spines = new THREE.BufferGeometry();
+  spines.setAttribute('position', new THREE.Float32BufferAttribute(spinePos, 3));
+  spines.setAttribute('color', new THREE.Float32BufferAttribute(spineCol, 3));
+  spines.computeVertexNormals();
+  parts.push(spines);
   return merge(parts);
 }
 

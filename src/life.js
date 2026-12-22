@@ -187,7 +187,7 @@ function jellyMaterial(opts) {
 // ---- seafloor scatter ----------------------------------------------------------------------
 // count: expected number in one 32 m chunk given ctx { site, depth, near (m to the dive target) }.
 const BENTHIC = [
-  { id: 'brittle', see: 13, shadow: false, make: () => C.brittleStar(3), cap: 2500, scale: [0.8, 1.7], ground: 'mud', radius: 0.12, count: (c) => (c.depth > 300 ? 70 : 20) },
+  { id: 'brittle', see: 13, shadow: false, make: () => C.brittleStar(3), cap: 2500, scale: [0.8, 1.7], ground: 'mud', radius: 0.12, tint: [0xffffff, 0xf6e2d0, 0xdcc2b2], count: (c) => (c.depth > 300 ? 70 : 20) },
   { id: 'seapig', see: 24, make: C.seaPig, cap: 2500, scale: [0.8, 1.35], ground: 'mud', radius: 0.1, count: (c) => (c.depth > 1000 ? 26 + (c.site === 'whalefall' ? 380 * Math.exp(-c.near / 26) : 0) : 0) },
   { id: 'pompom', see: 28, make: () => C.pomPom(2), cap: 300, scale: [0.6, 1.6], ground: 'mud', radius: 0.18, tint: [0xffffff, 0xffe6d6, 0xffd6ba], count: (c) => 5 + (c.site === 'container' ? 16 * Math.exp(-c.near / 14) : 0) + (c.site === 'whalefall' ? 14 * Math.exp(-c.near / 22) : 0) },
   { id: 'seapen', see: 30, make: C.seaPen, cap: 300, scale: [0.7, 1.5], ground: 'mud', radius: 0.5, sway: 0.11, sink: 0.02, upright: true, side: THREE.DoubleSide, count: (c) => (c.depth > 200 ? 11 * (c.site === 'container' ? 1 - 0.8 * Math.exp(-c.near / 12) : 1) : 0) },
