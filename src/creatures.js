@@ -8,7 +8,8 @@ const noise3 = (x, y, z) => gnoise(x + z * 0.7, y - z * 0.4, 3);
 
 // Jelly-shader values per vertex: [pulse with the bell, trail and wave, kind]. Kind: 0 soft jelly,
 // 1 comb (flashes as its row beats; the second value is then how far along the row it sits), 2 light
-// organ, 3 solid flesh, 4 clear jelly, 5 jelly dyed right through. One piece, one kind.
+// organ, 3 solid flesh, 4 clear jelly, 5 jelly dyed right through, 6 skin (solid, the near side only),
+// 7 the lining of a hollow (solid, seen only from inside it). One piece, one kind.
 function anim(geo, fn) {
   const p = geo.attributes.position, arr = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) { const a = fn(p.getX(i), p.getY(i), p.getZ(i)); arr[i * 3] = a[0]; arr[i * 3 + 1] = a[1]; arr[i * 3 + 2] = a[2] || 0; }
@@ -817,33 +818,102 @@ export function praya(len = 9) {
   return merge(parts);
 }
 
+// Vampyroteuthis: a soft, dark red-brown animal the size of a football. A rounded mantle with two paddle
+// fins like ears, a head with the biggest eyes for its size of any animal, and eight arms joined almost
+// to their tips by a web of skin, black inside, that it wears like a cloak. Each arm ends in a light
+// organ. It swims fins first, so the mantle is up (+y) and the arms trail below.
+// The jelly shader has no depth test, so the pieces go in the order they must be drawn: the arm-tip
+// lights, the lining of the cloak, its outside, the body, then what sits on the skin.
 export function vampireSquid() {
-  const parts = [];
-  const mantle = lathe([[0.0005, 0.2], [0.03, 0.19], [0.055, 0.15], [0.064, 0.09], [0.06, 0.04], [0.05, 0]], 18);
-  paint(mantle, 0x2e0706, 0x4a0e0a, 0, 0.2);
-  parts.push(anim(mantle, () => [0.05, 0]));
-  const web = lathe([[0.05, 0], [0.085, -0.05], [0.13, -0.11], [0.15, -0.16]], 24);
-  paint(web, 0x220404, 0x3a0a08, -0.16, 0);
-  parts.push(anim(web, (x, y) => [0.9, Math.min(0.6, -y * 3)]));
+  const SKIN = 6, LINING = 7, parts = [];
+  const drift = (y) => Math.min(0.6, Math.max(0, -y) * 3);                               // the cloak trails behind; the body does not
+  const squeeze = (y) => 0.05 + 0.85 * Math.min(1, Math.max(0, (-y - 0.006) / 0.139));   // and it is the cloak that opens and closes
+  const moves = (kind) => (x, y) => [squeeze(y), drift(y), kind];
+  // A part on the skin is hidden when its side of the animal faces away. The shader draws only faces whose
+  // normal looks at the eye, so lean every normal of the part toward the side it sits on.
+  const onSide = (geo, sx, k) => {
+    const n = geo.attributes.normal;
+    for (let i = 0; i < n.count; i++) { const x = n.getX(i) + sx * k, y = n.getY(i), z = n.getZ(i), l = Math.hypot(x, y, z) || 1; n.setXYZ(i, x / l, y / l, z / l); }
+    return geo;
+  };
+  // the cloak: one sheet round all eight arms. Each arm is a ridge in it, and the web between two arms
+  // stops short of their tips, so the hem is scalloped.
+  const ARM_R = 0.1124, ARM_Y = -0.145;
+  const sheet = (armHex, webHex) => {
+    const NT = 80, NU = 12, pos = [], col = [], idx = [];
+    const cArm = new THREE.Color(armHex), cWeb = new THREE.Color(webHex), c = new THREE.Color();
+    for (let j = 0; j <= NU; j++) for (let i = 0; i < NT; i++) {
+      const th = (i / NT) * Math.PI * 2, u = j / NU;
+      const wave = 0.5 + 0.5 * Math.cos(8 * th), arm = Math.pow(wave, 3);
+      const s = u * (0.8 + 0.2 * Math.pow(wave, 5));                 // how far down the arm this row sits
+      let R = 0.043 + 0.066 * (1 - Math.pow(1 - s, 1.7));             // a bell: flares at the head, hangs straight at the hem
+      R *= 1 - 0.07 * (1 - wave) * s;                                 // the web is pulled flat between two arms
+      R += arm * 0.0075 * (1 - 0.55 * s);                             // the arm stands out of it
+      pos.push(Math.cos(th) * R, -0.006 - 0.139 * s, Math.sin(th) * R);
+      c.copy(cWeb).lerp(cArm, arm).multiplyScalar(0.78 + 0.22 * (1 - s));
+      col.push(c.r, c.g, c.b);
+    }
+    for (let j = 0; j < NU; j++) for (let i = 0; i < NT; i++) {
+      const a = j * NT + i, b = j * NT + (i + 1) % NT, d = a + NT, e = b + NT;
+      idx.push(a, b, d, b, e, d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  };
   for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-    const arm = tubeAlong([V(c * 0.05, 0, s * 0.05), V(c * 0.088, -0.05, s * 0.088), V(c * 0.133, -0.11, s * 0.133), V(c * 0.156, -0.175, s * 0.156)], (t) => 0.008 - 0.005 * t, 5);
-    paint(arm, 0x3a0a08);
-    parts.push(anim(arm, (x, y) => [0.9, Math.min(0.6, -y * 3)]));
-    const tip = new THREE.SphereGeometry(0.0042, 6, 5);
-    place(tip, c * 0.157, -0.178, s * 0.157);
+    const a = (i / 8) * Math.PI * 2;
+    const tip = new THREE.SphereGeometry(0.0032, 6, 5);
+    place(tip, Math.cos(a) * ARM_R, ARM_Y - 0.001, Math.sin(a) * ARM_R);
     paint(tip, 0x4a90ff);
-    parts.push(anim(tip, () => [0.9, 0.6, 2]));
+    parts.push(anim(tip, moves(2)));
   }
+  parts.push(anim(sheet(0x2c0909, 0x0d0303), moves(LINING)));
+  const roof = new THREE.CircleGeometry(0.044, 24).rotateX(-Math.PI / 2).translate(0, -0.0062, 0);      // faces up: the lining is seen from behind
+  paint(roof, 0x160505);
+  parts.push(anim(roof, moves(LINING)));
+  parts.push(anim(sheet(0x5e2a20, 0x33130f), moves(SKIN)));
+  // mantle and head in one skin: the arm crown, a wide head for the eyes, a slight neck, the plump mantle
+  const outline = new THREE.SplineCurve([[0.043, -0.006], [0.0462, 0.01], [0.0438, 0.028], [0.047, 0.046], [0.052, 0.07], [0.0532, 0.092], [0.049, 0.115], [0.039, 0.135], [0.024, 0.149], [0.0005, 0.155]].map(([r, y]) => new THREE.Vector2(r, y))).getPoints(30);
+  const body = lathe(outline.map((p) => [p.x, p.y]), 28);
+  {
+    // brick red-brown, a little paler toward the tail end, darker round the neck, and blotchy all over
+    const p = body.attributes.position, cols = new Float32Array(p.count * 3);
+    const low = new THREE.Color(0x4a1f18), high = new THREE.Color(0x5f2d23), c = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const neck = Math.exp(-Math.pow((y - 0.028) / 0.012, 2));
+      c.copy(low).lerp(high, Math.min(1, Math.max(0, y / 0.155))).multiplyScalar((1 - 0.28 * neck) * (0.86 + 0.28 * noise3(x * 55, y * 55, z * 55)));
+      cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
+    }
+    body.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  }
+  parts.push(anim(body, moves(SKIN)));
   for (const sx of [-1, 1]) {
-    const finG = new THREE.SphereGeometry(1, 10, 6);
-    place(finG, sx * 0.07, 0.15, 0, 0, 0, sx * 0.5, [0.04, 0.008, 0.026]);
-    paint(finG, 0x3a0a08);
-    parts.push(anim(finG, () => [0, 0.15]));
-    const eye = new THREE.SphereGeometry(0.013, 10, 8);
-    place(eye, sx * 0.052, 0.03, -0.022);
-    paint(eye, 0x5a8fd0);
-    parts.push(anim(eye, () => [0, 0]));
+    // fin: a small oval paddle standing out of the side of the mantle, narrow where it joins
+    const fin = new THREE.SphereGeometry(1, 14, 8);
+    { const p = fin.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * (0.62 + 0.38 * (p.getX(i) * 0.5 + 0.5))); }
+    fin.scale(sx * 0.024, 0.0165, 0.0035);
+    if (sx < 0) fin.index.array.reverse();                              // mirrored: put the faces the right way out again
+    fin.computeVertexNormals();
+    place(fin, sx * 0.066, 0.1, 0, 0, 0, sx * 0.6);
+    paint(fin, 0x52251c);
+    parts.push(anim(onSide(fin, sx, 0.8), (x) => [0.05 + 0.3 * Math.min(1, Math.max(0, (Math.abs(x) - 0.05) / 0.04)), 0, SKIN]));
+    // eye: a dome on the side of the head, pale and glassy, with a dark pupil in the middle and a lid of skin round it
+    const eye = new THREE.SphereGeometry(0.0148, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+    const p = eye.attributes.position, cols = new Float32Array(p.count * 3);
+    const lid = new THREE.Color(0x3c1813), globe = new THREE.Color(0x40627f), pupil = new THREE.Color(0x020406), c = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      const up = p.getY(i) / 0.0148;                                  // 1 at the middle of the eye, 0 at its edge
+      if (up > 0.82) c.copy(pupil); else if (up > 0.3) c.copy(globe).multiplyScalar(0.5 + 0.5 * (up - 0.3) / 0.52); else c.copy(lid);
+      cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
+    }
+    eye.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    place(eye, sx * 0.0385, 0.011, 0, 0, 0, -sx * Math.PI / 2);
+    parts.push(anim(onSide(eye, sx, 0.5), moves(SKIN)));
   }
   return merge(parts);
 }

@@ -57,7 +57,7 @@ const JELLY_VERT = /* glsl */ `
 attribute vec3 aAnim;
 attribute float aHang;      // metres up to the point a hanging part grows from; 0 for everything else
 uniform float uTime, uPhase, uPulse, uSway;
-varying vec3 vWorld, vNrm, vCol;
+varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL;
 varying float vViewZ, vKind, vBeat, vRow;
 void main() {
   vec3 p = position;
@@ -72,6 +72,8 @@ void main() {
   p.y += s * beat * uSway * 0.4;
   vec4 w = modelMatrix * vec4(p, 1.0);
   vWorld = w.xyz;
+  vLocal = p;
+  vEyeL = (cameraPosition - modelMatrix[3].xyz) * mat3(modelMatrix) / dot(modelMatrix[0].xyz, modelMatrix[0].xyz);      // the eye, in the animal's own frame
   vNrm = normalize(mat3(modelMatrix) * normal);
   vCol = color;
   vKind = aAnim.z;
@@ -84,8 +86,8 @@ void main() {
 const JELLY_FRAG = /* glsl */ `
 precision highp float;
 uniform float uTime, uOpacity, uGlow, uPhase, uExpose;
-uniform vec3 uGlowCol;
-varying vec3 vWorld, vNrm, vCol;
+uniform vec3 uGlowCol, uHollow;
+varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL;
 varying float vViewZ, vKind, vBeat, vRow;
 ${LAMP_GLSL}
 ${DEPTH_GLSL}
@@ -123,18 +125,39 @@ void main() {
     col = vCol * e * (0.2 + 0.5 * ndv);
     a = 0.94;
   }
-  if (vKind > 3.5) {
+  if (vKind > 3.5 && vKind < 5.5) {
     // clear jelly: nothing to see face-on, a bright line where the eye looks along its surface
     col = vCol * e * (0.025 + 0.55 * fres);
     a = uOpacity * (0.05 + 0.85 * fres);
   }
-  if (vKind > 4.5) {
+  if (vKind > 4.5 && vKind < 5.5) {
     // jelly dyed right through: the near wall only, deep colour face-on, paler where the eye skims it, and wet
     if (dot(n, v) < 0.0) discard;
     float wet = 0.0;
     for (int i = 0; i < NL; i++) wet += pow(max(dot(n, normalize(normalize(uLampPos[i] - vWorld) + v)), 0.0), 120.0);
     col = vCol * e * (0.1 + 0.16 * ndv + 0.5 * fres) + e * wet * 0.075;
     a = 0.6 + 0.32 * fres;
+  }
+  if (vKind > 5.5 && vKind < 6.5) {
+    // skin: solid, so only the side that faces the eye is drawn. Soft at the edges, where light comes through, and wet
+    if (dot(n, v) < 0.0) discard;
+    // An animal with a hollow under it (a cloak): looking up through the open hem, the lining is in the way
+    // of everything above. uHollow = the hem's height, its radius, and how much it pulses.
+    if (uHollow.y > 0.0 && vEyeL.y < uHollow.x && vLocal.y > uHollow.x) {
+      vec2 through = mix(vEyeL.xz, vLocal.xz, (uHollow.x - vEyeL.y) / (vLocal.y - vEyeL.y));
+      float hem = uHollow.y * (1.0 - uHollow.z * (0.15 * vBeat + 0.05));
+      if (dot(through, through) < hem * hem) discard;
+    }
+    float wet = 0.0;
+    for (int i = 0; i < NL; i++) wet += pow(max(dot(n, normalize(normalize(uLampPos[i] - vWorld) + v)), 0.0), 70.0);
+    col = vCol * e * (0.14 + 0.42 * ndv + 0.26 * fres) + e * wet * 0.012;
+    a = 0.97;
+  }
+  if (vKind > 6.5) {
+    // the lining of a hollow: seen only from inside it, and dull
+    if (dot(n, v) > 0.0) discard;
+    col = vCol * e * (0.12 + 0.3 * ndv);
+    a = 0.97;
   }
   float own = uGlow * (0.25 + fres);
   if (vKind > 1.5 && vKind < 2.5) own += 0.5 * (0.6 + 0.4 * vBeat);      // light organs that are always lit
@@ -152,6 +175,7 @@ function jellyMaterial(opts) {
       ...lampUniforms(), ...depthUniforms(), uTime: W.uTime, uExpose: W.uExpose,
       uPhase: { value: opts.phase || 0 }, uPulse: { value: opts.pulse ?? 2 }, uSway: { value: opts.sway ?? 0.05 },
       uOpacity: { value: opts.opacity ?? 0.5 }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Vector3(0.05, 0.35, 1.0).multiplyScalar(opts.glow ?? 0.02) },
+      uHollow: { value: new THREE.Vector3(...(opts.hollow || [0, 0, 0])) },
     },
     transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -279,7 +303,7 @@ export class Life {
       comb: { make: C.combJelly, pulse: 0.8, sway: 0, opacity: 0.6, scale: [0.6, 1.05], glow: 0, speed: 0.02, r: 0.2 },
       helmet: { make: C.helmetJelly, pulse: 1.5, sway: 0.03, opacity: 0.75, scale: [0.7, 1.4], glow: 0.08, speed: 0.04, r: 0.3 },
       atolla: { make: C.atolla, pulse: 2.4, sway: 0.06, opacity: 0.8, scale: [0.8, 1.1], glow: 0.1, speed: 0.04, r: 0.25 },
-      vampire: { make: C.vampireSquid, pulse: 0.9, sway: 0.03, opacity: 0.94, scale: [0.9, 1.5], glow: 0.05, speed: 0.03, r: 0.3 },
+      vampire: { make: C.vampireSquid, pulse: 0.9, sway: 0.03, opacity: 0.94, scale: [0.75, 1.05], glow: 0.05, speed: 0.03, r: 0.3, hollow: [-0.145, 0.1124, 0.9] },
     };
     const d = defs[id];
     if (!this.jellyGeo[id]) this.jellyGeo[id] = d.make();
@@ -298,7 +322,7 @@ export class Life {
   // Put one midwater animal at a point, holding still. Used to check the models up close.
   place(id, x, y, z, scale) {
     const { d, geo } = this.jelly(id);
-    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: 0, pulse: d.pulse, sway: d.sway, opacity: d.opacity, glow: d.glow }));
+    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: 0, pulse: d.pulse, sway: d.sway, opacity: d.opacity, glow: d.glow, hollow: d.hollow }));
     const sc = scale || (d.scale[0] + d.scale[1]) / 2;
     mesh.scale.setScalar(sc);
     mesh.position.set(x, y, z);
@@ -317,7 +341,7 @@ export class Life {
     let pick = r() * total, id = w[0][0];
     for (const x of w) { pick -= x[1]; if (pick <= 0) { id = x[0]; break; } }
     const { d, geo } = this.jelly(id);
-    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: r() * 6.28, pulse: d.pulse * (0.8 + r() * 0.4), sway: d.sway, opacity: d.opacity, glow: d.glow }));
+    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: r() * 6.28, pulse: d.pulse * (0.8 + r() * 0.4), sway: d.sway, opacity: d.opacity, glow: d.glow, hollow: d.hollow }));
     const sc = d.scale[0] + (d.scale[1] - d.scale[0]) * r();
     mesh.scale.setScalar(sc);
     // Appear ahead of where the sub is going, far enough out to be unseen. The ring is thrown forward by
