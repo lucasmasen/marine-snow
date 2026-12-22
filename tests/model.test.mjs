@@ -901,3 +901,67 @@ test('the crew: a trunk in one smooth skin, and heads that look from one thing t
   assert.ok(together < moved * 0.1, `and they do not all turn at once: ${together} of ${moved}`);
   assert.match(readFileSync(path.join(DATA, '..', 'src', 'main.js'), 'utf8'), /G\.model\.crewLife\(W\.uTime\.value\)/);
 });
+
+test('the logbook says where to look: every hint names the dives the game really puts that animal on', async () => {
+  const { SPECIES, whereToLook } = await import('../src/species.js');
+  const { SITES } = await import('../src/sites.js');
+  const { BENTHIC, MIDWATER, LAMPFISH_LAYER, RATTAIL } = await import('../src/life.js');
+  const ids = Object.keys(SPECIES), sites = SITES.map((s) => s.id);
+  assert.equal(ids.length, 28);
+
+  // every entry is one of three kinds: on the seabed at named sites, adrift in a band of depths, or a dive's own target
+  for (const id of ids) {
+    const sp = SPECIES[id], kinds = [sp.at ? 1 : 0, sp.band ? 1 : 0, sp.target ? 1 : 0].reduce((a, b) => a + b);
+    assert.equal(kinds, 1, `${id} is exactly one kind of thing`);
+    if (sp.at) { assert.ok(sp.on && sp.at.length >= 1 && sp.at.every((s) => sites.includes(s)) && new Set(sp.at).size === sp.at.length, `${id}: real sites, each once`); }
+    if (sp.band) assert.ok(sp.home && sp.band[0] < sp.band[1], `${id}: a band and the range the sources give`);
+    if (sp.target) assert.ok(sites.includes(sp.target));
+  }
+  assert.deepEqual(ids.filter((id) => SPECIES[id].target).map((id) => SPECIES[id].target).sort(), [...sites].sort(), 'one target to a dive');
+
+  // the scattered animals: listed at a site exactly when the rule that scatters them puts some within reach of
+  // its target. (Those that need rock are listed only where there is rock to stand on, which the rule does not know.)
+  const rules = new Map();
+  for (const d of BENTHIC) { if (!SPECIES[d.id]) continue; if (!rules.has(d.id)) rules.set(d.id, []); rules.get(d.id).push(d); }      // (the list scatters stones too)
+  assert.deepEqual([...rules.keys()].sort(), ['brittle', 'crab', 'featherstar', 'pompom', 'seapen', 'seapig', 'sponge', 'thorny']);
+  for (const [id, defs] of rules) {
+    const here = SITES.filter((s) => defs.some((d) => d.count({ site: s.id, depth: s.targetDepth, near: 30 }) > 0)).map((s) => s.id);
+    assert.ok(SPECIES[id].at, `${id} is in the logbook as a seabed animal`);
+    if (defs.every((d) => d.ground === 'rock')) assert.ok(SPECIES[id].at.every((s) => here.includes(s)), `${id}: only where the rule allows it`);
+    else assert.deepEqual([...SPECIES[id].at].sort(), [...here].sort(), `${id}: the logbook and the scatter rule name the same dives`);
+  }
+  // rattails patrol the bottom of every dive deeper than their limit
+  assert.deepEqual([...SPECIES.rattail.at].sort(), SITES.filter((s) => s.targetDepth > RATTAIL.deeperThan).map((s) => s.id).sort());
+
+  // the drifters: the band in the logbook is the band the game keeps them to
+  for (const [id, [lo, hi]] of Object.entries(MIDWATER)) assert.deepEqual(SPECIES[id].band, [lo, hi], `${id}'s band`);
+  assert.deepEqual(SPECIES.lampfish.band, LAMPFISH_LAYER);
+  assert.deepEqual(ids.filter((id) => SPECIES[id].band).sort(), [...Object.keys(MIDWATER), 'lampfish'].sort(), 'and no drifter is left out');
+
+  // the sentences
+  const names = { wall: 'the canyon wall', clamfield: 'Clam Field', container: 'the lost container', whalefall: 'the whale fall' };
+  for (const id of ids) {
+    const text = whereToLook(id), sp = SPECIES[id];
+    assert.match(text, /^[a-z].*\.$/, `${id}: carries on from 'Look for it: ' and ends as a sentence`);
+    assert.ok(!/the the|undefined|NaN|\[object/.test(text), `${id}: ${text}`);
+    assert.ok(text.length < 175, `${id}: short enough for its card (${text.length})`);
+    assert.ok(/every dive|any dive/.test(text) || Object.values(names).some((n) => text.includes(n)) || /Clam Field|lost container|whale fall|canyon wall/.test(text), `${id} names a dive: ${text}`);
+    if (sp.at && sp.at.length < sites.length) for (const s of sites) assert.equal(text.includes(names[s]), sp.at.includes(s), `${id}: ${names[s]} is named only if it is there`);
+    if (sp.band) {
+      // a dive is named as 'near the bottom' only when its seabed lies inside the band, and the sub near that seabed would be given one
+      const [lo, hi] = sp.band, near = (text.split('Near the bottom at ')[1] || '').split(', and on the way')[0];
+      for (const s of SITES) {
+        const inside = s.targetDepth >= lo && s.targetDepth <= hi;
+        assert.equal(near.includes('every dive site') || near.includes(names[s.id]), inside, `${id}: ${names[s.id]} near the bottom? ${text}`);
+      }
+      assert.equal(/on the way down|On the way down/.test(text), SITES.some((s) => s.targetDepth > hi), `${id}: deeper dives pass through its band`);
+    }
+  }
+  assert.equal(whereToLook('seapig'), 'on the mud at the lost container and the whale fall.');
+  assert.equal(whereToLook('nettle'), 'in open water, near the surface. On the way down, on any dive from the surface.');
+  assert.equal(whereToLook('vampire'), 'in open water, 600 to 900 m. Near the bottom at Clam Field, and on the way down to the deeper dives.');
+  assert.equal(whereToLook('helmet'), 'in open water, below 350 m by day. Near the bottom at every dive site.');
+  assert.equal(whereToLook('whale'), 'the target of the whale fall dive, 2,891 m down.');
+  // and the logbook prints it
+  assert.match(readFileSync(path.join(DATA, '..', 'src', 'screens.js'), 'utf8'), /Look for it: \$\{whereToLook\(id\)\}/);
+});

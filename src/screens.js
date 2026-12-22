@@ -1,5 +1,5 @@
 // Pause, the end-of-dive report and the logbook.
-import { SPECIES } from './species.js';
+import { SPECIES, whereToLook } from './species.js';
 import { SITES } from './sites.js';
 import { metres } from './hud.js';
 
@@ -107,7 +107,7 @@ export class Screens {
       if (e) { const site = SITES.find((x) => x.id === e.site); cards.append(speciesCard(id, e.thumb, `${metres(e.depth)} m, ${site ? site.name.toLowerCase() : ''}`, false)); }
       else {
         const sp = SPECIES[id], c = el('div', 'card unseen');
-        c.append(el('div', 'blank', 'not yet photographed'), el('h3', '', sp.name), el('div', 'latin', sp.latin), el('p', '', `Look for it: ${sp.home}.`));
+        c.append(el('div', 'blank', 'not yet photographed'), el('h3', '', sp.name), el('div', 'latin', sp.latin), el('p', '', `Look for it: ${whereToLook(id)}`));
         cards.append(c);
       }
     }

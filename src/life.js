@@ -368,9 +368,19 @@ function jellyMaterial(opts) {
   return mat;
 }
 
+// ---- who lives at what depth ----------------------------------------------------------------
+// The drifters of the open water: [shallowest, deepest (m), how common]. In this order: mix() hands them
+// out in it. The logbook's 'look for it' lines are checked against these (species.js, the tests).
+export const MIDWATER = {
+  nettle: [2, 90, 3], larvacean: [100, 400, 1.2], nanomia: [30, 700, 2.2], praya: [300, 1000, 0.45],
+  comb: [250, 1500, 2.0], vampire: [600, 900, 0.5], atolla: [500, 3300, 1.2], helmet: [350, 3300, 1.0],
+};
+export const LAMPFISH_LAYER = [700, 1000];      // the shoal's daytime layer, m
+export const RATTAIL = { deeperThan: 200, within: 30 };      // rattails: below this depth (m), this close to the bottom (m)
+
 // ---- seafloor scatter ----------------------------------------------------------------------
 // count: expected number in one 32 m chunk given ctx { site, depth, near (m to the dive target) }.
-const BENTHIC = [
+export const BENTHIC = [
   { id: 'brittle', see: 13, shadow: false, make: () => C.brittleStar(3), cap: 2500, scale: [0.8, 1.7], ground: 'mud', radius: 0.12, tint: [0xffffff, 0xf6e2d0, 0xdcc2b2], count: (c) => (c.depth > 300 ? 70 : 20) },
   { id: 'seapig', see: 24, make: C.seaPig, cap: 2500, scale: [0.8, 1.35], ground: 'mud', radius: 0.1, count: (c) => (c.depth > 1000 ? 26 + (c.site === 'whalefall' ? 380 * Math.exp(-c.near / 26) : 0) : 0) },
   { id: 'pompom', see: 28, make: () => C.pomPom(2), cap: 300, scale: [0.6, 1.6], ground: 'mud', radius: 0.18, tint: [0xffffff, 0xffe8e0, 0xffd8cc], count: (c) => 5 + (c.site === 'container' ? 16 * Math.exp(-c.near / 14) : 0) + (c.site === 'whalefall' ? 14 * Math.exp(-c.near / 22) : 0) },
@@ -500,9 +510,7 @@ export class Life {
   // What should be around at this depth: [id, relative weight].
   mix(depth) {
     const w = [];
-    const band = (id, lo, hi, weight) => { if (depth >= lo && depth <= hi) w.push([id, weight]); };
-    band('nettle', 2, 90, 3); band('larvacean', 100, 400, 1.2); band('nanomia', 30, 700, 2.2); band('praya', 300, 1000, 0.45);
-    band('comb', 250, 1500, 2.0); band('vampire', 600, 900, 0.5); band('atolla', 500, 3300, 1.2); band('helmet', 350, 3300, 1.0);
+    for (const [id, [lo, hi, weight]] of Object.entries(MIDWATER)) if (depth >= lo && depth <= hi) w.push([id, weight]);
     return w;
   }
 
@@ -584,7 +592,7 @@ export class Life {
   updateRoamers(dt, cam) {
     const alt = cam.y - this.seabed.height(cam.x, cam.z);
     const depth = -cam.y;
-    const want = alt < 30 && depth > 200 ? 4 : 0;
+    const want = alt < RATTAIL.within && depth > RATTAIL.deeperThan ? 4 : 0;
     const r = this._r;
     if (want === 0) this._roamSeeded = false;
     while (this.roamers.length < want) {
@@ -626,7 +634,7 @@ export class Life {
   // A shoal of lampfish in their daytime layer.
   updateSchool(dt, cam) {
     const depth = -cam.y;
-    const inLayer = depth > 700 && depth < 1000;
+    const inLayer = depth > LAMPFISH_LAYER[0] && depth < LAMPFISH_LAYER[1];
     if (!this.school && inLayer) {
       const n = 46, mesh = new THREE.InstancedMesh(this.schoolGeo, this.schoolMat, n);
       mesh.frustumCulled = false;
