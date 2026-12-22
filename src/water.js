@@ -15,6 +15,10 @@ export const W = {
   uScat: { value: 0.04 },
   uAmbE: { value: new THREE.Vector3() },
   uKd: { value: new THREE.Vector3() },      // how fast daylight fades with depth here
+  // the water's own glow along a line of sight, as the water pass draws it (the renderer sets these each frame)
+  uEd: { value: new THREE.Vector3() },      // sunlight reaching the camera's depth
+  uSunDir: { value: new THREE.Vector3(0.3, 0.9, 0.2).normalize() },
+  uRays: { value: 0 }, uMarch: { value: 30 }, uSteps: { value: 10 },
   uBounce: { value: new THREE.Vector3() }, // lamp light coming back off the seabed and out of the lit water
   uBounceDir: { value: new THREE.Vector3(0, -1, 0) }, // which way the lit patch of seabed lies from the sub
   uExpose: { value: 1 },                   // the camera's exposure, for things that must not burn out
@@ -30,6 +34,8 @@ export const lampUniforms = () => ({
   uLampPos: W.uLampPos, uLampDir: W.uLampDir, uLampCol: W.uLampCol, uLampCone: W.uLampCone, uLampBack: W.uLampBack,
   uExt: W.uExt, uAbs: W.uAbs, uScat: W.uScat, uAmbE: W.uAmbE,
 });
+// For the water pass, and for whatever is drawn after it and has to put back the glow in front of itself (VEIL_GLSL).
+export const veilUniforms = () => ({ uEd: W.uEd, uKd: W.uKd, uSunDir: W.uSunDir, uRays: W.uRays, uMarch: W.uMarch, uSteps: W.uSteps });
 export const depthUniforms = () => ({ tDepth: W.tDepth, uRes: W.uRes, uNearFar: W.uNearFar });
 
 const DAPPLE_GLSL = /* glsl */ `

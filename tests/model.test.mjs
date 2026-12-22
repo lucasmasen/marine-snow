@@ -1340,3 +1340,48 @@ test('the sea nettle\'s arms are frilled gutters of thin tissue: many shallow fo
   assert.ok(src.includes('mat.defaultAttributeValues.aSheer = [0, 0];'), 'and takes it as none where an animal has none');
   assert.ok(src.indexOf('vThin = 1.0 - aSheer;') < src.indexOf('vThin = aThread.w * size / r;'), 'a thread still sets its own thinness after it');
 });
+
+test('the water glows in front of an animal too: one piece of code draws that glow, and whatever is drawn over the water puts its share back', async () => {
+  const { VEIL_GLSL, WATER_FRAG, LAMP_GLSL } = await import('../src/shaders.js');
+  const { veilUniforms, lampUniforms } = await import('../src/water.js');
+  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  const count = (s, part) => s.split(part).length - 1;
+
+  // the glow of the water along a line of sight, from the sun and from the lamps, as far as a given distance
+  assert.ok(VEIL_GLSL.includes('vec3 seaVeil(vec3 rd, float dist) {') && VEIL_GLSL.includes('vec3 lampVeil(vec3 ro, vec3 rd, float dist, float j) {'));
+  assert.ok(VEIL_GLSL.includes('return Linf * (1.0 - exp(-k * dist));'), 'daylight: none at the eye, all of it far off');
+  assert.ok(VEIL_GLSL.includes('float tmax = min(dist, uMarch);') && VEIL_GLSL.includes('vec2 span = coneSpan(-op, rd, uLampDir[l], uLampCone[l].x, tmax);'), 'the lamps: only the water this side of the distance');
+  assert.ok(VEIL_GLSL.includes('vec3 pane = uLampPos[l] - ro;') && !VEIL_GLSL.includes('uCamPos'), 'from wherever the eye is, not from the water pass\'s own camera');
+
+  // the water pass draws it with that code and has no second copy to drift away from it
+  assert.ok(WATER_FRAG.includes(LAMP_GLSL + '\n' + VEIL_GLSL), 'the water pass carries the shared piece');
+  assert.ok(WATER_FRAG.includes('col += seaVeil(rd, dist);') && WATER_FRAG.includes('col += lampVeil(uCamPos, rd, dist, ign(gl_FragCoord.xy + uFrame * 5.588238));'));
+  for (const once of ['1.0 - exp(-k * dist)', 'D * tan(mix(thA, thB, u))', 'vec2 coneSpan(', 'float hg(']) assert.equal(count(WATER_FRAG, once), 1, `${once} is written once`);
+
+  // every number it reads is one both shaders are handed, and the very same one
+  const asked = [...VEIL_GLSL.matchAll(/uniform \w+ (\w+)/g)].map((m) => m[1]);
+  assert.deepEqual(asked.sort(), ['uEd', 'uKd', 'uLampBack', 'uMarch', 'uRays', 'uSteps', 'uSunDir']);
+  const given = { ...lampUniforms(), ...veilUniforms() };
+  for (const name of asked) assert.ok(given[name], `${name} is handed over`);
+  for (const [name, u] of Object.entries(veilUniforms())) assert.equal(u, W[name], `${name} is the one shared value, not a copy`);
+  const render = read('render.js');
+  assert.ok(render.includes('...lampUniforms(), ...veilUniforms(),'), 'the water pass is given them');
+  assert.ok(!/u(Ed|Kd|SunDir|Rays|March|Steps): \{ value/.test(render), 'and keeps no private ones');
+  for (const set of ['wu.uEd.value.fromArray(view.Ed);', 'wu.uKd.value.fromArray(view.Kd);', 'wu.uRays.value = view.rays || 0;', 'wu.uMarch.value = view.march || 30;', 'wu.uSteps.value = this.steps;']) assert.ok(render.includes(set), `the renderer still sets it each frame: ${set}`);
+
+  // the animals of the open water are drawn after the water, over it: each works out the glow between the eye and itself
+  const life = read('life.js');
+  const vert = life.slice(life.indexOf('const JELLY_VERT'), life.indexOf('const JELLY_FRAG'));
+  const frag = life.slice(life.indexOf('const JELLY_FRAG'), life.indexOf('function jellyMaterial('));
+  assert.ok(vert.includes('${LAMP_GLSL}\n${VEIL_GLSL}\nvoid main() {'), 'the shared piece is in the animal\'s shader');
+  assert.ok(vert.includes('vec3 toHere = w.xyz - cameraPosition;') && vert.includes('float away = max(length(toHere), 1e-4);'));
+  assert.ok(vert.includes('vVeil = seaVeil(toHere / away, away) + lampVeil(cameraPosition, toHere / away, away, 0.5);'), 'both glows, as far as the animal and no farther');
+  // and lays it over as much of the pixel as it covers, after its own light has been faded by the water
+  const fade = frag.indexOf('col *= exp(-uExt * dist);'), veil = frag.indexOf('col += clamp(a, 0.0, 1.0) * vVeil;'), out = frag.indexOf('gl_FragColor = vec4(col, clamp(a, 0.0, 1.0)) * vThin;');
+  assert.ok(fade > 0 && veil > fade && out > veil, 'faded, then veiled, then drawn');
+  assert.equal(count(frag, 'vVeil'), 2, 'the glow is added once');
+  assert.ok(frag.slice(veil, out).split('\n').length === 2, 'nothing comes between the veil and the pixel');
+  const mat = life.slice(life.indexOf('function jellyMaterial('), life.indexOf('function jellyMaterial(') + 1600);
+  assert.ok(mat.includes('...lampUniforms(), ...depthUniforms(), ...veilUniforms(),'), 'and its material is given the numbers');
+  assert.ok(mat.includes('blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor'), 'what it adds is added whole; what it hides, it hides by its cover');
+});

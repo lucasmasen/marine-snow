@@ -1,7 +1,7 @@
 // Frame pipeline: lit scene -> water (absorption, haze, beams) -> particles and jellies ->
 // glow -> exposure and film response. Everything is linear light until the last step.
 import * as THREE from '../vendor/three.module.js';
-import { W, lampUniforms } from './water.js';
+import { W, lampUniforms, veilUniforms } from './water.js';
 import * as SH from './shaders.js';
 
 const TRI = new THREE.BufferGeometry();
@@ -103,13 +103,11 @@ export class Renderer {
     this.litRed = 1 / 3;              // the share of red in the lit part of the picture (see measure)
 
     this.water = new Pass(SH.WATER_FRAG, {
-      ...lampUniforms(),
+      ...lampUniforms(), ...veilUniforms(),
       tColor: { value: null }, tDepth: W.tDepth,
       uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
       uCamPos: { value: new THREE.Vector3() },
-      uEd: { value: new THREE.Vector3() }, uKd: { value: new THREE.Vector3() },
-      uSunDir: { value: new THREE.Vector3(0.3, 0.9, 0.2).normalize() },
-      uTime: W.uTime, uFrame: { value: 0 }, uRays: { value: 0 }, uMarch: { value: 30 }, uSteps: { value: 10 },
+      uTime: W.uTime, uFrame: { value: 0 },
     });
     this.down = new Pass(SH.BLOOM_DOWN_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: 0 } });
     this.up = new Pass(SH.BLOOM_UP_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } },

@@ -44,47 +44,20 @@ vec3 lampEN(vec3 p, vec3 n, float wrap) {
 }
 `;
 
-// Manual depth test for things drawn after the water pass (particles, jellies, glows).
-export const DEPTH_GLSL = /* glsl */ `
-uniform sampler2D tDepth;
-uniform vec2 uRes;
-uniform vec2 uNearFar;
-float sceneViewZ() {
-  float d = texture2D(tDepth, gl_FragCoord.xy / uRes).x;
-  return (uNearFar.x * uNearFar.y) / ((uNearFar.y - uNearFar.x) * d - uNearFar.y);
-}
-`;
-
-export const FULLSCREEN_VERT = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = position.xy * 0.5 + 0.5;
-  gl_Position = vec4(position.xy, 0.0, 1.0);
-}
-`;
-
-// ---- the water itself -------------------------------------------------------------------
-export const WATER_FRAG = /* glsl */ `
-precision highp float;
-uniform sampler2D tColor;
-uniform sampler2D tDepth;
-uniform mat4 uProjInv;
-uniform mat4 uCamWorld;
-uniform vec3 uCamPos;
+// The light the water itself sends to the eye. The water pass lays it over everything it has a depth for;
+// whatever is drawn after that pass, and stands in the way of the water behind it, has to put back the
+// part that is in front of it, or it shows as a black cut-out at any distance.
+export const VEIL_GLSL = /* glsl */ `
+uniform float uLampBack[NL];
 uniform vec3 uEd;        // sunlight reaching the camera's depth
 uniform vec3 uKd;        // how fast it fades per metre here
 uniform vec3 uSunDir;
-uniform float uTime;
-uniform float uFrame;
 uniform float uRays;     // strength of sun shafts (0 below ~80 m)
 uniform float uMarch;
 uniform float uSteps;
-varying vec2 vUv;
-${LAMP_GLSL}
-uniform float uLampBack[NL];
 
-float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566371 * pow(1.0 + g2 - 2.0 * g * c, 1.5)); }
+vec3 sunUnderWater() { vec2 sh = uSunDir.xz / 1.333; return vec3(sh.x, sqrt(1.0 - dot(sh, sh)), sh.y); }      // where the sun appears from under water
 
 // The stretch of a view ray that lies inside a lamp's cone: x = start, y = end (end < start = miss).
 vec2 coneSpan(vec3 co, vec3 d, vec3 A, float c, float tmax) {
@@ -116,42 +89,31 @@ vec2 coneSpan(vec3 co, vec3 d, vec3 A, float c, float tmax) {
   return vec2(max(t0, 0.0), min(t1, tmax));
 }
 
-void main() {
-  vec3 scene = texture2D(tColor, vUv).rgb;
-  float z = texture2D(tDepth, vUv).x;
-  vec4 v = uProjInv * vec4(vUv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
-  v /= v.w;
-  float dist = length(v.xyz);
-  vec3 rd = normalize((uCamWorld * vec4(v.xyz / dist, 0.0)).xyz);
-  if (z >= 0.9999995) dist = 3000.0;
-  vec3 p = uCamPos + rd * dist;
-
-  // Lit surfaces already carry the lamp-to-surface loss; this is the surface-to-eye leg.
-  vec3 col = scene * exp(-uExt * dist);
-
-  // Sunlight scattered into the line of sight. Closed form for an exponentially fading light field.
-  // Sea water scatters mostly forward, so light knocked off its path is rarely lost to the eye:
-  // the glow of the water fades at close to the absorption rate, not the beam rate. Sideways
-  // scattering is weak, which is why the water is far darker level with you than above you.
-  vec2 sh = uSunDir.xz / 1.333;
-  vec3 sunW = vec3(sh.x, sqrt(1.0 - dot(sh, sh)), sh.y);      // where the sun appears from under water
+// Sunlight scattered into the first dist metres of a line of sight. Closed form for an exponentially
+// fading light field. Sea water scatters mostly forward, so light knocked off its path is rarely lost
+// to the eye: the glow of the water fades at close to the absorption rate, not the beam rate. Sideways
+// scattering is weak, which is why the water is far darker level with you than above you.
+vec3 seaVeil(vec3 rd, float dist) {
   vec3 k = max(uAbs + 0.18 * uScat - uKd * rd.y, vec3(0.012));
   float up = max(rd.y, 0.0);
-  float glare = hg(dot(rd, sunW), 0.78) * uRays;
+  float glare = hg(dot(rd, sunUnderWater()), 0.78) * uRays;
   vec3 Linf = uScat * uEd * (0.030 * (1.0 + 1.6 * up * up) + 0.30 * glare) / k;
-  col += Linf * (1.0 - exp(-k * dist));
+  return Linf * (1.0 - exp(-k * dist));
+}
 
-  // Lamp beams: light the water scatters toward the eye. Samples are spaced evenly in angle as
-  // seen from each lamp (equi-angular), which cancels the 1/r^2 spike next to the lamp.
-  // A beam leaves through a pane of glass, so it starts as wide as the glass, not at a point: its
-  // edges are drawn from a point a little way behind the pane, and only water in front of the pane is lit.
+// Lamp beams: the light the water scatters toward the eye from the first dist metres of a line of sight
+// that starts at ro. Samples are spaced evenly in angle as seen from each lamp (equi-angular), which
+// cancels the 1/r^2 spike next to the lamp. j, 0 to 1, shifts them: noise where there is a pixel to
+// hide it in, a half where there is not.
+// A beam leaves through a pane of glass, so it starts as wide as the glass, not at a point: its
+// edges are drawn from a point a little way behind the pane, and only water in front of the pane is lit.
+vec3 lampVeil(vec3 ro, vec3 rd, float dist, float j) {
   float tmax = min(dist, uMarch);
-  float j = ign(gl_FragCoord.xy + uFrame * 5.588238);
   vec3 acc = vec3(0.0);
   for (int l = 0; l < NL; l++) {
     vec3 lc = uLampCol[l];
     if (lc.r + lc.g + lc.b <= 0.0) continue;
-    vec3 pane = uLampPos[l] - uCamPos;
+    vec3 pane = uLampPos[l] - ro;
     vec3 op = pane - uLampDir[l] * uLampBack[l];
     float delta = dot(op, rd);
     float D = length(op - rd * delta) + 0.015;
@@ -183,6 +145,64 @@ void main() {
     }
     acc += lc * sum * ((thB - thA) / (D * uSteps));
   }
+  return max(acc, vec3(0.0)) * uScat;
+}
+`;
+
+// Manual depth test for things drawn after the water pass (particles, jellies, glows).
+export const DEPTH_GLSL = /* glsl */ `
+uniform sampler2D tDepth;
+uniform vec2 uRes;
+uniform vec2 uNearFar;
+float sceneViewZ() {
+  float d = texture2D(tDepth, gl_FragCoord.xy / uRes).x;
+  return (uNearFar.x * uNearFar.y) / ((uNearFar.y - uNearFar.x) * d - uNearFar.y);
+}
+`;
+
+export const FULLSCREEN_VERT = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = position.xy * 0.5 + 0.5;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+
+// ---- the water itself -------------------------------------------------------------------
+export const WATER_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D tColor;
+uniform sampler2D tDepth;
+uniform mat4 uProjInv;
+uniform mat4 uCamWorld;
+uniform vec3 uCamPos;
+uniform float uTime;
+uniform float uFrame;
+varying vec2 vUv;
+${LAMP_GLSL}
+${VEIL_GLSL}
+
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+
+void main() {
+  vec3 scene = texture2D(tColor, vUv).rgb;
+  float z = texture2D(tDepth, vUv).x;
+  vec4 v = uProjInv * vec4(vUv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0);
+  v /= v.w;
+  float dist = length(v.xyz);
+  vec3 rd = normalize((uCamWorld * vec4(v.xyz / dist, 0.0)).xyz);
+  if (z >= 0.9999995) dist = 3000.0;
+  vec3 p = uCamPos + rd * dist;
+
+  // Lit surfaces already carry the lamp-to-surface loss; this is the surface-to-eye leg.
+  vec3 col = scene * exp(-uExt * dist);
+
+  // the water's own light, from the sun and from the lamps, along the whole line of sight
+  vec3 sunW = sunUnderWater();
+  float glare = hg(dot(rd, sunW), 0.78) * uRays;
+  col += seaVeil(rd, dist);
+  col += lampVeil(uCamPos, rd, dist, ign(gl_FragCoord.xy + uFrame * 5.588238));
+
   // Sun shafts near the surface. Waves focus the sunlight into sheets that hang in the water along
   // the sun's direction. Each sheet pattern here is one sinusoid across the surface, and the light
   // such a pattern adds along the eye's ray has an exact sum, so nothing is marched and nothing is
@@ -220,7 +240,6 @@ void main() {
     shafts = uScat * uEd * (((0.30 * glare + side) * sum + 0.012 * uRays * wide) * 0.6);
   }
   col += shafts;
-  col += max(acc, vec3(0.0)) * uScat;
   gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
 }
 `;

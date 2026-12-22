@@ -1,8 +1,8 @@
 // Where the animals are: seafloor life is scattered chunk by chunk from a fixed random seed,
 // midwater life drifts in around the sub according to depth.
 import * as THREE from '../vendor/three.module.js';
-import { waterize, W, lampUniforms, depthUniforms } from './water.js';
-import { LAMP_GLSL, DEPTH_GLSL } from './shaders.js';
+import { waterize, W, lampUniforms, depthUniforms, veilUniforms } from './water.js';
+import { LAMP_GLSL, DEPTH_GLSL, VEIL_GLSL } from './shaders.js';
 import * as C from './creatures.js';
 import { NOISE3_GLSL } from './targets.js';
 import { hash2, rng, gnoise } from './noise.js';
@@ -204,8 +204,10 @@ attribute vec4 aThread;     // a thread: the way out from its middle line, and h
 attribute float aSheer;     // tissue so thin the water shows through it: how much of it, 0 to 1; 0 for everything else
 uniform vec2 uFlap;         // how far a fin swings, radians, and how fast it beats, radians a second
 uniform vec2 uRes;
-varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL, vRest;
+varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL, vRest, vVeil;
 varying float vViewZ, vKind, vBeat, vRow, vThin;
+${LAMP_GLSL}
+${VEIL_GLSL}
 void main() {
   vec3 p = position;
   vRest = position;      // where this is on the animal at rest: what is stuck to it stays put as it moves
@@ -244,13 +246,19 @@ void main() {
   vBeat = beat;
   vec4 mv = viewMatrix * w;
   vViewZ = mv.z;
+  // The water between the eye and here glows, in daylight and in the lamps. These animals are drawn after
+  // the water, over it, so they have to carry that glow themselves (see the end of the other shader). It
+  // changes slowly across an animal, so it is worked out here, at each corner, and not for every pixel.
+  vec3 toHere = w.xyz - cameraPosition;
+  float away = max(length(toHere), 1e-4);
+  vVeil = seaVeil(toHere / away, away) + lampVeil(cameraPosition, toHere / away, away, 0.5);
   gl_Position = projectionMatrix * mv;
 }`;
 const JELLY_FRAG = /* glsl */ `
 precision highp float;
 uniform float uTime, uOpacity, uGlow, uPhase, uExpose;
 uniform vec3 uGlowCol, uHollow;
-varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL, vRest;
+varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL, vRest, vVeil;
 varying float vViewZ, vKind, vBeat, vRow, vThin;
 ${LAMP_GLSL}
 ${DEPTH_GLSL}
@@ -381,6 +389,10 @@ void main() {
   glow /= 1.0 + 0.6 * max(glow.r, max(glow.g, glow.b)) * uExpose;      // its own light stays blue, never white
   col += glow;
   col *= exp(-uExt * dist);
+  // Whatever of the water behind it this hides, it hides the far part of: the glow of the water in front
+  // of it is still there. Without this an animal out of reach of the lamps was a black cut-out in their
+  // haze, and one in daylight was as dark at twenty-five metres as at three: it never faded into the sea.
+  col += clamp(a, 0.0, 1.0) * vVeil;
   gl_FragColor = vec4(col, clamp(a, 0.0, 1.0)) * vThin;      // a thread drawn wider than it is covers that much less of each pixel
 }`;
 
@@ -388,7 +400,7 @@ function jellyMaterial(opts) {
   const mat = new THREE.ShaderMaterial({
     vertexShader: JELLY_VERT, fragmentShader: JELLY_FRAG, vertexColors: true,
     uniforms: {
-      ...lampUniforms(), ...depthUniforms(), uTime: W.uTime, uExpose: W.uExpose,
+      ...lampUniforms(), ...depthUniforms(), ...veilUniforms(), uTime: W.uTime, uExpose: W.uExpose,
       uPhase: { value: opts.phase || 0 }, uPulse: { value: opts.pulse ?? 2 }, uSway: { value: opts.sway ?? 0.05 },
       uOpacity: { value: opts.opacity ?? 0.5 }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Vector3(0.05, 0.35, 1.0).multiplyScalar(opts.glow ?? 0.02) },
       uHollow: { value: new THREE.Vector3(...(opts.hollow || [0, 0, 0])) },
