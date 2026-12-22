@@ -40,7 +40,8 @@ Drag the mouse to look around.
   chart on the title screen is drawn from the same numbers. `tools/fetch_bathy.mjs` downloads them.
 - **The water.** Pressure, density (the UNESCO EOS-80 equation of state), temperature, salinity and the
   speed of sound are computed for the depth you are at. Sunlight fades colour by colour, red first.
-  Your lamps lose red over distance the same way, which is why far things look blue-green.
+  Your lamps lose red over distance the same way, which is why far things look blue-green. The
+  picture then settles part of the way toward that light, as a pilot's eye does after a minute.
 - **The sub's behaviour.** Buoyancy comes from the sub's weight against the weight of water it pushes
   aside, so it changes with depth. You sink on steel weights and drop them to stop, the way real
   research subs do. Ballast tanks cannot be blown at depth. If the battery dies, the weights release.

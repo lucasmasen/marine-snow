@@ -90,6 +90,28 @@ test('the eye settles toward green water without changing how bright it is', () 
   }
 });
 
+
+test('lamp light loses its red to the water, and nothing but the water can pull it', () => {
+  const a = ocean.waterOptics(1280, 3).a;
+  const round = (w) => w.map((v) => +v.toFixed(6));
+  const share = (w) => w[0] / (w[0] + w[1] + w[2]);
+  // a picture with as much red as white light has, or more (a red animal filling the frame): plain white
+  assert.deepEqual(round(ocean.lampWhite(1 / 3, a)), [1, 1, 1]);
+  assert.deepEqual(round(ocean.lampWhite(0.8, a)), [1, 1, 1]);
+  // less red in the picture means more water in the way, and a bluer green
+  const mid = ocean.lampWhite(0.1, a, []), far = ocean.lampWhite(0.01, a, []), most = ocean.lampWhite(0, a, []);
+  assert.ok(mid[0] < mid[1] && mid[1] < mid[2], 'red goes first, then green, blue last');
+  assert.ok(far[0] < mid[0] && most[0] < far[0]);
+  // the path it settles on leaves the share of red it was shown
+  assert.ok(Math.abs(share(mid) - 0.1) < 1e-4 && Math.abs(share(far) - 0.01) < 1e-4);
+  // it stops at a fixed length of water, so the eye's matrix for it stays within bounds
+  assert.ok(most.every((v) => v > 0 && Number.isFinite(v)));
+  const m = ocean.adaptationMatrix([most[0] * 2.25, most[1], most[2] * 0.96], 0.6);
+  assert.ok(m.every(Number.isFinite) && Math.max(...m.map(Math.abs)) < 3, `matrix ${m.map((v) => v.toFixed(2))}`);
+  // and it only ever adds red for things that have lost it: green and blue are not raised
+  assert.ok(m[0] > 1 && m[1] > 0 && m[4] <= 1 && m[8] <= 1);
+});
+
 test('noise is deterministic and bounded', () => {
   assert.equal(hash2(12, -7, 3), hash2(12, -7, 3));
   assert.notEqual(hash2(12, -7, 3), hash2(13, -7, 3));

@@ -153,8 +153,38 @@ export function adaptationMatrix(white, degree, out = new Array(9)) {
   return out;
 }
 
+// The colour of white lamp light once the water has had `path` metres of it (out to the scene and
+// back). Which path? The one that leaves the share of red the picture shows: redShare is
+// r / (r + g + b) over the lit part of the frame. A picture with as much red in it as white light
+// has, or more (a red animal filling the frame, the yellow sample box), gives no path at all and
+// plain white. So only the water can pull this white, and only toward its own blue-green: the
+// eye's adaptation (main.js) can never be dragged off by the colour of one thing in view.
+const MAX_LAMP_PATH = 16;
+export function lampWhite(redShare, a, out = [1, 1, 1]) {
+  const share = (L) => {
+    const r = Math.exp(-a[0] * L), g = Math.exp(-a[1] * L), b = Math.exp(-a[2] * L);
+    return r / (r + g + b);
+  };
+  let L = 0;
+  if (redShare < 1 / 3) {
+    let lo = 0, hi = MAX_LAMP_PATH;
+    if (redShare > share(hi)) {
+      for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; if (share(mid) > redShare) lo = mid; else hi = mid; }
+    }
+    L = hi;
+  }
+  for (let i = 0; i < 3; i++) out[i] = Math.exp(-a[i] * L);
+  return out;
+}
+
 // Inherent optical properties used by the renderer: absorption a (rgb) and scattering b.
 // altitude = metres above the seabed (a thin murky layer hugs the bottom).
+// Red, 0.36 per metre, looks high next to pure water at the wavelength of a screen's red (0.26 at
+// 611 nm; Pope and Fry, Applied Optics 36, 8710, 1997), but it is right for what a screen shows.
+// Worked wavelength by wavelength (pure water plus a little dissolved matter, the CIE 1931
+// observer), white light keeps 0.62, 0.37, 0.21 and 0.09 of its red-to-green balance after 2, 4, 6
+// and 8 m, and past 10 m the colour is a blue-green no screen can reach. These three bands give
+// 0.56, 0.31, 0.17 and 0.10. With 0.26 it would be 0.68, 0.46, 0.32, 0.22: far too much red.
 export function waterOptics(depth, altitude = 1e9) {
   const surf = Math.max(0, 1 - Math.max(0, depth) / 70);      // productive surface layer
   const near = Math.max(0, 1 - Math.max(0, altitude) / 14);   // bottom nepheloid layer

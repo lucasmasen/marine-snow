@@ -283,7 +283,8 @@ uniform float uFlash;
 uniform float uFade;      // 0..1 fade to black
 uniform float uGrain;
 uniform vec3 uWB;       // the eye's colour adaptation to the light it is living in
-uniform mat3 uAdapt;    // the same, for sunlight: worked on cone signals (see ocean.adaptationMatrix)
+uniform mat3 uAdapt;    // the eye settling toward the light it is in: worked on cone signals (see ocean.adaptationMatrix)
+uniform float uGuard;   // how much of that is lamp light (0 in daylight, 1 in the dark)
 varying vec2 vUv;
 
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -302,7 +303,12 @@ void main() {
   vec3 col = vec3(texture2D(tColor, uvR).r, texture2D(tColor, uvG).g, texture2D(tColor, uvB).b);
   col += texture2D(tBloom, uvG).rgb * uBloom;
   col *= uExposure * uWB;
-  col = max(uAdapt * col, vec3(0.0));
+  vec3 seen = max(uAdapt * col, vec3(0.0));
+  // Under the lamps the eye only forgives the water its blue-green; it does not paint things pink.
+  // Red may rise as far as the green and no further (grey haze stays grey, a float that had gone
+  // green comes back to yellow), and what was red already stays as red as it was.
+  seen.r = mix(seen.r, min(seen.r, max(col.r, seen.g)), uGuard);
+  col = seen;
   col += uFlash * vec3(0.9, 0.95, 1.0);
   col = aces(col);
   // vignette: the rim of the viewport, or the lens outside

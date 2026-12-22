@@ -396,9 +396,12 @@ function frame(now) {
 // Run game time forward without waiting for the display (used by the automated checks).
 G.advance = (seconds, step = 1 / 30) => { for (let t = 0; t < seconds; t += step) tick(step); return G.time; };
 
+const LAMP_ADAPT = 0.6;      // ...and toward the colour the lamps send back from the scene
 const SUN_ADAPT = 0.3;       // how far the eye settles toward the colour of sunlit water (0..1)
 const _wb = [1, 1, 1];
 const _adapt = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const _white = [1, 1, 1];
+const _lampWhite = [1, 1, 1];
 function tick(dt) {
   if (G.state !== 'dive') return;
   const s = G.sub;
@@ -475,14 +478,26 @@ function tick(dt) {
   // ...and in sunlit water it settles toward the green of the sunlight that is left. Without this
   // the screen paints the whole upper ocean in one pure primary, a neon no diver or camera sees.
   // The lamp switch has no say in it: in open water the lamps light nothing, and the eye goes on
-  // living in the daylight. It fades out with the last of that daylight, below about 110 m, so
-  // the dark zone and every lamp-lit dive site (all far deeper) keep the colours they had.
+  // living in the daylight. It fades out with the last of that daylight, below about 110 m.
   const day = Math.min(1, Math.max(0, (Math.log10(Math.max(_Ed[1], 1e-9)) + 3.2) / 1.6));
-  ocean.adaptationMatrix(_Ed, (G.adapt ?? SUN_ADAPT) * day * day * (3 - 2 * day), _adapt);
+  const sunD = (G.adapt ?? SUN_ADAPT) * day * day * (3 - 2 * day);
+  // In the dark the lamps are all there is to adapt to, and what they send back is blue-green:
+  // the water has taken the red out of the light on the way there and back. The eye leans toward
+  // that, by as much as the lit part of the picture has lost its red (ocean.lampWhite), so lit
+  // mud reads as mud and not as neon, and a yellow float eight metres off is yellow again. With
+  // the lamps off in the dark there is nothing to settle toward and the picture is left alone.
+  const lampD = (G.lampAdapt ?? LAMP_ADAPT) * lampOn * (1 - day);
+  ocean.lampWhite(renderer.litRed, opt.a, _lampWhite);
+  const sunY = 0.2126 * _Ed[0] + 0.7152 * _Ed[1] + 0.0722 * _Ed[2];
+  const lampY = 0.2126 * _lampWhite[0] * _wb[0] + 0.7152 * _lampWhite[1] * _wb[1] + 0.0722 * _lampWhite[2] * _wb[2];
+  for (let i = 0; i < 3; i++) {
+    _white[i] = (sunD > 0 && sunY > 0 ? sunD * _Ed[i] / sunY : 0) + (lampD > 0 ? lampD * _lampWhite[i] * _wb[i] / lampY : 0);
+  }
+  ocean.adaptationMatrix(_white, sunD + lampD, _adapt);
   renderer.keyMax = 1 - 0.77 * k;
   const frameView = {
     Ed: _Ed, Kd: _Kd, rays: Math.max(0, 1 - depth / 90), port: G.view === 'pilot' ? 1 : 0,
-    flash: G.flash, fade: G.fade, march: 34, wb: _wb, adapt: _adapt,
+    flash: G.flash, fade: G.fade, march: 34, wb: _wb, adapt: _adapt, guard: lampD / (lampD + sunD + 1e-9),
   };
   renderer.render(scene, postScene, camera, frameView, dt);
 

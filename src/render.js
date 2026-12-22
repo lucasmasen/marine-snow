@@ -31,7 +31,9 @@ void main() {
   vec3 c = texture2D(tSrc, vUv).rgb;
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   float e = clamp((log2(max(l, 1e-9)) + 24.0) / 40.0, 0.0, 1.0) * 255.0;
-  gl_FragColor = vec4(floor(e) / 255.0, fract(e), 0.0, 1.0);
+  // the third byte carries how much of the light is red
+  float sum = c.r + c.g + c.b;
+  gl_FragColor = vec4(floor(e) / 255.0, fract(e), sum > 0.0 ? c.r / sum : 1.0 / 3.0, 1.0);
 }`;
 
 // The distance to the nearest solid thing at the middle of the frame, for the still camera to know whether
@@ -96,6 +98,8 @@ export class Renderer {
     this.meterRT = new THREE.WebGLRenderTarget(METER_W, METER_H, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.meterBuf = new Uint8Array(METER_W * METER_H * 4);
     this.meterVals = new Float32Array(METER_W * METER_H);
+    this.meterRed = new Uint8Array(METER_W * METER_H);
+    this.litRed = 1 / 3;              // the share of red in the lit part of the picture (see measure)
 
     this.water = new Pass(SH.WATER_FRAG, {
       ...lampUniforms(),
@@ -109,7 +113,7 @@ export class Renderer {
     this.down = new Pass(SH.BLOOM_DOWN_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: 0 } });
     this.up = new Pass(SH.BLOOM_UP_FRAG, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } },
       { blending: THREE.AdditiveBlending, transparent: true });
-    this.meter = new Pass(METER_FRAG, { tSrc: { value: null } });
+    this.meter = new Pass(METER_FRAG, { tSrc: { value: null } }, { blending: THREE.NoBlending });
     this.probe = new Pass(PROBE_FRAG, { tDepth: W.tDepth, uNearFar: W.uNearFar });
     this.probeRT = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.probeBuf = new Uint8Array(4);
@@ -119,6 +123,7 @@ export class Renderer {
       uPort: { value: 1 }, uFlash: { value: 0 }, uFade: { value: 0 }, uGrain: { value: 1 },
       uWB: { value: new THREE.Vector3(1, 1, 1) },
       uAdapt: { value: new THREE.Matrix3() },
+      uGuard: { value: 0 },
     });
   }
 
@@ -217,6 +222,7 @@ export class Renderer {
     cu.uFade.value = view.fade || 0;
     if (view.wb) cu.uWB.value.fromArray(view.wb);
     if (view.adapt) { const m = view.adapt; cu.uAdapt.value.set(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]); } else cu.uAdapt.value.identity();
+    cu.uGuard.value = view.guard ?? 0;
     this.composite.render(gl, null);
   }
 
@@ -253,5 +259,18 @@ export class Renderer {
     const rate = target < this.exposure ? 3.2 : 1.7;
     const k = 1 - Math.exp(-dt * rate);
     this.exposure = Math.exp(Math.log(this.exposure) + (Math.log(target) - Math.log(this.exposure)) * k);
+
+    // How much red is in the lit part of the picture? Take the brighter half of the frame, less
+    // anything more than six stops under the highlights (black water holds no colour to read), and
+    // find the middle value, not the mean: a yellow sample box or a white arm in one corner then
+    // has no say. The eye's colour adaptation (main.js) reads this, and it takes a second or two
+    // to follow a change.
+    const floorE = Math.max(v[Math.floor(v.length * 0.5)], v[Math.floor(v.length * 0.95)] - 6);
+    const red = this.meterRed;
+    let n = 0;
+    for (let i = 0; i < v.length; i++) {
+      if (Math.fround((b[i * 4] + b[i * 4 + 1] / 255) / 255 * 40 - 24) >= floorE) red[n++] = b[i * 4 + 2];
+    }
+    if (n > 0) this.litRed += (red.subarray(0, n).sort()[n >> 1] / 255 - this.litRed) * (1 - Math.exp(-dt / 1.5));
   }
 }
