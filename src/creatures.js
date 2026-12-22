@@ -207,21 +207,113 @@ export function seaPen() {
   return merge(parts);
 }
 
+// Chionoecetes tanneri, the grooved Tanner crab of the canyon slope. A shell like a rounded triangle,
+// narrow at the front, with swollen lobes over the gills and grooves between them; four pairs of long
+// walking legs, each flat upper joint rising to a knee before the leg drops to a pointed toe; and a pair
+// of slim claws carried folded in front of the mouth. About 13 cm across the shell. Front is -z.
 export function crab() {
-  const parts = [];
-  const shell = new THREE.SphereGeometry(1, 14, 10);
-  place(shell, 0, 0.055, 0, 0, 0, 0, [0.07, 0.03, 0.062]);
-  roughen(shell, 0.07, 3.1, noise3);
-  parts.push(paint(shell, 0xb8421d, 0xd9662f, 0.04, 0.08));
-  for (const sx of [-1, 1]) {
-    for (let i = 0; i < 4; i++) {
-      const a = (-0.5 + i * 0.42), cz = Math.sin(a), cx = Math.cos(a) * sx;
-      parts.push(paint(tubeAlong([V(cx * 0.055, 0.05, cz * 0.045), V(cx * 0.15, 0.115, cz * 0.13), V(cx * 0.25, 0.03, cz * 0.22), V(cx * 0.285, 0, cz * 0.25)], (t) => 0.0085 - 0.005 * t, 5), 0xc24a20));
+  const parts = [], c = new THREE.Color();
+  const TOP = new THREE.Color(0xc4502a), PALE = new THREE.Color(0xe8b48c), DARK = new THREE.Color(0x8a3219), LIGHT = new THREE.Color(0xdc8552);
+  const ss = (e0, e1, v) => { const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+
+  // the shell
+  const outline = (z) => (0.56 + 0.44 * ss(-1, 0.25, z)) * (1 - 0.1 * ss(0.55, 1, z));
+  const shell = new THREE.SphereGeometry(1, 28, 16);
+  shell.deleteAttribute('uv');
+  {
+    const p = shell.attributes.position, col = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i), z = p.getZ(i), x = p.getX(i) * outline(z), ax = Math.abs(x);
+      const lobe = (cx, cz, wx, wz) => Math.exp(-(((ax - cx) / wx) ** 2 + ((z - cz) / wz) ** 2));
+      const groove = 0.3 * lobe(0.25, 0.08, 0.075, 0.5) + 0.22 * Math.exp(-(((z + 0.1) / 0.08) ** 2)) * Math.exp(-((ax / 0.55) ** 2));
+      const relief = 0.36 * lobe(0.52, 0.2, 0.26, 0.42) + 0.3 * lobe(0, -0.4, 0.2, 0.26) + 0.24 * lobe(0, 0.42, 0.17, 0.26) - groove;
+      const wart = Math.max(0, noise3(x * 11, 3.1, z * 11)) * 0.16;
+      p.setXYZ(i, x * 0.066, 0.048 + (y > 0 ? y * 0.024 * (1 + relief + wart) : y * 0.017), z * 0.064);
+      if (y <= 0) c.copy(PALE).lerp(TOP, ss(-0.35, 0, y) * 0.8);
+      else {
+        c.copy(TOP).lerp(DARK, Math.min(1, groove * 2.2)).lerp(LIGHT, 0.5 * wart / 0.16 * ss(0.2, 0.7, y) + 0.35 * (1 - ss(0, 0.3, y)));
+        c.multiplyScalar(0.9 + 0.16 * noise3(x * 4, 1.7, z * 4));
+      }
+      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
     }
-    parts.push(paint(tubeAlong([V(sx * 0.04, 0.05, -0.05), V(sx * 0.085, 0.07, -0.11), V(sx * 0.05, 0.04, -0.15)], (t) => 0.011 - 0.003 * t, 5), 0xcf5a26));
-    const eye = new THREE.SphereGeometry(0.005, 6, 5);
-    place(eye, sx * 0.02, 0.07, -0.058);
-    parts.push(paint(eye, 0x0a0a0a));
+    shell.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
+  parts.push(smooth(shell));
+  for (const sx of [-1, 1]) {
+    // a row of short spines round the edge of the shell
+    for (let k = 0; k < 8; k++) {
+      const z = -0.72 + k * 0.2, x = Math.sqrt(1 - z * z) * outline(z), spine = new THREE.ConeGeometry(0.0026, 0.0075, 4);
+      place(spine, sx * (x * 0.066 + 0.002), 0.0485, z * 0.064, 0, 0, -sx * 1.2);
+      parts.push(paint(spine, 0xd9824f));
+    }
+    // the two horns of the rostrum, and an eye on a short stalk beside them
+    const horn = new THREE.ConeGeometry(0.0042, 0.013, 5);
+    place(horn, sx * 0.0062, 0.0505, -0.066, -Math.PI / 2 + 0.25, -sx * 0.18, 0);
+    parts.push(paint(horn, 0xcf6a3a));
+    parts.push(paint(tubeAlong([V(sx * 0.014, 0.047, -0.056), V(sx * 0.019, 0.0512, -0.0635)], 0.002, 5), 0xd0683a));
+    const eye = new THREE.SphereGeometry(0.0031, 8, 6);
+    place(eye, sx * 0.0198, 0.052, -0.0648);
+    parts.push(paint(eye, 0x2a1a10));
+  }
+
+  // One joint of a limb: a tapered tube from a to b, flattened top to bottom, red above and pale below,
+  // and paler where it meets the next joint.
+  const limb = (a, b, r0, r1, flat = 0.62, toward = null) => {
+    const dir = b.clone().sub(a), len = dir.length();
+    dir.normalize();
+    const side = V(dir.z, 0, -dir.x);
+    if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
+    side.normalize();
+    const up = new THREE.Vector3().crossVectors(dir, side), T = [0, 0.14, 0.5, 0.86, 1], N = 6, pos = [], col = [], idx = [];
+    T.forEach((t, i) => {
+      const end = i === 0 || i === T.length - 1, r = (r0 + (r1 - r0) * t) * (end ? 0.76 : 1 + 0.07 * Math.sin(t * Math.PI));
+      for (let k = 0; k < N; k++) {
+        const ang = (k / N) * Math.PI * 2, cs = Math.cos(ang) * r, sn = Math.sin(ang) * r * flat;
+        pos.push(a.x + dir.x * len * t + side.x * cs + up.x * sn, a.y + dir.y * len * t + side.y * cs + up.y * sn, a.z + dir.z * len * t + side.z * cs + up.z * sn);
+        c.copy(PALE).lerp(TOP, 0.2 + 0.8 * (0.5 + 0.5 * Math.sin(ang)));
+        if (end) c.lerp(PALE, 0.28);
+        if (toward) c.lerp(toward, t);
+        col.push(c.r, c.g, c.b);
+      }
+    });
+    for (let i = 0; i < T.length - 1; i++) for (let k = 0; k < N; k++) {
+      const k2 = (k + 1) % N, p0 = i * N + k, p1 = i * N + k2, p2 = p0 + N, p3 = p1 + N;
+      idx.push(p0, p1, p2, p1, p3, p2);
+    }
+    const c0 = pos.length / 3, last = (T.length - 1) * N;
+    pos.push(a.x - dir.x * r0 * 0.4, a.y - dir.y * r0 * 0.4, a.z - dir.z * r0 * 0.4, b.x + dir.x * r1 * 0.4, b.y + dir.y * r1 * 0.4, b.z + dir.z * r1 * 0.4);
+    c.copy(PALE).lerp(TOP, 0.5); col.push(c.r, c.g, c.b);
+    if (toward) c.copy(toward); col.push(c.r, c.g, c.b);
+    for (let k = 0; k < N; k++) { const k2 = (k + 1) % N; idx.push(c0, k2, k, c0 + 1, last + k, last + k2); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  };
+
+  // walking legs: [where along the body it joins, which way it points, how long it is]. No two legs stand
+  // quite alike, as on a crab that has just stopped walking.
+  const LEGS = [[-0.014, -0.58, 0.94], [0.004, -0.13, 1.08], [0.021, 0.31, 1.0], [0.036, 0.78, 0.8]];
+  const TIP = new THREE.Color(0x6e2a16);
+  LEGS.forEach(([cz, phi, k], i) => {
+    for (const sx of [-1, 1]) {
+      const wob = Math.sin(i * 2.3 + sx * 1.1), turn = phi + 0.07 * wob, ox = Math.cos(turn) * sx, oz = Math.sin(turn);
+      const at = (d, y) => V(ox * d, y, cz + oz * d);
+      const kneeD = 0.042 + 0.08 * k, kneeY = 0.04 + (0.05 + 0.006 * wob) * k, wristD = kneeD + 0.028 * k, wristY = kneeY - 0.004 * k;
+      const ankleD = wristD + (0.064 + 0.006 * wob) * k, ankleY = wristY - 0.054 * k;
+      const root = at(0.04, 0.04), knee = at(kneeD, kneeY), wrist = at(wristD, wristY), ankle = at(ankleD, ankleY), toe = at(ankleD + 0.03 * k, 0.002);
+      parts.push(limb(root, knee, 0.0088, 0.0078, 0.56), limb(knee, wrist, 0.0072, 0.0066, 0.7), limb(wrist, ankle, 0.0062, 0.0044, 0.66), limb(ankle, toe, 0.004, 0.0009, 0.8, TIP));
+    }
+  });
+  // claws: an arm that reaches out and forward, then folds back in so the hand hangs in front of the mouth
+  const FINGER = new THREE.Color(0xf0d2b4);
+  for (const sx of [-1, 1]) {
+    const root = V(sx * 0.034, 0.038, -0.04), elbow = V(sx * 0.083, 0.052, -0.097), wrist = V(sx * 0.078, 0.046, -0.119), palm = V(sx * 0.052, 0.03, -0.156);
+    parts.push(limb(root, elbow, 0.0085, 0.0078, 0.62), limb(elbow, wrist, 0.0076, 0.0072, 0.8), limb(wrist, palm, 0.0098, 0.0078, 0.86));
+    parts.push(limb(palm, V(sx * 0.037, 0.0165, -0.188), 0.0054, 0.0009, 0.9, FINGER));                                    // the fixed finger
+    parts.push(limb(V(palm.x, palm.y + 0.0045, palm.z), V(sx * 0.0345, 0.0295, -0.19), 0.0046, 0.0009, 0.9, FINGER));      // the finger that closes on it
   }
   return merge(parts);
 }
