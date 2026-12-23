@@ -17,6 +17,62 @@ function instanced(geo, mat, matrices, tints) {
 }
 
 // ---------------------------------------------------------------------- container ----------
+// The broad colour of the paint on one face of the box, as the picture's own pixels (red, green, blue,
+// opaque, row by row from the top): `width` by `height` of them for a face `wide` by `tall` metres.
+// Oxide red, the commonest colour for a steel box (the real one's colour is not on record), gone chalky
+// and pale in soft-edged patches and darker and stained in others, with silt lying thick along the
+// bottom, where the wall meets the mud.
+//
+// It is worked out as numbers and set down once. It used to be painted: some 1,100 see-through round
+// fills laid over one another on the canvas. A browser dithers every gradient it draws, with the same
+// fixed checker of pixels each time, and stacked 1,100 deep that checker came to 13 levels in 255: from
+// a metre off the steel was woven like sacking. Nothing here is drawn, so nothing is dithered.
+// The patches are metres across against pixels 3 mm across, so they are worked out at every fourth pixel
+// each way and the pixels between are read off those.
+export const PAINT = { base: [125, 67, 48], silt: [118, 112, 92], siltRows: 150, siltCover: 0.9, perM2: 40, step: 4 };
+// One patch after another, in the order they go on: where its middle is and how far it reaches (pixels),
+// its colour, and how much of what is under it it covers at its middle (it thins evenly to nothing at its edge).
+export function paintPatches(width, height, wide, tall) {
+  const r = rng(77 + width), patches = [];
+  for (let i = 0; i < Math.round(wide * tall * PAINT.perM2); i++) {
+    const x = r() * width, y = r() * height, rad = 30 + r() * 220;
+    const chalk = r() < 0.45;      // paint gone chalky and pale in places, darker and stained in others
+    const tone = chalk ? [170 + r() * 40 | 0, 124 + r() * 30 | 0, 104 + r() * 30 | 0] : [46 + r() * 30 | 0, 22 + r() * 16 | 0, 12 + r() * 12 | 0];
+    patches.push({ x, y, rad, tone, cover: 0.05 + r() * 0.1 });
+  }
+  return patches;
+}
+export function containerPaint(width, height, wide, tall) {
+  const step = PAINT.step, w = Math.ceil(width / step) + 1, h = Math.ceil(height / step) + 1, coarse = new Float32Array(w * h * 3);
+  for (let i = 0; i < w * h * 3; i++) coarse[i] = PAINT.base[i % 3];
+  for (const { x, y, rad, tone, cover } of paintPatches(width, height, wide, tall)) {
+    const i0 = Math.max(0, Math.ceil((x - rad) / step)), i1 = Math.min(w - 1, Math.floor((x + rad) / step));
+    const j0 = Math.max(0, Math.ceil((y - rad) / step)), j1 = Math.min(h - 1, Math.floor((y + rad) / step));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const d = Math.hypot(i * step - x, j * step - y);
+      if (d >= rad) continue;
+      const a = cover * (1 - d / rad), o = (j * w + i) * 3;
+      for (let ch = 0; ch < 3; ch++) coarse[o + ch] += (tone[ch] - coarse[o + ch]) * a;
+    }
+  }
+  const px = new Uint8ClampedArray(width * height * 4), siltTop = height - PAINT.siltRows;
+  for (let y = 0; y < height; y++) {
+    const v = (y + 0.5) / step, j = Math.min(h - 2, Math.floor(v)), fy = v - j;
+    const silt = PAINT.siltCover * Math.max(0, (y + 0.5 - siltTop) / PAINT.siltRows);
+    for (let x = 0; x < width; x++) {
+      const u = (x + 0.5) / step, i = Math.min(w - 2, Math.floor(u)), fx = u - i;
+      const a = (j * w + i) * 3, b = a + w * 3, o = (y * width + x) * 4;
+      for (let ch = 0; ch < 3; ch++) {
+        const top = coarse[a + ch] + (coarse[a + 3 + ch] - coarse[a + ch]) * fx, low = coarse[b + ch] + (coarse[b + 3 + ch] - coarse[b + ch]) * fx;
+        const paint = top + (low - top) * fy;
+        px[o + ch] = paint + (PAINT.silt[ch] - paint) * silt;
+      }
+      px[o + 3] = 255;
+    }
+  }
+  return px;
+}
+
 // Paint for one face of the box, `wide` by `tall` metres, at about 340 pixels a metre so the
 // markings stay sharp from a metre away. Only the broad colour and the lettering are painted here.
 // The rust, grain and silt come from rustLook below, which has no pixels to run out of. (The first
@@ -25,17 +81,7 @@ function containerTexture(wide, tall, markings) {
   const c = document.createElement('canvas');
   c.width = Math.round(wide * 344); c.height = Math.round(tall * 335);
   const g = c.getContext('2d');
-  // oxide-red paint, the commonest colour for a steel box. (The real one's colour is not on record.)
-  g.fillStyle = '#7d4330'; g.fillRect(0, 0, c.width, c.height);
-  const r = rng(77 + c.width);
-  for (let i = 0; i < Math.round(wide * tall * 40); i++) {
-    const x = r() * c.width, y = r() * c.height, rad = 30 + r() * 220;
-    const chalk = r() < 0.45;      // paint gone chalky and pale in places, darker and stained in others
-    const tone = chalk ? `${170 + r() * 40 | 0},${124 + r() * 30 | 0},${104 + r() * 30 | 0}` : `${46 + r() * 30 | 0},${22 + r() * 16 | 0},${12 + r() * 12 | 0}`;
-    const grad = g.createRadialGradient(x, y, 0, x, y, rad);
-    grad.addColorStop(0, `rgba(${tone},${0.05 + r() * 0.1})`); grad.addColorStop(1, `rgba(${tone},0)`);
-    g.fillStyle = grad; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
-  }
+  g.putImageData(new ImageData(containerPaint(c.width, c.height, wide, tall), c.width, c.height), 0, 0);
   // markings (upside down on the wreck, because the box is)
   g.save();
   g.translate(c.width - 150, c.height - 250); g.rotate(Math.PI);
@@ -55,10 +101,6 @@ function containerTexture(wide, tall, markings) {
     g.fillText('42G1', 0, 50);
   }
   g.restore();
-  // silt lying thick along the bottom, where the wall meets the mud
-  const silt = g.createLinearGradient(0, c.height - 150, 0, c.height);
-  silt.addColorStop(0, 'rgba(118,112,92,0)'); silt.addColorStop(1, 'rgba(118,112,92,0.9)');
-  g.fillStyle = silt; g.fillRect(0, c.height - 150, c.width, 150);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;

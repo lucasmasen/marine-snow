@@ -16,7 +16,7 @@ import { ClimbGauge } from '../src/hud.js';
 import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 import { SiltSim } from '../src/silt.js';
 import { profileScale } from '../src/screens.js';
-import { siltDepth, flipper, WORM_CLUSTERS } from '../src/targets.js';
+import { siltDepth, flipper, WORM_CLUSTERS, PAINT, paintPatches, containerPaint } from '../src/targets.js';
 import { orbitElevation, FLASH, flashFor, flashStop, EYE, eyeLimit, litReach, HAZE, hazeShare } from '../src/camera.js';
 import * as THREE from '../vendor/three.module.js';
 import { bakeWear, buildSub, LAMPS, FLASH_POS, skinOver, gazeAt } from '../src/submodel.js';
@@ -485,6 +485,98 @@ test('silt on the container lies a finger deep between the cross members, deepes
   assert.ok(lee / rows > 1.5 * (mid / rows), 'and it has drifted against the steel');
   assert.equal(siltDepth(0, 2, -1, 1, half), 0, 'none outside the bay');
   assert.equal(siltDepth(2, 0, -1, 1, half), 0);
+});
+test('the paint on the container is worked out, not drawn: no fixed checker of pixels in it, the patches where they were, silt along the bottom', () => {
+  // the closed end of the box: 2.14 m by 2.29 m of steel, 736 by 767 pixels of paint
+  const W = 736, H = 767, wide = 2.14, tall = 2.29, px = containerPaint(W, H, wide, tall), patches = paintPatches(W, H, wide, tall);
+  assert.equal(px.length, W * H * 4);
+  for (let i = 3; i < px.length; i += 4) assert.equal(px[i], 255, 'the paint is opaque');
+
+  // The browser's canvas drew this as some 200 to 1,100 see-through gradient fills, and dithers every
+  // gradient with one fixed checker; stacked that deep the checker stood 10 to 13 levels tall and the
+  // steel looked woven. Measured the same way here: how far each of the four places in a 2 by 2 tile
+  // (and of the sixteen in a 4 by 4) sits from its neighbourhood, on average over the picture.
+  const fixedPattern = (tile) => {
+    const sum = new Float64Array(tile * tile), n = new Float64Array(tile * tile);
+    for (let by = 0; by + 8 <= H - PAINT.siltRows; by += 8) for (let bx = 0; bx + 8 <= W; bx += 8) {
+      let mean = 0;
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) mean += px[((by + y) * W + bx + x) * 4 + 1];
+      mean /= 64;
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const k = (y % tile) * tile + (x % tile); sum[k] += px[((by + y) * W + bx + x) * 4 + 1] - mean; n[k]++; }
+    }
+    const off = Array.from(sum, (v, k) => v / n[k]);
+    return Math.max(...off) - Math.min(...off);
+  };
+  assert.ok(fixedPattern(2) < 0.2, `no checker: ${fixedPattern(2).toFixed(3)} levels`);
+  assert.ok(fixedPattern(4) < 0.3, `nor a coarser one: ${fixedPattern(4).toFixed(3)} levels`);
+  // and nothing in it at the scale of a pixel at all: that is the rust look's work, which has no pixels to run out of
+  let step = 0;
+  for (let y = 0; y < H - 1; y++) for (let x = 0; x < W - 1; x++) for (let ch = 0; ch < 3; ch++) {
+    const o = (y * W + x) * 4 + ch;
+    step = Math.max(step, Math.abs(px[o] - px[o + 4]), Math.abs(px[o] - px[o + W * 4]));
+  }
+  assert.ok(step <= 2, `neighbouring pixels differ by at most ${step} levels`);
+
+  // the patches are the ones the canvas was given, in the same order: same middles, reach, colours and cover
+  const r = rng(77 + W), drawn = [];
+  for (let i = 0; i < Math.round(wide * tall * 40); i++) {
+    const x = r() * W, y = r() * H, rad = 30 + r() * 220, chalk = r() < 0.45;
+    const tone = chalk ? [170 + r() * 40 | 0, 124 + r() * 30 | 0, 104 + r() * 30 | 0] : [46 + r() * 30 | 0, 22 + r() * 16 | 0, 12 + r() * 12 | 0];
+    drawn.push({ x, y, rad, tone, cover: 0.05 + r() * 0.1 });
+  }
+  assert.deepEqual(patches, drawn);
+  assert.equal(patches.length, 196);
+  assert.equal(paintPatches(4090, 767, 11.89, 2.29).length, 1089, 'and the long wall has its 1,089');
+  const chalky = patches.filter((p) => p.tone[0] >= 170).length;
+  assert.ok(chalky > 60 && chalky < 120, `some chalky, some stained: ${chalky} of 196 chalky`);
+
+  // Worked out at every fourth pixel and read off between, it is the same picture as working every
+  // pixel out in full: each patch laid over what is under it, thinning evenly to its edge, then the silt.
+  const exact = (x, y, silted = true) => {
+    const c = [...PAINT.base];
+    for (const p of patches) {
+      const d = Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y);
+      if (d >= p.rad) continue;
+      const a = p.cover * (1 - d / p.rad);
+      for (let ch = 0; ch < 3; ch++) c[ch] += (p.tone[ch] - c[ch]) * a;
+    }
+    const s = silted ? 0.9 * Math.max(0, (y + 0.5 - (H - 150)) / 150) : 0;
+    return c.map((v, ch) => v + ([118, 112, 92][ch] - v) * s);
+  };
+  const pick = rng(9);
+  let worst = 0;
+  for (let k = 0; k < 1500; k++) {
+    const x = Math.floor(pick() * W), y = Math.floor(pick() * H), want = exact(x, y);
+    for (let ch = 0; ch < 3; ch++) worst = Math.max(worst, Math.abs(px[(y * W + x) * 4 + ch] - want[ch]));
+  }
+  assert.ok(worst < 0.8, `within a level of the full working, rounding included: ${worst.toFixed(2)}`);
+  for (const [x, y] of [[0, 0], [W - 1, 0], [0, H - 1], [W - 1, H - 1], [W - 1, 300], [300, H - 1]]) {
+    const want = exact(x, y);
+    for (let ch = 0; ch < 3; ch++) assert.ok(Math.abs(px[(y * W + x) * 4 + ch] - want[ch]) < 0.8, `and at the picture's edges: ${x}, ${y}`);
+  }
+
+  // oxide red, redder than it is green and greener than it is blue, wherever the silt has not reached
+  const mean = [0, 0, 0];
+  let n = 0;
+  for (let y = 0; y < H - 150; y++) for (let x = 0; x < W; x++, n++) for (let ch = 0; ch < 3; ch++) mean[ch] += px[(y * W + x) * 4 + ch];
+  assert.ok(mean[0] / n > 110 && mean[0] / n < 150 && mean[1] / n > 60 && mean[1] / n < 90 && mean[2] / n > 40 && mean[2] / n < 70, `oxide red: ${mean.map((v) => (v / n).toFixed(0))}`);
+  // silt lies thick along the bottom, where the wall meets the mud, and thins to nothing 150 rows up
+  for (const x of [20, 300, 700]) {
+    const bottom = [0, 1, 2].map((ch) => px[((H - 1) * W + x) * 4 + ch]), bare = exact(x, H - 1, false);
+    for (let ch = 0; ch < 3; ch++) assert.ok(Math.abs(bottom[ch] - (bare[ch] + ([118, 112, 92][ch] - bare[ch]) * 0.9 * (149.5 / 150))) < 0.8, 'nine tenths silt at the foot of the wall');
+    assert.ok(Math.abs(bottom[0] - 118) < 6 && Math.abs(bottom[2] - 92) < 6, `the colour of silt: ${bottom}`);
+    const above = exact(x, H - 151, false);
+    for (let ch = 0; ch < 3; ch++) assert.ok(Math.abs(px[((H - 151) * W + x) * 4 + ch] - above[ch]) < 0.8, 'and none above the band');
+    assert.ok(px[((H - 76) * W + x) * 4 + 1] > exact(x, H - 76, false)[1] + 5, 'half way up the band the wall is already greyer');
+  }
+
+  // and the texture is made from it: nothing on that canvas is a gradient, so nothing on it is dithered
+  const src = readFileSync(path.join(DATA, '..', 'src', 'targets.js'), 'utf8');
+  const make = src.slice(src.indexOf('function containerTexture('), src.indexOf('// Smooth 3D noise'));
+  assert.ok(make.length > 400 && make.length < 2500, 'found the function that makes the texture');
+  assert.ok(make.includes('g.putImageData(new ImageData(containerPaint(c.width, c.height, wide, tall), c.width, c.height), 0, 0);'), 'the paint goes down as pixels');
+  assert.ok(!/Gradient|fillRect|globalAlpha/.test(make), 'no gradient, and no see-through fill');
+  assert.ok(make.indexOf('putImageData') < make.indexOf('fillText'), 'the lettering goes on over the paint');
 });
 
 test('the outside camera keeps its distance: it swings only as high as the surface and as low as the seabed allow', () => {
