@@ -4,10 +4,12 @@ import { waterize } from './water.js';
 import { paint, place, merge, tubeAlong, V } from './geo.js';
 import * as C from './creatures.js';
 import { hash2, rng, gnoise, smoothstep } from './noise.js';
+import { facet } from './terrain.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler();
 const _eY = new THREE.Euler(0, 0, 0, 'YXZ');      // heading first, then tilt
 const _n = new THREE.Vector3(), _qn = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
+const _f = {}, _v = new THREE.Vector3();
 
 function instanced(geo, mat, matrices, tints) {
   const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
@@ -182,7 +184,15 @@ const shellLook = (empty) => {
         #ifdef USE_INSTANCING
           vShellSeed = instanceMatrix[3].xyz * 7.31;
           vShellUp = dot((instanceMatrix * vec4(position, 1.0)).xyz - instanceMatrix[3].xyz, aGround);      // height above the mud it was set in, square to the slope
-        #endif`);
+        #endif`)
+      // The lamps look a shadow up a hand's breadth off a surface, along the way the surface faces, so that
+      // nothing shadows itself. The inside of a valve shares its points with the outside, which faces down:
+      // the floor of every upturned valve was looked up under the mud, and came back as a black streak. An
+      // empty valve is looked up straight off the mud it lies on instead.
+      .replace('#include <shadowmap_vertex>', `${empty ? `#ifdef USE_INSTANCING
+          transformedNormal = normalize(mat3(viewMatrix) * aGround);
+        #endif` : ''}
+        #include <shadowmap_vertex>`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vShellP;
@@ -204,7 +214,12 @@ const shellLook = (empty) => {
           shell = mix(shell, vec3(0.2, 0.19, 0.16), 0.45 * smoothstep(0.5, 0.8, shBlotch * 0.6 + shPatch * 0.4));       // mud and stain
         } else {
           shell = vec3(0.82, 0.81, 0.77) * (0.93 + 0.07 * shBlotch);
-          shell = mix(shell, vec3(0.2, 0.19, 0.16), 0.45 * smoothstep(0.34, 0.08, shR + (shPatch - 0.5) * 0.3));        // a little silt settled in the hollow
+          // A little silt settled in the hollow: thickest on the floor under the crown, thinning up the walls, its
+          // edge ragged. Worked out from where the point lies across the valve, so the patch is not cut to the
+          // few flat faces the hollow is made of (it was a grey pentagon).
+          float shFloor = length((vShellP.yz - vec2(${(C.CLAM_CROWN[0]).toFixed(5)}, ${(C.CLAM_CROWN[1]).toFixed(5)})) / vec2(0.016, 0.03));
+          float shSilt = smoothstep(1.0, 0.15, shFloor + (shPatch - 0.5) * 0.7 + (shBlotch - 0.5) * 0.5);
+          shell = mix(shell, vec3(0.2, 0.19, 0.16), 0.5 * shSilt * (0.75 + 0.5 * shFine));
         }` : `
         // the skin has flaked off most of the shell: what is left clings in patches, mostly near the edge
         float shSkin = smoothstep(0.56, 0.74, shPatch * 0.5 + shBlotch * 0.5 + (shR - 0.75) * 0.45 + (shFine - 0.5) * 0.08);
@@ -226,6 +241,29 @@ const shellLook = (empty) => {
   look.cacheKey = empty ? 'shell-look-empty' : 'shell-look';
   return look;
 };
+
+// How an empty valve lies on the mud, as a matrix for its instance. The mud is the drawn facet under it, not
+// the worked-out height (see facet() in terrain.js). Hollow side up, a valve rests on the round of its back:
+// it is set down until the lowest point of the shell, however it is rocked, stands a hair clear of the mud,
+// so the whole hollow shows. (It was set a fixed 11 mm up with a 17 mm deep hollow, so the mud cut through
+// the middle of every one: from above a white ring with mud in it, or a white dish with a hole in the
+// shape of a keyhole.) Hollow side down, it lies on its rim, pressed a little way in, at more of a slant.
+// rock, turn and roll are random numbers from -0.5 to 0.5 (turn: 0 to 1).
+export const VALVE_REST = { clear: 0.0005, rockUp: 0.24, rockDown: 0.3, rollDown: 0.5, sunk: 0.002 };
+export function restValve(seabed, shape, px, pz, sc, hollowUp, rock, turn, roll, out = new THREE.Matrix4()) {
+  const f = facet(seabed, px, pz, _f), R = VALVE_REST;
+  _eY.set(rock * (hollowUp ? R.rockUp : R.rockDown), turn * 6.28, (hollowUp ? -1.57 : 1.57) + roll * (hollowUp ? R.rockUp : R.rollDown));
+  _q.setFromEuler(_eY);
+  let lift = -R.sunk * sc;
+  if (hollowUp) {
+    let low = Infinity;
+    for (let i = 0; i < shape.count; i++) low = Math.min(low, _v.fromBufferAttribute(shape, i).applyQuaternion(_q).y);
+    lift = R.clear - low * sc;
+  }
+  _n.set(f.nx, f.ny, f.nz);
+  _q.premultiply(_qn.setFromUnitVectors(_up, _n));
+  return out.compose(_p.set(px, f.h, pz).addScaledVector(_n, lift), _q, _s.set(sc, sc, sc));
+}
 
 // One corrugated wall, length along X, height along Y, ribs standing out in Z.
 function corrugated(len, height, period = 0.277, depth = 0.036) {
@@ -1011,7 +1049,8 @@ export class Targets {
       };
       const put = (px, pz, sink, sc) => {
         _q.setFromEuler(_eY).premultiply(ground(px, pz));
-        live.push(new THREE.Matrix4().compose(_p.set(px, sb.height(px, pz), pz).addScaledVector(_n, -sink * sc), _q, _s.set(sc, sc, sc)));
+        // dug into the mud that is drawn there: the facet's height, which can stand a centimetre off the worked-out one
+        live.push(new THREE.Matrix4().compose(_p.set(px, facet(sb, px, pz, _f).h, pz).addScaledVector(_n, -sink * sc), _q, _s.set(sc, sc, sc)));
         liveUp.push(_n.x, _n.y, _n.z);
         liveTint.push(col.setHSL(0.1, 0.2, 0.68 + rc() * 0.26).clone());
       };
@@ -1045,9 +1084,7 @@ export class Targets {
       // the dead come apart: single valves lie where they fell, hollow side up or down
       for (let k = Math.round(n * 0.12); k > 0; k--) {
         const [px, pz] = spot(1.2), sc = 0.6 + rc() * rc() * 0.7, hollowUp = rc() < 0.5;
-        _eY.set((rc() - 0.5) * 0.3, rc() * 6.28, (hollowUp ? -1.57 : 1.57) + (rc() - 0.5) * 0.5);
-        _q.setFromEuler(_eY).premultiply(ground(px, pz));
-        dead.push(new THREE.Matrix4().compose(_p.set(px, sb.height(px, pz), pz).addScaledVector(_n, (hollowUp ? 0.011 : -0.002) * sc), _q, _s.set(sc, sc, sc)));
+        dead.push(restValve(sb, valve.attributes.position, px, pz, sc, hollowUp, rc() - 0.5, rc(), rc() - 0.5));
         deadUp.push(_n.x, _n.y, _n.z);
         deadTint.push(col.setHSL(0.1, 0.12, 0.8 + rc() * 0.18).clone());
       }

@@ -16,12 +16,12 @@ import { ClimbGauge, aimLine, wayLine } from '../src/hud.js';
 import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 import { SiltSim } from '../src/silt.js';
 import { profileScale } from '../src/screens.js';
-import { siltDepth, flipper, WORM_CLUSTERS, PAINT, paintPatches, containerPaint } from '../src/targets.js';
+import { siltDepth, flipper, WORM_CLUSTERS, PAINT, paintPatches, containerPaint, VALVE_REST, restValve } from '../src/targets.js';
 import { orbitElevation, FLASH, flashFor, flashStop, EYE, eyeLimit, litReach, HAZE, hazeShare } from '../src/camera.js';
 import * as THREE from '../vendor/three.module.js';
 import { bakeWear, buildSub, LAMPS, FLASH_POS, skinOver, gazeAt } from '../src/submodel.js';
 import { W } from '../src/water.js';
-import { combJelly, vampireSquid, VAMPIRE, tubeWorm } from '../src/creatures.js';
+import { combJelly, vampireSquid, VAMPIRE, tubeWorm, clamShell, CLAM, CLAM_CROWN } from '../src/creatures.js';
 import { SHIP, halfBeam, keelDepth, skin, depthUnder, berth, fend, hullGeometry, buildShip } from '../src/ship.js';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
@@ -1621,3 +1621,74 @@ test('under the lamps, bone is the colour of bone and pale mud is grey: sight go
     assert.ok(near.red >= 0.95 && near.red <= 1.16 && near.blue >= 0.9, `white 1.5 m off: red ${near.red.toFixed(2)}, blue ${near.blue.toFixed(2)}`);
   }
 });
+
+test('an empty clam shell lies on the mud that is drawn: hollow up it shows its whole hollow, not a ring of rim with mud in it', async () => {
+  const { Terrain, facet, FACET, CHUNK } = await import('../src/terrain.js');
+  // rumpled mud on a slope, like the canyon wall the seeps are on
+  const height = (x, z) => -900 + 0.35 * x - 0.2 * z + 0.04 * Math.sin(x * 7.1) * Math.cos(z * 5.3) + 0.015 * Math.sin(x * 23 + z * 17);
+  const sb = { height, sample: (x, z) => ({ h: height(x, z), rock: 0 }) };
+  assert.ok(Math.abs(FACET - 1 / 3) < 1e-12, 'the near seabed is drawn in facets a third of a metre across');
+
+  // facet() is the drawn mesh: build a real chunk and compare inside its triangles
+  const gen = Terrain.prototype.build.call({ seabed: sb, material: undefined }, 0, 0, 0);
+  let step = gen.next(); while (!step.done) step = gen.next();
+  const mesh = step.value, pos = mesh.geometry.attributes.position, idx = mesh.geometry.index, res = Math.round(CHUNK / FACET);
+  const r = rng(93), corner = (k) => [pos.getX(k) + mesh.position.x, pos.getY(k) + mesh.position.y, pos.getZ(k) + mesh.position.z];
+  let worst = 0, apart = 0;
+  for (let n = 0; n < 400; n++) {
+    const t = Math.floor(r() * res * res * 2) * 3;       // the first res * res * 2 triangles are the seabed, the rest its skirts
+    const [A, B, Cc] = [corner(idx.getX(t)), corner(idx.getX(t + 1)), corner(idx.getX(t + 2))];
+    let u = 0.05 + r() * 0.9, v = 0.05 + r() * 0.9; if (u + v > 0.95) { u = 0.95 - u * 0.9; v = 0.95 - v * 0.9; if (u + v > 0.95) { u *= 0.5; v *= 0.5; } }
+    const x = A[0] + u * (B[0] - A[0]) + v * (Cc[0] - A[0]), z = A[2] + u * (B[2] - A[2]) + v * (Cc[2] - A[2]), y = A[1] + u * (B[1] - A[1]) + v * (Cc[1] - A[1]);
+    const f = facet(sb, x, z);
+    worst = Math.max(worst, Math.abs(f.h - y)); apart = Math.max(apart, Math.abs(height(x, z) - y));
+    // and it faces the way the triangle faces
+    const e1 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], e2 = [Cc[0] - A[0], Cc[1] - A[1], Cc[2] - A[2]];
+    assert.ok(Math.abs(f.nx * e1[0] + f.ny * e1[1] + f.nz * e1[2]) < 2e-4 && Math.abs(f.nx * e2[0] + f.ny * e2[1] + f.nz * e2[2]) < 2e-4, 'square to the facet');
+    assert.ok(f.ny > 0 && Math.abs(Math.hypot(f.nx, f.ny, f.nz) - 1) < 1e-9);
+  }
+  assert.ok(worst < 3e-4, `facet() is the drawn seabed to a third of a millimetre: ${worst}`);
+  assert.ok(apart > 0.01, `while the worked-out height stands more than a centimetre off it in places: ${apart}`);
+
+  // an empty valve: one shell, its hollow deeper than the 11 mm it used to be lifted by
+  const shape = clamShell().attributes.position, deep = Math.max(...Array.from({ length: shape.count }, (_, i) => shape.getX(i)));
+  assert.ok(deep > CLAM.halfWidth && deep < CLAM.halfWidth * 1.15 && deep > 0.011 + 0.004, `hollow ${deep} m deep`);
+  assert.ok(Array.from({ length: shape.count }, (_, i) => i).some((i) => Math.abs(shape.getX(i) - CLAM.halfWidth) < 1e-6 && Math.abs(shape.getY(i) - CLAM_CROWN[0]) < 1e-6 && Math.abs(shape.getZ(i) - CLAM_CROWN[1]) < 1e-6), 'the crown is where CLAM_CROWN says');
+  const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), sc3 = new THREE.Vector3(), out = new THREE.Vector3();
+  let rocked = 0;
+  for (let n = 0; n < 300; n++) {
+    const px = 2 + r() * 20, pz = 2 + r() * 20, sc = 0.6 + r() * 0.7, hollowUp = n % 2 === 0;
+    const rock = r() - 0.5, roll = r() - 0.5;
+    restValve(sb, shape, px, pz, sc, hollowUp, rock, r(), roll, m);
+    const f = facet(sb, px, pz), off = (v) => (v.x - px) * f.nx + (v.y - f.h) * f.ny + (v.z - pz) * f.nz;      // height above the facet, square to it
+    m.decompose(p, q, sc3);
+    assert.ok(Math.abs(sc3.x - sc) < 1e-6 && Math.abs(sc3.y - sc) < 1e-6 && Math.abs(sc3.z - sc) < 1e-6);
+    const face = out.set(1, 0, 0).applyQuaternion(q), up = face.x * f.nx + face.y * f.ny + face.z * f.nz;      // which way the outer face points
+    let low = Infinity, high = -Infinity;
+    for (let i = 0; i < shape.count; i++) { const d = off(out.fromBufferAttribute(shape, i).applyMatrix4(m)); low = Math.min(low, d); high = Math.max(high, d); }
+    if (hollowUp) {
+      assert.ok(up < -0.98, 'the round of its back is down');
+      assert.ok(Math.abs(low - VALVE_REST.clear) < 2e-6, `it rests a hair clear of the mud on its lowest point, however it is rocked: ${low}`);
+      assert.ok(high > low + deep * sc * 0.95, 'and the rim stands a hollow\'s depth above that');
+      if (Math.abs(rock) > 0.3 || Math.abs(roll) > 0.3) rocked++;
+    } else {
+      assert.ok(up > 0.9, 'the round of its back is up');
+      assert.ok(Math.abs(off(p) + VALVE_REST.sunk * sc) < 1e-6, 'its rim pressed a little way into the mud');
+      assert.ok(low < 0 && high > deep * sc * 0.7 && high < deep * sc + 0.02, `the dome stands up off the mud: ${low} to ${high}`);
+    }
+  }
+  assert.ok(rocked > 40, 'well rocked ones among them');
+  assert.ok(VALVE_REST.clear > 0 && VALVE_REST.clear <= 0.001 && VALVE_REST.rockUp <= 0.3);
+
+  // the seep sets its shells by it, and the look of the hollow no longer depends on the faces it is made of
+  const src = readFileSync(path.join(DATA, '..', 'src', 'targets.js'), 'utf8');
+  const seep = src.slice(src.indexOf('  seep() {'), src.indexOf('  seep() {') + 7000);
+  assert.match(seep, /dead\.push\(restValve\(sb, valve\.attributes\.position, px, pz, sc, hollowUp, rc\(\) - 0\.5, rc\(\), rc\(\) - 0\.5\)\)/);
+  assert.match(seep, /live\.push\(new THREE\.Matrix4\(\)\.compose\(_p\.set\(px, facet\(sb, px, pz, _f\)\.h, pz\)/, 'the living are dug into the drawn mud too');
+  assert.ok(!/hollowUp \? 0\.011/.test(src), 'no fixed lift');
+  const look = src.slice(src.indexOf('const shellLook = (empty) => {'), src.indexOf('// How an empty valve lies on the mud'));
+  assert.match(look, /\.replace\('#include <shadowmap_vertex>', `\$\{empty \? `#ifdef USE_INSTANCING\s+transformedNormal = normalize\(mat3\(viewMatrix\) \* aGround\);/, 'an empty valve\'s shadow is looked up off the mud, not through its own back');
+  assert.match(look, /float shFloor = length\(\(vShellP\.yz - vec2\(\$\{\(C\.CLAM_CROWN\[0\]\)\.toFixed\(5\)\}, \$\{\(C\.CLAM_CROWN\[1\]\)\.toFixed\(5\)\}\)\) \/ vec2\(/, 'silt lies by where the floor of the hollow is');
+  assert.ok(!/smoothstep\(0\.34, 0\.08, shR/.test(look), 'not by the few flat faces');
+});
+

@@ -8,6 +8,23 @@ export const CHUNK = 32;
 const LODS = [{ res: 96, skirt: 1.0 }, { res: 32, skirt: 2.5 }];
 const RADIUS = 3;
 
+// The seabed near the sub is drawn as flat facets a third of a metre across, hung from the worked-out height
+// at their corners. Between the corners the two part company, by a centimetre or more where the mud is
+// rumpled, and a thing a centimetre high cannot ignore that: set by the worked-out height, an empty clam
+// shell lay with its hollow under the drawn mud and showed as a white ring. This is the facet itself: how
+// high it stands at a point, and which way it faces. Same corners, same split along the diagonal, as build().
+export const FACET = CHUNK / LODS[0].res;
+export function facet(seabed, x, z, out = {}) {
+  const i = Math.floor(x / FACET), j = Math.floor(z / FACET), fx = x / FACET - i, fz = z / FACET - j;
+  const x0 = i * FACET, z0 = j * FACET, hb = seabed.height(x0 + FACET, z0), hc = seabed.height(x0, z0 + FACET);
+  let sx, sz;
+  if (fx + fz <= 1) { const ha = seabed.height(x0, z0); sx = hb - ha; sz = hc - ha; out.h = ha + fx * sx + fz * sz; }
+  else { const hd = seabed.height(x0 + FACET, z0 + FACET); sx = hd - hc; sz = hd - hb; out.h = hd - (1 - fx) * sx - (1 - fz) * sz; }
+  const l = 1 / Math.hypot(sx, FACET, sz);
+  out.nx = -sx * l; out.ny = FACET * l; out.nz = -sz * l;
+  return out;
+}
+
 const indexCache = new Map();
 function gridIndex(res) {
   if (indexCache.has(res)) return indexCache.get(res);

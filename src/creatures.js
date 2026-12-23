@@ -921,6 +921,7 @@ export function lampfish() {
 // Each ring of the mesh is the outline shrunk toward the crown, as a real shell's growth lines are,
 // so the surface look in targets.js can read a point's growth line from how far it stands off x = 0.
 export const CLAM = { halfWidth: 0.016, swell: 2.4, fullness: 0.75 };      // the surface look in targets.js reads these
+export const CLAM_CROWN = [0.17 * 0.05, 0.24 * 0.05];      // where the crown of a valve stands over the plane the valves meet in: up (y), along (z), metres
 function clamValve(side) {
   const L = 0.05, W = CLAM.halfWidth, N = 16, rings = [1, 0.9, 0.74, 0.52, 0.28];
   const edge = (phi) => {
@@ -931,7 +932,7 @@ function clamValve(side) {
       : -0.5 * Math.pow(1 - Math.pow(Math.abs(u), 3.2), 0.42) * (1 + 0.08 * u);
     return [u, y];
   };
-  const cz = 0.24, cy = 0.17;                         // the crown: fattest toward the beak, not in the middle
+  const cz = CLAM_CROWN[1] / L, cy = CLAM_CROWN[0] / L;      // the crown: fattest toward the beak, not in the middle
   const pos = [], idx = [];
   for (const r of rings) for (let j = 0; j < N; j++) {
     const [ez, ey] = edge((j / N) * Math.PI * 2);
