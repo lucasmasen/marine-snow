@@ -1356,7 +1356,7 @@ test('the water glows in front of an animal too: one piece of code draws that gl
   // the water pass draws it with that code and has no second copy to drift away from it
   assert.ok(WATER_FRAG.includes(LAMP_GLSL + '\n' + VEIL_GLSL), 'the water pass carries the shared piece');
   assert.ok(WATER_FRAG.includes('col += seaVeil(rd, dist);') && WATER_FRAG.includes('col += lampVeil(uCamPos, rd, dist, ign(gl_FragCoord.xy + uFrame * 5.588238));'));
-  for (const once of ['1.0 - exp(-k * dist)', 'D * tan(mix(thA, thB, u))', 'vec2 coneSpan(', 'float hg(']) assert.equal(count(WATER_FRAG, once), 1, `${once} is written once`);
+  for (const once of ['1.0 - exp(-k * dist)', 'float tt = D * tan(th);', 'vec2 coneSpan(', 'float hg(', 'vec3 beamAt(']) assert.equal(count(WATER_FRAG, once), 1, `${once} is written once`);
 
   // every number it reads is one both shaders are handed, and the very same one
   const asked = [...VEIL_GLSL.matchAll(/uniform \w+ (\w+)/g)].map((m) => m[1]);
@@ -1384,4 +1384,57 @@ test('the water glows in front of an animal too: one piece of code draws that gl
   const mat = life.slice(life.indexOf('function jellyMaterial('), life.indexOf('function jellyMaterial(') + 1600);
   assert.ok(mat.includes('...lampUniforms(), ...depthUniforms(), ...veilUniforms(),'), 'and its material is given the numbers');
   assert.ok(mat.includes('blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor'), 'what it adds is added whole; what it hides, it hides by its cover');
+});
+
+test('the glow round a lamp seen from in front is smooth: samples go where the water throws the light, and add up to the same light', async () => {
+  const { VEIL_GLSL, LOBE, lobeWidth2 } = await import('../src/shaders.js');
+  // the water's forward lobe, and the numbers the shader is built with
+  assert.deepEqual(LOBE, { g: 0.85, reach: 0.9, steps: 4 });
+  near(lobeWidth2(), 0.15 * 0.15 / 0.85, 1e-12);
+  for (const line of [`#define LOBE_G ${LOBE.g.toFixed(4)}`, `#define LOBE2 ${lobeWidth2().toFixed(7)}`, `#define LOBE ${Math.sqrt(lobeWidth2()).toFixed(7)}`, `#define LOBE_REACH ${LOBE.reach.toFixed(4)}`, `#define LOBE_STEPS ${LOBE.steps.toFixed(1)}`]) assert.ok(VEIL_GLSL.includes(line + '\n'), line);
+  assert.ok(VEIL_GLSL.includes('float ph = 0.95 * hg(ct, LOBE_G) + 0.05 * hg(ct, -0.20);'), 'the lobe the samples follow is the lobe the water scatters by');
+  // a third of the peak at that width, as the placing assumes: hg ~ (width^2 + angle^2)^-1.5 near the line to the eye
+  const hg = (c, g) => (1 - g * g) / (12.566371 * Math.pow(1 + g * g - 2 * g * c, 1.5));
+  near(hg(Math.cos(Math.sqrt(lobeWidth2())), LOBE.g) / hg(1, LOBE.g), Math.pow(2, -1.5), 0.01);
+
+  // Run the shader's own lines. They are plain arithmetic: with the types taken off they are JavaScript.
+  const a = VEIL_GLSL.indexOf('    float thA = atan('), end = 'acc += lc * sum / D;', b = VEIL_GLSL.indexOf(end);
+  assert.ok(a > 0 && b > a);
+  const body = VEIL_GLSL.slice(a, b + end.length).replace(/\b(float|int|vec3)\s+(?=[A-Za-z_]\w*\s*=)/g, 'let ');
+  assert.equal(body.split('beamAt(').length - 1, 2, 'two ways of placing a sample');
+  assert.equal(body.split('/ (even + lobe * pow(LOBE2 + f * f, -1.5))').length - 1, 2, 'and each sample weighed by both');
+  const estimate = new Function('span', 'delta', 'D', 'j', 'uSteps', 'beam', 'LOBE2', 'LOBE', 'LOBE_REACH', 'LOBE_STEPS', `
+    const { atan, sqrt, max, pow } = Math, fract = (x) => x - Math.floor(x), mix = (p, q, u) => p + (q - p) * u, float = (x) => x, int = Math.trunc, vec3 = (x) => x;
+    const l = 0, lc = 1, rd = 0, op = 0, uLampDir = [0], uLampCone = [0], beamAt = (rd, op, delta, D, th) => beam(th);
+    let acc = 0;
+    ${body}
+    return acc * D;`);
+  // a lamp `delta` metres along a line of sight and D off it, lighting the line from t0 to t1
+  const look = (delta, D, t0, t1) => {
+    const beam = (th) => { const tt = D * Math.tan(th); return (0.95 * hg(-Math.sin(th), LOBE.g) + 0.05 * hg(-Math.sin(th), -0.2)) * Math.exp(-0.1 * (D / Math.cos(th) + delta + tt)); };
+    const thA = Math.atan((t0 - delta) / D), thB = Math.atan((t1 - delta) / D), N = 100000;
+    let truth = 0; for (let i = 0; i < N; i++) truth += beam(thA + (thB - thA) * (i + 0.5) / N);
+    truth *= (thB - thA) / N;
+    const over = (reach) => {
+      const v = []; for (let k = 0; k < 256; k++) v.push(estimate({ x: t0, y: t1 }, delta, D, (k + 0.5) / 256, 8, beam, lobeWidth2(), Math.sqrt(lobeWidth2()), reach, LOBE.steps) / truth);
+      const mean = v.reduce((p, q) => p + q, 0) / v.length;
+      return { v, mean, rough: Math.sqrt(v.reduce((p, q) => p + (q - mean) ** 2, 0) / v.length) };
+    };
+    return { off: thA + Math.PI / 2, even: over(-1), both: over(LOBE.reach) };
+  };
+  // looking toward a lamp: evenly spaced samples are rough from pixel to pixel; with the lobe's they are not, and the light is the same
+  for (const [delta, D, t1] of [[6, 0.25, 5.9], [6, 1, 5.5], [3, 0.05, 2.95], [12, 3, 11]]) {
+    const r = look(delta, D, 0, t1);
+    assert.ok(r.off < LOBE.reach);
+    near(r.even.mean, 1, 0.005, 'evenly spaced, the right light on average:');
+    near(r.both.mean, 1, 0.005, 'and the same with the lobe\'s samples:');
+    assert.ok(r.even.rough > 0.15, `evenly spaced it is rough: ${r.even.rough.toFixed(3)}`);
+    assert.ok(r.both.rough < 0.08 && r.both.rough < r.even.rough / 3, `with the lobe's samples it is not: ${r.both.rough.toFixed(3)} against ${r.even.rough.toFixed(3)}`);
+  }
+  // from behind the lamp, where the pilot sits, nothing is taken and nothing changes
+  const behind = look(-1, 0.5, 0, 12);
+  assert.ok(behind.off > LOBE.reach);
+  assert.deepEqual(behind.both.v, behind.even.v);
+  // and either side of the reach the light is the same
+  for (const delta of [0.8, 0.78]) { const r = look(delta, 1, 0, 0.7); near(r.both.mean, 1, 0.005); assert.ok(r.both.rough <= r.even.rough + 1e-12); }
 });

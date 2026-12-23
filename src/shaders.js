@@ -47,7 +47,18 @@ vec3 lampEN(vec3 p, vec3 n, float wrap) {
 // The light the water itself sends to the eye. The water pass lays it over everything it has a depth for;
 // whatever is drawn after that pass, and stands in the way of the water behind it, has to put back the
 // part that is in front of it, or it shows as a black cut-out at any distance.
+// The forward lobe of the water's scattering, for placing samples of the lamp glow (lampVeil, below): how
+// sharp it is, how far off the line to the eye a ray may start and still get samples placed by it (radians),
+// and how many.
+export const LOBE = { g: 0.85, reach: 0.9, steps: 4 };
+export const lobeWidth2 = (g = LOBE.g) => (1 - g) * (1 - g) / g;      // the lobe falls to a third of its peak this many radians squared off the line
+
 export const VEIL_GLSL = /* glsl */ `
+#define LOBE_G ${LOBE.g.toFixed(4)}
+#define LOBE2 ${lobeWidth2().toFixed(7)}
+#define LOBE ${Math.sqrt(lobeWidth2()).toFixed(7)}
+#define LOBE_REACH ${LOBE.reach.toFixed(4)}
+#define LOBE_STEPS ${LOBE.steps.toFixed(1)}
 uniform float uLampBack[NL];
 uniform vec3 uEd;        // sunlight reaching the camera's depth
 uniform vec3 uKd;        // how fast it fades per metre here
@@ -101,6 +112,23 @@ vec3 seaVeil(vec3 rd, float dist) {
   return Linf * (1.0 - exp(-k * dist));
 }
 
+// What one point of a line of sight sends to the eye from one lamp, per radian of the angle th at the
+// lamp between that point and the point of the line nearest the lamp. op = from the eye to where the
+// beam's edges would meet, delta = how far along the line its nearest point is, D = how far off it is.
+vec3 beamAt(vec3 rd, vec3 op, float delta, float D, float th, vec3 ldir, vec2 cone) {
+  float tt = D * tan(th);
+  float t = delta + tt;
+  vec3 L = rd * t - op;
+  float r2 = dot(L, L);
+  float r = sqrt(r2);
+  vec3 Ln = L / r;
+  float s = smoothstep(cone.x, cone.y, dot(Ln, ldir));
+  if (s <= 0.0) return vec3(0.0);
+  float ct = dot(Ln, -rd);
+  float ph = 0.95 * hg(ct, LOBE_G) + 0.05 * hg(ct, -0.20);
+  return (s * ph * (D * D + tt * tt) / (r2 + 0.0004)) * exp(-uExt * (r + t));
+}
+
 // Lamp beams: the light the water scatters toward the eye from the first dist metres of a line of sight
 // that starts at ro. Samples are spaced evenly in angle as seen from each lamp (equi-angular), which
 // cancels the 1/r^2 spike next to the lamp. j, 0 to 1, shifts them: noise where there is a pixel to
@@ -126,24 +154,33 @@ vec3 lampVeil(vec3 ro, vec3 rd, float dist, float j) {
     float thA = atan((span.x - delta) / D);
     float thB = atan((span.y - delta) / D);
     float jl = fract(j + float(l) * 0.618034);
+    // Water throws light forward. Looking toward a lamp, nearly all of what comes back comes from the few
+    // degrees of that angle where the lamp's light is still heading for the eye. Evenly spaced samples land
+    // on that sliver or miss it, pixel by pixel, and the glow round a lamp came out hatched like a
+    // newspaper photograph. So where a ray has that sliver in it, a few more samples are placed by the
+    // shape of the forward lobe, and every sample is weighed by how likely either way of placing was to
+    // put one there (the balance heuristic): the same light on average, without the grain.
+    float fA = thA + 1.5707963, fB = thB + 1.5707963;      // the angle off "straight at the eye"
+    float FA = fA / sqrt(LOBE2 + fA * fA), FB = fB / sqrt(LOBE2 + fB * fB);
+    float more = fA < LOBE_REACH ? LOBE_STEPS : 0.0;
+    float even = uSteps / (thB - thA);
+    float lobe = more * LOBE2 / max(FB - FA, 1e-6);
     vec3 sum = vec3(0.0);
     for (int i = 0; i < 12; i++) {
       if (float(i) >= uSteps) break;
-      float u = (float(i) + jl) / uSteps;
-      float tt = D * tan(mix(thA, thB, u));
-      float t = delta + tt;
-      vec3 L = rd * t - op;
-      float r2 = dot(L, L);
-      float r = sqrt(r2);
-      vec3 Ln = L / r;
-      float s = smoothstep(uLampCone[l].x, uLampCone[l].y, dot(Ln, uLampDir[l]));
-      if (s > 0.0) {
-        float ct = dot(Ln, -rd);
-        float ph = 0.95 * hg(ct, 0.85) + 0.05 * hg(ct, -0.20);
-        sum += (s * ph * (D * D + tt * tt) / (r2 + 0.0004)) * exp(-uExt * (r + t));
+      float th = mix(thA, thB, (float(i) + jl) / uSteps);
+      float f = th + 1.5707963;
+      sum += beamAt(rd, op, delta, D, th, uLampDir[l], uLampCone[l]) / (even + lobe * pow(LOBE2 + f * f, -1.5));
+    }
+    if (more > 0.0) {
+      float j2 = fract(jl + 0.4142136);
+      for (int i = 0; i < int(LOBE_STEPS); i++) {
+        float F = mix(FA, FB, (float(i) + j2) / LOBE_STEPS);
+        float f = LOBE * F / sqrt(max(1.0 - F * F, 1e-6));
+        sum += beamAt(rd, op, delta, D, f - 1.5707963, uLampDir[l], uLampCone[l]) / (even + lobe * pow(LOBE2 + f * f, -1.5));
       }
     }
-    acc += lc * sum * ((thB - thA) / (D * uSteps));
+    acc += lc * sum / D;
   }
   return max(acc, vec3(0.0)) * uScat;
 }
