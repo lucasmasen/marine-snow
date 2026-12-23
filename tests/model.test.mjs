@@ -12,7 +12,7 @@ import {
   dropDescentWeight, dropAscentWeight, terminalVerticalSpeed, toggleHover,
 } from '../src/subphysics.js';
 
-import { ClimbGauge } from '../src/hud.js';
+import { ClimbGauge, aimLine, wayLine } from '../src/hud.js';
 import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 import { SiltSim } from '../src/silt.js';
 import { profileScale } from '../src/screens.js';
@@ -376,6 +376,45 @@ test('the depth chart in the report shows a whole dive from the surface down, an
   // nothing logged yet, and a log from before the seabed was kept
   assert.ok(profileScale({ log: [], maxDepth: 0, endDepth: 0 }).bottom >= 50);
   assert.ok(!profileScale({ log: low.log, maxDepth: 1274, endDepth: 1272 }).whole);
+});
+
+test('a line of the display that says two things keeps them apart: a web page closes a run of spaces up to one', () => {
+  // under the camera brackets: how far, the key, what the key does, each a part of its own
+  assert.deepEqual(aimLine(4.56), { range: '4.6 m', key: 'P', does: 'to photograph' });
+  assert.equal(aimLine(12.04).range, '12.0 m');
+  for (const part of Object.values(aimLine(3))) assert.equal(part, part.trim(), 'no part carries its own spacing');
+
+  // under the depth: the target, then the clock when it runs fast
+  assert.deepEqual(wayLine(null, 1), [], 'nothing to say: no target yet and the clock at its ordinary rate');
+  assert.deepEqual(wayLine({ bearingTrue: 92.6, range: 117.4 }, 1), [['target', '093°', '117 m']]);
+  assert.deepEqual(wayLine({ bearingTrue: 4.2, range: 1234.5 }, 16), [['target', '004°', '1,235 m'], ['time', 'x16']]);
+  assert.deepEqual(wayLine(null, 4), [['time', 'x4']]);
+
+  const read = (...p) => readFileSync(path.join(DATA, '..', ...p), 'utf8');
+  const hud = read('src', 'hud.js'), mission = read('src', 'mission.js'), css = read('css', 'style.css');
+  // the display builds both lines from those parts, an element each, and the style sheet sets the gaps
+  assert.ok(mission.includes('hud.setAim(SPECIES[this.aim.id].name, aimLine(this.aim.d))'), 'the mission hands over the parts');
+  const code = (src) => src.split('\n').map((line) => line.replace(/\/\/.*$/, '')).join('\n');
+  assert.ok(!/P to photograph/.test(code(mission) + code(hud)), 'the key is not spelled into a sentence');
+  const setAim = hud.slice(hud.indexOf('  setAim(name, line) {'), hud.indexOf('  setAim(name, line) {') + 700);
+  assert.match(setAim, /el\('em'\), far = el\('b'\), kb = el\('kbd'\)/);
+  assert.match(setAim, /this\.aimText\.append\(em, far, kb, document\.createTextNode\(line\.does\)\)/);
+  assert.match(hud, /wayLine\(wp, st\.warp\)\.map\(\(\[label, \.\.\.values\]\) => `<span>\$\{label\} /, 'a span for the target and one for the clock');
+  const rule = (sel) => { const i = css.indexOf(`\n${sel} {`); assert.ok(i >= 0, `${sel} is styled`); return css.slice(i, css.indexOf('}', i)); };
+  assert.match(rule('.aim span b'), /margin-right: 1[0-9]px/, 'the range stands clear of the key');
+  assert.match(rule('.aim span kbd'), /border|padding/, 'the key is drawn as a key');
+  assert.match(rule('.primary .way span + span'), /margin-left: 1[0-9]px/, 'the clock stands clear of the target');
+  // over pale mud under the lamps the words need a dark edge all round, not one soft shadow below
+  assert.ok((rule('.aim span').match(/#000|rgba\(0, 0, 0/g) || []).length >= 3, 'a close dark glow and a wide one');
+
+  // anywhere else a string holds a run of spaces, it goes where the style sheet keeps runs of spaces
+  const runs = (src) => src.split('\n').map((line) => line.replace(/\/\/.*$/, '')).filter((line) => [...line.matchAll(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].some((m) => /\S {2,}\S/.test(m[0])));
+  assert.deepEqual(runs(mission), [], 'none in what the mission says');
+  assert.deepEqual(runs(read('src', 'screens.js')), [], 'none on the pause, logbook and report screens');
+  const kept = runs(hud);
+  assert.equal(kept.length, 2, 'the battery row and the outside row, and no others');
+  assert.ok(kept.every((line) => /set\(this\.(batt|sea)\.lastChild, /.test(line)), 'both are values in the systems panel');
+  assert.match(rule('.systems .val'), /white-space: pre;/, 'where both spaces are kept');
 });
 
 test('the rate-of-climb reading sits at zero while the sub bobs afloat, and follows a real descent', () => {

@@ -7,6 +7,17 @@ const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls)
 const fmt1 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fmt0 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 export const metres = (v) => fmt0.format(Math.round(v));
+// Two lines of the display say two things each, and each thing is given here as a part of its own. They were
+// written as one string with a run of spaces between the two, and a web page closes a run of spaces up to
+// one: under the camera brackets it read '4.6 m P to photograph', and under the depth '117 m time x16'.
+// Under the brackets: how far off the thing is, the key that photographs it, and what the key does.
+export const aimLine = (d) => ({ range: `${d.toFixed(1)} m`, key: 'P', does: 'to photograph' });
+// Under the depth: where the target lies (bearing, then range) and how fast the clock is running, each as a
+// label and its values. A clock at its ordinary rate is not mentioned.
+export const wayLine = (waypoint, warp) => [
+  ...(waypoint ? [['target', `${String(Math.round(waypoint.bearingTrue)).padStart(3, '0')}°`, `${metres(waypoint.range)} m`]] : []),
+  ...(warp > 1 ? [['time', `x${warp}`]] : []),
+];
 const set = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 const LIGHTS = ['off', 'floods', 'floods and spot'];
 const CARDINAL = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
@@ -182,12 +193,18 @@ export class Hud {
     if (key) { this.hint.innerHTML = ''; const kb = el('kbd'); kb.textContent = key; this.hint.append(kb, document.createTextNode(text)); }
   }
 
-  setAim(name, detail) {
-    const k = name ? name + detail : '';
+  // The name of what is in the camera brackets, and under it the line aimLine gives: each part its own element,
+  // the key drawn as a key, so the style sheet can hold them apart.
+  setAim(name, line) {
+    const k = name ? [name, line.range, line.key, line.does].join('|') : '';
     if (k === this._aimKey) return;
     this._aimKey = k;
     this.aim.classList.toggle('on', !!name);
-    if (name) { this.aimText.innerHTML = ''; const em = el('em'); em.textContent = name; this.aimText.append(em, document.createTextNode(detail)); }
+    if (!name) return;
+    const em = el('em'), far = el('b'), kb = el('kbd');
+    em.textContent = name; far.textContent = line.range; kb.textContent = line.key;
+    this.aimText.innerHTML = '';
+    this.aimText.append(em, far, kb, document.createTextNode(line.does));
   }
 
   toast({ title, latin, fact, thumb, isNew }) {
@@ -258,8 +275,8 @@ export class Hud {
     set(this.rateNum, Math.abs(rate) < 0.5 ? '0' : `${rate > 0 ? 'up ' : 'down '}${fmt0.format(Math.abs(rate))}`);
     set(this.speedNum, fmt1.format(Math.hypot(s.vx, s.vz) / 0.5144));
     const wp = st.waypoint;
-    if (wp) this.way.innerHTML = `target <b>${String(Math.round(wp.bearingTrue)).padStart(3, '0')}°</b> <b>${metres(wp.range)} m</b>${st.warp > 1 ? `   time <b>x${st.warp}</b>` : ''}`;
-    else set(this.way, st.warp > 1 ? `time x${st.warp}` : '');
+    const way = wayLine(wp, st.warp).map(([label, ...values]) => `<span>${label} ${values.map((v) => `<b>${v}</b>`).join(' ')}</span>`).join('');
+    if (way !== this._way) this.way.innerHTML = this._way = way;
     set(this.sonarCap, s.sonarOn ? `sonar, ${this.sonar.range} m` : 'sonar');
 
     const b = s.battery / SUB.batteryKWh;

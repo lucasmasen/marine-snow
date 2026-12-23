@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import { SPECIES } from './species.js';
 import * as phys from './subphysics.js';
 import * as ocean from './ocean.js';
-import { metres } from './hud.js';
+import { metres, aimLine } from './hud.js';
 
 const KEY = 'marine-snow-logbook-v1';
 export function loadLogbook() {
@@ -208,7 +208,7 @@ export class Mission {
       this.aimT = 0.16;
       const lit = ctx.lampLevel > 0.15 || d < 90;
       this.aim = lit && ctx.view === 'pilot' ? findSubject(ctx.camera, this.life, this.targets) : null;
-      if (this.aim) hud.setAim(SPECIES[this.aim.id].name, `${this.aim.d.toFixed(1)} m   P to photograph`);
+      if (this.aim) hud.setAim(SPECIES[this.aim.id].name, aimLine(this.aim.d));
       else hud.setAim(null);
     }
 
