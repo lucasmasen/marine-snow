@@ -136,7 +136,7 @@ test('lamp light loses its red to the water, and nothing but the water can pull 
   assert.ok(Math.abs(share(mid) - 0.1) < 1e-4 && Math.abs(share(far) - 0.01) < 1e-4);
   // it stops at a fixed length of water, so the eye's matrix for it stays within bounds
   assert.ok(most.every((v) => v > 0 && Number.isFinite(v)));
-  const m = ocean.adaptationMatrix([most[0] * 2.25, most[1], most[2] * 0.96], 0.6);
+  const m = ocean.adaptationMatrix([most[0] * 2.25, most[1], most[2] * 0.96], ocean.LAMP_ADAPT);
   assert.ok(m.every(Number.isFinite) && Math.max(...m.map(Math.abs)) < 3, `matrix ${m.map((v) => v.toFixed(2))}`);
   // and it only ever adds red for things that have lost it: green and blue are not raised
   assert.ok(m[0] > 1 && m[1] > 0 && m[4] <= 1 && m[8] <= 1);
@@ -1437,4 +1437,56 @@ test('the glow round a lamp seen from in front is smooth: samples go where the w
   assert.deepEqual(behind.both.v, behind.even.v);
   // and either side of the reach the light is the same
   for (const delta of [0.8, 0.78]) { const r = look(delta, 1, 0, 0.7); near(r.both.mean, 1, 0.005); assert.ok(r.both.rough <= r.even.rough + 1e-12); }
+});
+
+test('under the lamps, bone is the colour of bone and pale mud is grey: sight goes nearly all the way to the colour the water leaves', async () => {
+  const { COMPOSITE_FRAG } = await import('../src/shaders.js');
+  const main = readFileSync(path.join(DATA, '..', 'src', 'main.js'), 'utf8');
+  // one setting, in one place, and the game uses it
+  assert.ok(ocean.LAMP_ADAPT >= 0.85 && ocean.LAMP_ADAPT < 1, `nearly, not wholly: ${ocean.LAMP_ADAPT}`);
+  assert.ok(main.includes('const lampD = (G.lampAdapt ?? ocean.LAMP_ADAPT) * lampOn * (1 - day);'));
+  assert.ok(!/const LAMP_ADAPT\b/.test(main), 'no second copy to drift');
+  // The picture as the game makes it, for one thing in view: lamp light out and back through the water,
+  // the fixed lift of red under the lamps, the eye's matrix for the white the lit picture shows, and the
+  // guard that keeps red from rising past green. These lines are the game's own:
+  for (const line of ['_wb[0] = 1 + 1.25 * k; _wb[1] = 1; _wb[2] = 1 - 0.04 * k;', 'ocean.lampWhite(renderer.litRed, opt.a, _lampWhite);',
+    '_white[i] = (sunD > 0 && sunY > 0 ? sunD * _Ed[i] / sunY : 0) + (lampD > 0 ? lampD * _lampWhite[i] * _wb[i] / lampY : 0);', 'ocean.adaptationMatrix(_white, sunD + lampD, _adapt);']) assert.ok(main.includes(line), line);
+  for (const line of ['col *= uExposure * uWB;', 'vec3 seen = max(uAdapt * col, vec3(0.0));', 'seen.r = mix(seen.r, min(seen.r, max(col.r, seen.g)), uGuard);']) assert.ok(COMPOSITE_FRAG.includes(line), line);
+  const { a, c } = ocean.waterOptics(2891, 1.5), WB = [2.25, 1, 0.96];
+  const through = (albedo, path) => albedo.map((v, i) => v * Math.exp(-c[i] * path));
+  const sight = (albedo, path, balancedFor, degree) => {
+    const lit = through([1, 1, 1], balancedFor), lw = ocean.lampWhite(lit[0] / (lit[0] + lit[1] + lit[2]), a, []);
+    const lampY = 0.2126 * lw[0] * WB[0] + 0.7152 * lw[1] * WB[1] + 0.0722 * lw[2] * WB[2];
+    const M = ocean.adaptationMatrix(lw.map((v, i) => degree * v * WB[i] / lampY), degree);
+    const col = through(albedo, path).map((v, i) => v * WB[i]);
+    const seen = [0, 1, 2].map((r) => Math.max(0, M[r * 3] * col[0] + M[r * 3 + 1] * col[1] + M[r * 3 + 2] * col[2]));
+    seen[0] = Math.min(seen[0], Math.max(col[0], seen[1]));
+    return { red: seen[0] / seen[1], blue: seen[2] / seen[1] };
+  };
+  const lin = (hex) => [hex >> 16, (hex >> 8) & 255, hex & 255].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  const bone = lin(0xd9cfae), white = [1, 1, 1], D = ocean.LAMP_ADAPT;
+  // the lit part of the picture is 2.5 to 4 m away: lamp light has made a round trip of 5 to 8 m
+  for (const trip of [5, 6, 8]) {
+    // left alone, a white thing at that distance is blue-green: most of its red is gone
+    const raw = sight(white, trip, trip, 0);
+    assert.ok(raw.red < 0.55, `untouched, white after ${trip} m has ${raw.red.toFixed(2)} of its red`);
+    // with the eye settled it is all but grey
+    const w = sight(white, trip, trip, D);
+    assert.ok(w.red >= 0.88 && w.red <= 1.0001 && Math.abs(w.blue - 1) < 0.06, `white after ${trip} m: red ${w.red.toFixed(2)}, blue ${w.blue.toFixed(2)}`);
+    // (the old six tenths left it a third short of its red)
+    assert.ok(sight(white, trip, trip, 0.6).red < 0.82);
+    // bone a little nearer or further than that is cream: as much red as green, and less blue. Never green.
+    for (const at of [trip - 1, trip, trip + 0.5]) {
+      const b = sight(bone, at, trip, D);
+      assert.ok(b.red >= 0.89 && b.red <= 1.0001 && b.blue < 0.8, `bone at ${at} m in a picture balanced for ${trip}: red ${b.red.toFixed(2)}, blue ${b.blue.toFixed(2)}`);
+    }
+    // what is well beyond the lit ground keeps the water's colour: one distance can be balanced, not all
+    const far = sight(white, trip + 6, trip, D);
+    assert.ok(far.red < 0.8 && far.blue > 1.05, `white ${trip + 6} m off: red ${far.red.toFixed(2)}, blue ${far.blue.toFixed(2)}`);
+    // and nothing is painted pink: a red thing stays red, and a white thing close by turns a little warm at most
+    const redThing = [0.7, 0.05, 0.04];
+    assert.ok(sight(redThing, 4, trip, D).red > 5);
+    const near = sight(white, 3, trip, D);
+    assert.ok(near.red >= 0.95 && near.red <= 1.16 && near.blue >= 0.9, `white 1.5 m off: red ${near.red.toFixed(2)}, blue ${near.blue.toFixed(2)}`);
+  }
 });

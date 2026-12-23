@@ -160,6 +160,13 @@ export function adaptationMatrix(white, degree, out = new Array(9)) {
 // plain white. So only the water can pull this white, and only toward its own blue-green: the
 // eye's adaptation (main.js) can never be dragged off by the colour of one thing in view.
 const MAX_LAMP_PATH = 16;
+// How far sight goes toward that colour (0 = not at all, 1 = until lamp-lit mud is plain grey). Nine
+// tenths: a crew that has spent hours under the same lamps, and a camera balanced for them, have all
+// but stopped seeing the water's colour on what is near. The last tenth is the faint blue-green that
+// film from these depths keeps, and it grows with distance, since only one distance can be balanced.
+// (At six tenths the whale's bones, three metres off, were mint green, and the pale mud beside them
+// the blue-green of a swimming pool: a tint laid over the whole picture. Bone is cream and mud is grey.)
+export const LAMP_ADAPT = 0.9;
 export function lampWhite(redShare, a, out = [1, 1, 1]) {
   const share = (L) => {
     const r = Math.exp(-a[0] * L), g = Math.exp(-a[1] * L), b = Math.exp(-a[2] * L);

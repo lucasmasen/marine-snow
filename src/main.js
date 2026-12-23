@@ -450,7 +450,6 @@ function frame(now) {
 // Run game time forward without waiting for the display (used by the automated checks).
 G.advance = (seconds, step = 1 / 30) => { for (let t = 0; t < seconds; t += step) tick(step); return G.time; };
 
-const LAMP_ADAPT = 0.6;      // ...and toward the colour the lamps send back from the scene
 const SUN_ADAPT = 0.3;       // how far the eye settles toward the colour of sunlit water (0..1)
 const _wb = [1, 1, 1];
 const _adapt = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -577,10 +576,11 @@ function tick(dt) {
   const sunD = (G.adapt ?? SUN_ADAPT) * day * day * (3 - 2 * day) * (1 - lampsRule * lampsRule * (3 - 2 * lampsRule));
   // In the dark the lamps are all there is to adapt to, and what they send back is blue-green:
   // the water has taken the red out of the light on the way there and back. The eye leans toward
-  // that, by as much as the lit part of the picture has lost its red (ocean.lampWhite), so lit
-  // mud reads as mud and not as neon, and a yellow float eight metres off is yellow again. With
-  // the lamps off in the dark there is nothing to settle toward and the picture is left alone.
-  const lampD = (G.lampAdapt ?? LAMP_ADAPT) * lampOn * (1 - day);
+  // that, by as much as the lit part of the picture has lost its red (ocean.lampWhite) and nearly
+  // all the way (ocean.LAMP_ADAPT), so lit mud reads as mud and not as neon, bone is the colour of
+  // bone, and a yellow float eight metres off is yellow again. With the lamps off in the dark there
+  // is nothing to settle toward and the picture is left alone.
+  const lampD = (G.lampAdapt ?? ocean.LAMP_ADAPT) * lampOn * (1 - day);
   ocean.lampWhite(renderer.litRed, opt.a, _lampWhite);
   const sunY = 0.2126 * _Ed[0] + 0.7152 * _Ed[1] + 0.0722 * _Ed[2];
   const lampY = 0.2126 * _lampWhite[0] * _wb[0] + 0.7152 * _lampWhite[1] * _wb[1] + 0.0722 * _lampWhite[2] * _wb[2];
