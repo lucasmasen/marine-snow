@@ -12,6 +12,7 @@ import * as phys from './subphysics.js';
 import { SPECIES } from './species.js';
 import { SITES } from './sites.js';
 import { MIDWATER, LAMPFISH_LAYER } from './life.js';
+import { FLASH, flashFires } from './camera.js';
 
 export const ZONES = [[0, 'sunlight zone'], [200, 'twilight zone'], [1000, 'midnight zone']];
 export const zoneAt = (d) => { let z = ZONES[0][1]; for (const [top, name] of ZONES) if (d >= top) z = name; return z; };
@@ -223,7 +224,7 @@ export class Drop {
 
   heroHit(ctx) {
     const h = this.hero;
-    if (!h || !(ctx.lampLevel > 0.15 || this.depth < 90 || (h.sw && h.sw.flash > 0.15))) return null;
+    if (!h || !(flashFires(ctx.lampLevel, this.depth) || (h.sw && h.sw.flash > 0.15))) return null;
     const cam = ctx.camera;
     _b.copy(h.at(_a)).project(cam);
     if (!(_b.z < 1 && Math.abs(_b.x) < 0.96 && Math.abs(_b.y) < 0.96)) return null;
@@ -236,7 +237,7 @@ export class Drop {
   // The camera has fired. hit: what it took (null: nothing); fresh: new to the logbook.
   shot(hit, thumb, fresh) {
     // (a miss winds no film on: the next touch can take its picture as soon as its own light is up)
-    if (!hit) { this.mission.cool = 0; if (this.ui) this.ui.miss(this.ownLight ? 'It went dark. Tap it again' : this.sub.lights === 0 && this.depth > 90 ? 'Too dark for the camera' : 'Nothing in the frame'); return; }
+    if (!hit) { this.mission.cool = 0; if (this.ui) this.ui.miss(this.ownLight ? 'It went dark. Tap it again' : this.sub.lights === 0 && this.depth > FLASH.daylight ? 'Too dark for the camera' : 'Nothing in the frame'); return; }
     this.shots++;
     const first = !this.taken.has(hit.id);
     this.taken.add(hit.id);

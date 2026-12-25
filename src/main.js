@@ -7,7 +7,7 @@ import { Terrain, terrainMaterial, setStains } from './terrain.js';
 import { createSnow } from './snow.js';
 import { createBubbles } from './bubbles.js';
 import { createSilt } from './silt.js';
-import { orbitElevation, flashFor, flashStop, HAZE, eyeLimit, litReach } from './camera.js';
+import { orbitElevation, flashFor, flashStop, flashFires, inDaylight, stillSees, frameStart, HAZE, eyeLimit, litReach } from './camera.js';
 import { buildSub } from './submodel.js';
 import { buildShip } from './ship.js';
 import { loadGrid, Seabed } from './bathy.js';
@@ -24,6 +24,7 @@ import { Screens } from './screens.js';
 import { Audio } from './audio.js';
 import { Drop, dropPoint, loadQuick, saveQuick } from './drop.js';
 import { DropUi } from './dropui.js';
+import { rng } from './noise.js';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('view');
@@ -170,7 +171,8 @@ async function boot() {
   if (id) await startDive(siteById(id), { atBottom: params.get('start') !== 'surface' });
   // A phone opens straight into the water: the quick dive is the one a thumb can fly. ?quick=<site> asks
   // for it anywhere, ?chart for the chart. (&auto=0 has a quick dive wait at the surface to be swiped, as it
-  // does for a player who has asked for less motion: the automated checks use it.)
+  // does for a player who has asked for less motion: the automated checks use it. &seed=<number> deals the
+  // same animals at the same depths every time, so that two versions can be photographed side by side.)
   else if (q !== null ? q !== '0' : coarse && !params.has('chart')) await startDive(quickSite(q), { quick: true });
   else toChart();
 }
@@ -262,7 +264,7 @@ async function startDive(site, opts = {}) {
   G.mission = new Mission({ site, hud, sub: s, targets: G.targets, life: G.life, seabed: G.seabed, atBottom: !!opts.atBottom, book, audio: quick ? null : audio });
   G.peekYaw = G.peekPitch = 0; G.fade = 0;
   camera.fov = baseFov; camera.updateProjectionMatrix();
-  G.quick = quick ? new Drop({ site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0' }) : null;
+  G.quick = quick ? new Drop({ site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0', rand: params.has('seed') ? rng(Number(params.get('seed')) || 1) : undefined }) : null;
   // the animals this dive starts among are built behind the veil, and their program compiled with the rest below:
   // on the quick dive every one it will stop at, so no fall waits on a shape being made; on the long dive the
   // first kind that lives where it begins
@@ -378,12 +380,34 @@ const stillCam = new THREE.PerspectiveCamera(30, 1, 0.08, 3000);
 // per kind: how far above the point it is listed at its middle is, and how much of it to frame (both in radii)
 const STILL = {
   seapen: [0.85, 0.75], thorny: [0.1, 0.55], crab: [0, 0.9], pompom: [0.25, 0.85], seapig: [0.3, 0.95],
-  nettle: [-0.9, 1.5], nanomia: [-0.35, 0.55], comb: [0.4, 0.55], helmet: [-0.15, 0.7], atolla: [-0.2, 0.8], vampire: [0, 0.75],
+  nettle: [-0.2, 0.48], nanomia: [-0.35, 0.55], comb: [0.4, 0.55], helmet: [-0.15, 0.7], atolla: [-0.2, 0.8], vampire: [0, 0.75],
   rattail: [0, 0.62],
 };
 const FILL = 0.7;                      // how much of the picture's height the subject spans
 const PRINT_WIDEST = Math.tan((25 * Math.PI) / 180);      // the widest a quick dive's print looks: the tangent of half its angle across
-const _flashAt = new THREE.Vector3();
+const _flashAt = new THREE.Vector3(), _flashTo = new THREE.Vector3();
+
+// Fire the flash at (tx, ty, tz) for the picture about to be drawn. t: the tangent of half the picture's
+// height; back: the metres from there to the lens; bias: the exposure bias to work from; day: in daylight.
+// Gives the exposure the picture is taken at. flashDone() afterwards.
+function flashOn(tx, ty, tz, t, back, bias, day) {
+  _flashAt.copy(G.model.flash).applyMatrix4(G.model.root.matrixWorld);
+  _flashTo.set(tx, ty, tz);
+  // the water takes its share of the flash on the way out and again on the way back; and in daylight the
+  // shutter is quick, so that the subject stands out of the green behind it (in the dark there is no
+  // daylight to speak of, and the camera is not told of the trace there is: those pictures are as they were)
+  const { expose, power } = flashFor(renderer.exposure * bias, _flashAt.distanceTo(_flashTo), back, W.uExt.value.y, day ? W.uAmbE.value.y * 0.3 : 0);
+  // wide enough to light the whole picture from where the flash sits, corner to corner and a little over
+  G.model.flashOn(_flashTo, Math.min(0.95, Math.max(0.14, Math.atan(t * 2.04) * 1.25 + 0.04)), power);
+  renderer.exposureBias = expose / renderer.exposure; W.uExpose.value = expose;
+  return expose;
+}
+// The flash is over: the camera meters its own picture, and stops down for one that came out too bright.
+function flashDone(exposed, sv) {
+  G.model.flashOff();
+  const down = flashStop(renderer.centreLum, exposed);
+  if (down > 1) { renderer.exposureBias /= down; renderer.present(sv); }
+}
 const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sf = new THREE.Vector3(), _sh = new THREE.Vector3();
 const _sray = new THREE.Ray(), _sinv = new THREE.Matrix4();
 function takeStill(hit, view) {
@@ -402,9 +426,10 @@ function takeStill(hit, view) {
   const up = _sd.dot(_sf.set(0, 1, 0).transformDirection(root)) / Math.max(d, 1e-3);
   const small = hit.r < 1.5, margin = Math.max(0.3, hit.r * 1.5);
   let taken = false;
-  // within 60 degrees of dead ahead it is clear of the frame and the lamps; steeply down it is clear of them
-  // further round, as long as it looks out past the front of the basket and not across it
-  if (small && d > 0.4 && (ahead > 0.5 || (ahead > 0.2 && up < -0.5))) {
+  // the flash fires by the lamps, and in daylight without them (camera.js)
+  const day = inDaylight(-camera.position.y), fire = flashFires(G.model._level, -camera.position.y);
+  // the outside camera, when it has a clear line to the subject, and in daylight a level enough one (camera.js)
+  if (small && d > 0.4 && stillSees(ahead, up, !day)) {
     // tan of half the picture's height, from widest (about what the eye takes in at a glance) to a long lens
     const t = Math.min(0.5, Math.max(0.035, r / d / FILL));
     stillCam.position.copy(_sp);
@@ -414,25 +439,10 @@ function takeStill(hit, view) {
     stillCam.updateProjectionMatrix();
     stillCam.updateMatrixWorld(true);
     su.uPx.value = ph / (2 * t);
-    const lamps = G.model._level > 0.15;
-    let exposed = 0;
-    if (lamps) {
-      _flashAt.copy(G.model.flash).applyMatrix4(root);
-      // the water takes its share of the flash on the way out and again on the way back
-      const { expose, power } = flashFor(renderer.exposure * bias, _flashAt.distanceTo(_sd.set(tx, ty, tz)), d, W.uExt.value.y);
-      // wide enough to light the whole picture from where the flash sits, corner to corner and a little over
-      G.model.flashOn(_sd, Math.min(0.95, Math.max(0.14, Math.atan(t * 2.04) * 1.25 + 0.04)), power);
-      renderer.exposureBias = expose / renderer.exposure; W.uExpose.value = expose;
-      exposed = expose;
-    }
-    const sv = { ...view, port: 0, flash: 0, meter: lamps ? 0.4 : 0 };
+    const exposed = fire ? flashOn(tx, ty, tz, t, d, bias, day) : 0;
+    const sv = { ...view, port: 0, flash: 0, meter: fire ? 0.4 : 0 };
     renderer.render(scene, postScene, stillCam, sv, 0);
-    if (lamps) {
-      G.model.flashOff();
-      // then it meters its own picture, and stops down for one that came out too bright
-      const down = flashStop(renderer.centreLum, exposed);
-      if (down > 1) { renderer.exposureBias /= down; renderer.present(sv); }
-    }
+    if (fire) flashDone(exposed, sv);
     renderer.exposureBias = bias; W.uExpose.value = ue;
     // the pilot sits higher than this camera: what is plain from the sphere can be behind a wall or a ledge from here
     taken = renderer.centreDistance() > d - margin;
@@ -449,9 +459,20 @@ function takeStill(hit, view) {
     const k = Math.min(12, Math.max(least, (FILL * ph) / (2 * rPx)));
     const vw = w / k, vh = h / k;
     const ox = (_sd.x * 0.5 + 0.5) * w - vw / 2, oy = (0.5 - _sd.y * 0.5) * h - vh / 2;
-    camera.setViewOffset(w, h, vw > w ? ox : Math.max(0, Math.min(w - vw, ox)), vh > h ? oy : Math.max(0, Math.min(h - vh, oy)), vw, vh);
+    // the picture is the middle of this frame, pw of its w and ph of its h (camera.js says where the frame goes);
+    // a large thing's frame is kept whole inside the window, as it always was
+    camera.setViewOffset(w, h, frameStart(ox + vw / 2, w, vw, small ? pw / w : 1), frameStart(oy + vh / 2, h, vh, small ? ph / h : 1), vw, vh);
     su.uPx.value = px * k;
-    renderer.render(scene, postScene, camera, { ...view, port: k > wide * 1.01 || k < wide * 0.99 ? 0 : view.port, flash: 0 }, 0);
+    // Through the window a picture in the dark is by the lamps, or by the animal's own light. In daylight a
+    // small thing has the flash: it is on the hull outside, and fires for either camera. (With the lamps off
+    // the flash lights what is drawn by the lamps' own numbers: the jellies, the snow, the glow in the water.
+    // That is all there is to photograph in daylight. It is given the whole frame's angle, wider than the
+    // picture: at the window's edge the picture is not centred on what the flash is aimed at.)
+    const lit = small && day;
+    const exposed = lit ? flashOn(tx, ty, tz, Math.tan((camera.fov * Math.PI) / 360) / k, hit.d, bias, day) : 0;
+    const pv = { ...view, port: k > wide * 1.01 || k < wide * 0.99 ? 0 : view.port, flash: 0, ...(lit ? { meter: 0.4 } : {}) };
+    renderer.render(scene, postScene, camera, pv, 0);
+    if (lit) { flashDone(exposed, pv); renderer.exposureBias = bias; W.uExpose.value = ue; }
     camera.clearViewOffset();
     taken = !small || renderer.centreDistance() > hit.d - margin;
     if (taken && small) {          // the basket's mesh floor passes that test: look for it on the line of sight

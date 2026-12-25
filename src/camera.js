@@ -84,7 +84,10 @@ export function hazeShare(nx, ny, nz) {
 //   open:   how far past `expose` the camera opens up when it would have been wider than that without one
 //   boost:  how far past `light` the flash can fire when the camera is stopped down below `expose`
 //   hot:    the brightest a subject may come out, as the camera's meter reads it
-export const FLASH = { light: 2.4, reach: 7, expose: 1, stop: 0.6, open: 3, boost: 2, hot: 0.36 };
+//   sync:   the least of the daylight the shutter lets in when it is at its quickest (the flash is over before
+//           any shutter closes, so a quick one costs it nothing)
+//   daylight: m: above this there is daylight to frame a picture by, and the flash fires without the lamps
+export const FLASH = { light: 2.4, reach: 7, expose: 1, stop: 0.6, open: 3, boost: 2, hot: 0.36, sync: 0.3, daylight: 90 };
 
 // The exposure and the flash power for one photograph. `eye` is the exposure the pilot's eye has settled on,
 // `far` the metres from the flash to the subject, `back` from the subject to the lens, and `loss` what the
@@ -96,10 +99,56 @@ export const FLASH = { light: 2.4, reach: 7, expose: 1, stop: 0.6, open: 3, boos
 // is the same either way, and in daylight it is a touch of fill. (The picture used to take the eye's
 // exposure and nothing else, and the eye sets that by the bright pool under the spot lamp. Anything outside
 // the pool was a shape in the dark.)
-export function flashFor(eye, far, back, loss) {
-  const expose = Math.min(FLASH.expose * FLASH.open, eye * FLASH.stop);
+// `day` is the daylight falling on the subject, in the flash's own units, where there is any. A flash is over
+// before a shutter can close, so a quick shutter keeps out daylight and none of the flash: the more the
+// daylight outweighs what the flash can put on the subject, the quicker the shutter, as far as `sync`. That is
+// what picks a jellyfish near the surface out of the water behind it: on the glass the two are one bright
+// green. It does not give the animal its colours back. The flash is white when it leaves, but it goes three
+// metres out and three back, and green water has most of its red by then. (Given in the one exposure the
+// renderer has: the picture is stopped down by the shutter's share and the flash fired harder by as much,
+// which comes to the same picture. Further down, where the eye has opened far past what the camera can, the
+// sea behind a flash picture goes dark as it does in the deep. That is the camera's limit, not the shutter.)
+export function flashFor(eye, far, back, loss, day = 0) {
+  const open = Math.min(FLASH.expose * FLASH.open, eye * FLASH.stop);
+  const fill = FLASH.light * Math.min(FLASH.boost, FLASH.expose / open);      // the flash's light on the subject
+  const shut = 1 - (1 - FLASH.sync) * Math.min(1, day / fill);
   const f = Math.min(FLASH.reach, far), b = Math.min(FLASH.reach, back);
-  return { expose, power: FLASH.light * Math.min(FLASH.boost, FLASH.expose / expose) * f * f * Math.exp(loss * (f + b)) };
+  return { expose: open * shut, power: (fill / shut) * f * f * Math.exp(loss * (f + b)) };
+}
+
+// Daylight, to the camera: above this the flash works against the sun, below it everything is as it is in the dark.
+export const inDaylight = (depth) => depth < FLASH.daylight;
+// Does the flash fire? By the lamps it always has. It fires in daylight too: the lamps are off there because
+// the eye does not need them, but the camera does. Only in the dark with the lamps put out does it keep still:
+// the pilot has done that to see an animal by its own light, and a flash would be the end of that.
+export const flashFires = (lampLevel, depth) => lampLevel > 0.15 || inDaylight(depth);
+
+// Can the outside camera take it? ahead, up: where the subject is from that camera, as cosines against the
+// sub's bow and against straight up. Within 60 degrees of dead ahead it is clear of the frame and the lamps;
+// steeply down it is clear of them further round, as long as it looks out past the front of the basket and
+// not across it. In daylight, not high above either: the camera sits low, beside the basket, and what swims in
+// daylight is a sea nettle, with two metres of arms and tentacles hanging from its bell. From thirty degrees
+// or more underneath, the bell came out as a pale ring at the top of a curtain. That picture is the pilot's,
+// through the window. In the dark (`dark`) there is no such limit, and never was: what is met there is
+// compact, and seen from below by flash on black water it is the better picture than the window's, through
+// the lamps' own haze. (The limit was on in the dark for a day. A giant larvacean that had drifted up while
+// its visitor watched, and a helmet jelly a little over the eye line, came out grey.)
+export const STILL_UP = 0.5;
+export const stillSees = (ahead, up, dark = false) => (dark || up < STILL_UP) && (ahead > 0.5 || (ahead > 0.2 && up < -0.5));
+
+// Where a picture through the window is cut from, along one side of the window. `at`: where the subject is
+// (pixels along the window); `full`: the window; `crop`: how much of the window the frame takes in; `share`:
+// how much of the frame, about its middle, is kept as the picture (a tall window keeps a wide strip across the
+// middle of a tall frame). Gives where the frame starts. The subject goes in the middle if the picture can stay
+// inside the window with it there, and the picture is slid along to the window's edge if not: it never shows
+// what the window does not. The frame itself may hang over the edge, since what hangs over is cut off. (The
+// whole frame used to be kept inside. In a tall window that left an animal in the top third of the glass
+// above the top of its own photograph.) A frame wider than the window is not slid at all.
+export function frameStart(at, full, crop, share = 1) {
+  const start = at - crop / 2;
+  if (crop > full) return start;
+  const over = (crop * (1 - share)) / 2;
+  return Math.max(0 - over, Math.min(full - crop + over, start));
 }
 
 // After the flash the camera meters its own picture on the subject, and stops down for one that came out too

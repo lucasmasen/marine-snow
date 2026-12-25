@@ -4,6 +4,7 @@ import { SPECIES } from './species.js';
 import * as phys from './subphysics.js';
 import * as ocean from './ocean.js';
 import { metres, aimLine } from './hud.js';
+import { FLASH, flashFires } from './camera.js';
 
 const KEY = 'marine-snow-logbook-v1';
 export function loadLogbook() {
@@ -206,7 +207,7 @@ export class Mission {
     this.aimT -= dt;
     if (this.aimT <= 0) {
       this.aimT = 0.16;
-      const lit = ctx.lampLevel > 0.15 || d < 90;
+      const lit = flashFires(ctx.lampLevel, d);
       this.aim = lit && ctx.view === 'pilot' ? findSubject(ctx.camera, this.life, this.targets) : null;
       if (this.aim) hud.setAim(SPECIES[this.aim.id].name, aimLine(this.aim.d));
       else hud.setAim(null);
@@ -234,7 +235,7 @@ export class Mission {
     if (this.cool > 0) return undefined;
     this.cool = 1.1;
     const d = phys.depthOf(this.sub);
-    const lit = ctx.lampLevel > 0.15 || d < 90;
+    const lit = flashFires(ctx.lampLevel, d);
     const hit = lit ? findSubject(ctx.camera, this.life, this.targets) : null;
     return hit || null;
   }
@@ -246,7 +247,7 @@ export class Mission {
   record(hit, thumb) {
     const d = phys.depthOf(this.sub);
     // a miss is not a photograph: it is not counted and does not push a real one out of the report
-    if (!hit) { this.hud.say(null, this.sub.lights === 0 && d > 90 ? 'Too dark for a photograph. Lamps are on L.' : 'Nothing in the frame. Get closer and put it in the middle of the window.'); return; }
+    if (!hit) { this.hud.say(null, this.sub.lights === 0 && d > FLASH.daylight ? 'Too dark for a photograph. Lamps are on L.' : 'Nothing in the frame. Get closer and put it in the middle of the window.'); return; }
     this.shots++;
     this.photos.push({ id: hit.id, thumb, depth: d, t: this.sub.t });
     if (this.photos.length > 24) {

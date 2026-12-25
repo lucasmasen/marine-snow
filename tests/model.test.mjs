@@ -17,7 +17,7 @@ import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 import { SiltSim } from '../src/silt.js';
 import { profileScale } from '../src/screens.js';
 import { siltDepth, flipper, WORM_CLUSTERS, PAINT, paintPatches, containerPaint, VALVE_REST, restValve } from '../src/targets.js';
-import { orbitElevation, FLASH, flashFor, flashStop, EYE, eyeLimit, litReach, HAZE, hazeShare } from '../src/camera.js';
+import { orbitElevation, FLASH, flashFor, flashStop, flashFires, inDaylight, stillSees, STILL_UP, frameStart, EYE, eyeLimit, litReach, HAZE, hazeShare } from '../src/camera.js';
 import * as THREE from '../vendor/three.module.js';
 import { bakeWear, buildSub, LAMPS, FLASH_POS, skinOver, gazeAt } from '../src/submodel.js';
 import { W } from '../src/water.js';
@@ -679,6 +679,96 @@ test('the comb jelly is a solid body of dyed jelly, and the jelly shader has a w
   // back to a thick bell, which is the red capsule this replaced
   const shader = readFileSync(path.join(DATA, '..', 'src', 'life.js'), 'utf8');
   assert.match(shader, /if \(vKind > 5\.3 && vKind < 5\.5\)/);
+});
+
+test('in daylight the flash fires without the lamps, behind a quick shutter; and a picture through a tall window keeps its subject', () => {
+  const loss = 0.1;
+  // when it fires: by the lamps at any depth, in daylight without them, and never in the dark with the lamps out
+  assert.equal(flashFires(1, 400), true); assert.equal(flashFires(1, 5), true);
+  assert.equal(flashFires(0, 12), true, 'a jellyfish near the surface is photographed by flash');
+  assert.equal(flashFires(0, FLASH.daylight - 1), true); assert.equal(flashFires(0, FLASH.daylight + 1), false);
+  assert.equal(flashFires(0.1, 400), false, 'lamps that are only just dying down do not count');
+  assert.equal(flashFires(0, 400), false, 'the dark is left dark for an animal that makes its own light');
+  assert.equal(inDaylight(15), true); assert.equal(inDaylight(89), true); assert.equal(inDaylight(90), false); assert.equal(inDaylight(123), false);
+
+  // what reaches the picture from the flash, and from the daylight, for a subject three metres off
+  const far = 3, back = 3;
+  const parts = (eye, day) => {
+    const { expose, power } = flashFor(eye, far, back, loss, day);
+    return { expose, flash: (power / (far * far)) * Math.exp(-loss * (far + back)) * expose, sun: day * expose };
+  };
+  // with no daylight it is the camera it always was: wide open at 3, the flash at a third of its rated light
+  for (const dark of [flashFor(5, far, back, loss, 0), flashFor(5, far, back, loss)]) {
+    near(dark.expose, 3, 1e-12, 'no shutter in the dark:'); near(dark.power, 0.8 * 9 * Math.exp(0.6), 1e-9, 'and the flash as it was:');
+  }
+  // twenty metres down the eye is stopped well down and the daylight outweighs the flash: the shutter goes to its quickest
+  const eye = 0.66, open = eye * FLASH.stop, most = FLASH.light * FLASH.boost;
+  const slow = parts(eye, 0), quick = parts(eye, most * 3);
+  near(quick.expose, open * FLASH.sync, 1e-12, 'stopped down by the shutter:');
+  near(quick.flash, slow.flash, 1e-9, 'which costs the flash nothing:');
+  assert.ok(quick.flash > quick.sun * 0.5, 'so the flash is a real share of what the subject is seen by: it stands out of the water');
+  assert.ok(quick.expose >= 0.15 * eye, 'and near the surface the sea behind it is still a sea: a sixth of what the eye has, or more');
+  // further down the eye has opened far past what the camera can: there the sea behind goes dark, as in the deep
+  assert.ok(flashFor(15.8, far, back, loss, 0.5).expose <= FLASH.expose * FLASH.open);
+  // less daylight, less shutter, in proportion
+  near(parts(eye, most / 2).expose, open * (1 - (1 - FLASH.sync) / 2), 1e-12, 'half the flash, half the way:');
+  // deep in the twilight the camera is wide open, the flash is firing soft, and what daylight there is hardly counts
+  const dusk = flashFor(14, far, back, loss, 0.02);
+  assert.ok(dusk.expose > 0.97 * flashFor(14, far, back, loss).expose);
+  // never quicker than its quickest, however bright the day
+  near(flashFor(0.03, far, back, loss, 1e6).expose, 0.03 * FLASH.stop * FLASH.sync, 1e-12);
+
+  // which camera: in daylight the outside one looks ahead and down, not up
+  assert.equal(stillSees(1, 0), true, 'dead ahead');
+  assert.equal(stillSees(0.55, 0.2), true, 'a little above, off to one side');
+  // (the sea nettles the outside camera could otherwise take sit from 0.65 up, by 200,000 placements of the meeting)
+  assert.equal(stillSees(0.51, 0.653), false, 'the lowest sea nettle of them: from underneath, through its own arms');
+  assert.equal(stillSees(0.6, 0.86), false, 'and the highest');
+  assert.ok(STILL_UP <= 0.55, 'with room to spare under the lowest of them');
+  // in the dark it is the camera it always was, however high the animal has drifted while its visitor watched
+  assert.equal(stillSees(0.51, 0.653, true), true);
+  assert.equal(stillSees(0.75, 0.59, true), true, 'a giant larvacean as the sub arrives');
+  assert.equal(stillSees(0.70, 0.656, true), true, 'and the same one half a minute later');
+  assert.equal(stillSees(0.6, 0.74, true), true, 'a helmet jelly a little over the eye line, at 300 m');
+  assert.equal(stillSees(0.45, 0, true), false); assert.equal(stillSees(0.1, -0.9, true), false);
+  assert.equal(stillSees(0.45, 0), false, 'too far round');
+  assert.equal(stillSees(0.3, -0.7), true, 'steeply down it sees further round');
+  assert.equal(stillSees(0.1, -0.9), false);
+  assert.equal(stillSees(0.6, STILL_UP + 0.01), false, 'well above it in daylight: that one is the pilot\'s, through the window');
+  assert.equal(stillSees(0.47, 0.83), false, 'too far round, in daylight or the dark'); assert.equal(stillSees(0.47, 0.83, true), false);
+
+  // where the frame goes in the window. A phone held upright: the window 1055 tall, the frame 721 of it, and
+  // the picture the middle 26% of the frame
+  const full = 1055, crop = 721, share = 274.5 / 1055;
+  const middle = (at, sh = share) => frameStart(at, full, crop, sh) + crop / 2;
+  near(middle(527), 527, 1e-9, 'a subject in the middle of the window is in the middle of the picture:');
+  near(middle(216), 216, 1e-9, 'and so is one in the top third (it was left above the picture\'s top edge):');
+  near(middle(840), 840, 1e-9, 'or the bottom third:');
+  // right at the window's edge the picture stops at the edge: it does not show what the window does not
+  const top = frameStart(10, full, crop, share) + (crop * (1 - share)) / 2;
+  near(top, 0, 1e-9, 'the picture\'s own top edge is the window\'s:');
+  near(frameStart(1050, full, crop, share) + (crop * (1 + share)) / 2, full, 1e-9, 'and its bottom edge the window\'s:');
+  // a window as wide as the picture keeps the whole frame, as it always did
+  assert.equal(frameStart(100, 1280, 640, 1), 0); assert.equal(frameStart(1200, 1280, 640, 1), 640); assert.equal(frameStart(640, 1280, 640, 1), 320);
+  // and a frame that takes in more than the window is not slid at all
+  assert.equal(frameStart(100, 1055, 2000, share), -900);
+
+  // main.js does as these say (the pictures themselves are looked at in a browser)
+  const main = readFileSync(path.join(DATA, '..', 'src', 'main.js'), 'utf8');
+  assert.match(main, /flashFor\(renderer\.exposure \* bias, [^;]+, day \? W\.uAmbE\.value\.y \* 0\.3 : 0\);/, 'the camera is told how much daylight there is, and in the dark that there is none');
+  assert.match(main, /const day = inDaylight\(-camera\.position\.y\), fire = flashFires\(G\.model\._level, -camera\.position\.y\);/);
+  assert.match(main, /if \(small && d > 0\.4 && stillSees\(ahead, up, !day\)\) \{/);
+  assert.match(main, /const exposed = fire \? flashOn\(tx, ty, tz, t, d, bias, day\) : 0;/);
+  assert.match(main, /frameStart\(ox \+ vw \/ 2, w, vw, small \? pw \/ w : 1\), frameStart\(oy \+ vh \/ 2, h, vh, small \? ph \/ h : 1\), vw, vh\)/, 'a small thing may be anywhere in a tall window; a large thing is framed as it always was');
+  assert.match(main, /const lit = small && day;/, 'through the window: the flash in daylight, the lamps in the dark');
+  assert.match(main, /const exposed = lit \? flashOn\([^;]+, hit\.d, bias, day\) : 0;/);
+  const [, lift, size] = main.match(/nettle: \[(-?[\d.]+), ([\d.]+)\]/).map(Number);
+  assert.ok(lift > -0.5 && size < 0.7, 'a sea nettle is framed on its bell, not on two metres of tentacles');
+  // and the long dive's camera goes by the same rule as the quick one's
+  const mission = readFileSync(path.join(DATA, '..', 'src', 'mission.js'), 'utf8');
+  assert.equal(mission.match(/const lit = flashFires\(ctx\.lampLevel, d\);/g).length, 2);
+  assert.match(mission, /^import \{ FLASH, flashFires \} from '\.\/camera\.js';$/m);
+  assert.equal(mission.match(/flashFires/g).length, 3, 'and has no rule of its own by that name');
 });
 
 test('the flash puts the same light on a crab at one metre and a fish at five, and does not burn out a picture in daylight', () => {
