@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { Renderer } from './render.js';
 import { W, installWaterLighting } from './water.js';
-import { buildSeabedTextures } from './textures.js';
+import { seabedTexturesLater } from './textures.js';
 import { Terrain, terrainMaterial, setStains } from './terrain.js';
 import { createSnow } from './snow.js';
 import { createBubbles } from './bubbles.js';
@@ -15,13 +15,15 @@ import * as ocean from './ocean.js';
 import * as phys from './subphysics.js';
 import { SITES, siteById } from './sites.js';
 import { SURFACE_VERT, SURFACE_FRAG } from './shaders.js';
-import { Life } from './life.js';
+import { Life, BED_IN_SIGHT } from './life.js';
 import { Targets } from './targets.js';
 import { Hud } from './hud.js';
 import { Mission, loadLogbook } from './mission.js';
 import { Chart } from './chart.js';
 import { Screens } from './screens.js';
 import { Audio } from './audio.js';
+import { Drop, dropPoint, loadQuick, saveQuick } from './drop.js';
+import { DropUi } from './dropui.js';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('view');
@@ -35,6 +37,22 @@ const book = loadLogbook();
 const settings = { quality: 'auto', muted: false };
 let chart = null;
 hud.show(false);
+// A phone or a tablet: nothing to fly the full dive with, and a smaller graphics chip to draw it on.
+const coarse = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
+const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;      // the player has asked for less motion
+// The quick dive's own readouts (dropui.js), on a layer of their own over the picture.
+const quickUi = new DropUi(document.getElementById('quick'), {
+  pause: () => setPaused(true),
+  next: (site) => { audio.start(); startDive(site, { quick: true }).catch(fail); },
+  again: () => { audio.start(); startDive(G.site, { quick: true }).catch(fail); },
+  chart: () => toChart(),
+  logbook: () => { if (G.state !== 'dive') return; G.paused = true; bookOpen = true; audio.suspend(true); screens.logbook(book, { onClose: shutBook, back: 'Back to the dive' }); },
+});
+// The logbook opened over a quick dive holds the dive still, and its sound; however it is shut (its button, or
+// Esc), the dive goes on.
+let bookOpen = false;
+function shutBook() { screens.close(); if (bookOpen) { bookOpen = false; G.paused = false; audio.suspend(false); } }
+quickUi.show(false);
 
 installWaterLighting();
 // Without a 3D drawing surface nothing below can run: say so instead of leaving "Loading" up for ever.
@@ -43,9 +61,18 @@ try { renderer = new Renderer(canvas); } catch (err) {
   fail(new Error('this browser would not give the game a 3D drawing surface (WebGL 2). Try another browser, or switch hardware acceleration on.'));
   throw err;
 }
+// A phone's screen has three pixels where a laptop's has one or two, and a fraction of its drawing power. The water
+// is soft and dark and the words on the glass are the page's own, drawn sharp whatever this is: so start a phone
+// nearer where the frame-rate watch below would take it anyway, instead of making its first seconds the slow ones.
+if (coarse) renderer.maxPixelRatio = 1.25;
+const PERF_STEP = coarse ? 0.2 : 0.12;      // how much sharpness is given up at a time when frames run slow
 const scene = new THREE.Scene();
 const postScene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 3000);
+let baseFov = 62;      // the window's own angle of view, top to bottom: wider for a tall window (resize)
+// where the quick dive looks from on the seabed: just ahead of the still camera's housing and a little above it,
+// so none of the sub's own gear is in the picture (in the sub's frame: x to starboard, y up, z astern)
+const STILL_EYE = new THREE.Vector3(0, 0.12, -0.3), stillEye = new THREE.Vector3();
 
 const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 1);
 const sun = new THREE.DirectionalLight(0xffffff, 1);
@@ -89,7 +116,7 @@ surface.rotation.x = Math.PI / 2;
 surface.frustumCulled = false;
 scene.add(surface);
 
-const snow = createSnow();
+const snow = createSnow(coarse ? 16000 : 30000);      // a phone draws about half the flakes
 postScene.add(snow);
 const bubbles = createBubbles(snow.material.uniforms.uHull);
 postScene.add(bubbles.points);
@@ -101,6 +128,7 @@ const G = {
   view: 'pilot', lookYaw: 0, lookPitch: 0, orbitAz: 0.6, orbitEl: 0.18, orbitDist: 9,
   warp: 1, time: 0, paused: false, regional: null, textures: null, terrainMat: null,
   flow: new THREE.Vector3(), flash: 0, fade: 0,
+  quick: null, peekYaw: 0, peekPitch: 0,
 };
 window.__game = G;
 G.bubbles = bubbles;
@@ -123,23 +151,41 @@ const env = { heightAt: (x, z) => { const h = G.seabed.height(x, z); return G.ta
 
 async function boot() {
   resize();
+  audio.prepare();      // made now, behind the loading card, so that the first touch only has to set it running
+  // The seabed's textures are several seconds of arithmetic: they are set going on a second thread before anything
+  // else, and the page does not wait for them unless a dive begins on the seabed (startDive).
+  const later = seabedTexturesLater(512, (t) => renderer.gl.initTexture(t));
+  G.textures = later.textures; G.texturesReady = later.ready;
   G.regional = await loadGrid('data', 'canyon');
-  G.textures = buildSeabedTextures(512);
   G.terrainMat = terrainMaterial(G.textures);
   chart = new Chart(document.getElementById('chart'), G.regional, {
     sites: SITES, book,
     onDive: (site, atBottom) => { audio.start(); startDive(site, { atBottom }).catch(fail); },
+    onQuick: (site) => { audio.start(); startDive(site, { quick: true }).catch(fail); },
     onLogbook: () => screens.logbook(book, { onClose: () => screens.close() }),
   });
   G.chart = chart;
   requestAnimationFrame(frame);
-  const id = params.get('site');
+  const id = params.get('site'), q = params.get('quick');
   if (id) await startDive(siteById(id), { atBottom: params.get('start') !== 'surface' });
+  // A phone opens straight into the water: the quick dive is the one a thumb can fly. ?quick=<site> asks
+  // for it anywhere, ?chart for the chart.
+  else if (q !== null ? q !== '0' : coarse && !params.has('chart')) await startDive(quickSite(q), { quick: true });
   else toChart();
+}
+
+// Which quick dive to open on: the one asked for, else the one after the last one finished, else the shallowest.
+function quickSite(id) {
+  const by = (k) => SITES.find((s) => s.id === k);
+  return by(id) || by(loadQuick().next) || [...SITES].sort((a, b) => a.targetDepth - b.targetDepth)[0];
 }
 
 function toChart() {
   G.state = 'chart';
+  G.quick = null; G.paused = false; G.view = 'pilot'; G.fade = 0;
+  quickUi.show(false);
+  renderer.adaptRate = 1;
+  camera.fov = baseFov; camera.updateProjectionMatrix();
   screens.close();
   hud.show(false);
   audio.suspend(true);
@@ -158,6 +204,9 @@ async function startDive(site, opts = {}) {
   // a site's survey is loaded once: diving it again must not depend on the network still being there
   const local = gridCache.get(site.grid) || await loadGrid('data', site.grid);
   gridCache.set(site.grid, local);
+  // a dive that begins on the seabed needs the seabed's look before its first frame; one from the surface will
+  // have it long before there is a seabed to see
+  if (opts.atBottom) await G.texturesReady;
   if (G.terrain) G.terrain.dispose();
   if (G.life) G.life.dispose();
   if (G.targets) G.targets.dispose();
@@ -168,10 +217,16 @@ async function startDive(site, opts = {}) {
   G.targets = new Targets(scene, G.seabed, site);
   setStains(G.targets.stains);
   G.life = new Life(scene, postScene, G.seabed, site, G.targets);
+  // how high the thing on the seabed stands: from far enough above that, it is not drawn (see tick)
+  G.targetsTop = Infinity;
+  try { G.targets.group.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(G.targets.group); if (!box.isEmpty()) G.targetsTop = box.max.y; } catch (err) { console.warn(err); }
   G.terrain.onAdd = (c) => G.life.addChunk(c);
   G.terrain.onRemove = (c) => G.life.removeChunk(c);
-  const sx = site.start.dx, sz = site.start.dz;
-  const heading = Math.atan2(-sx, sz);       // face the target
+  const quick = !!opts.quick;
+  let sx = site.start.dx, sz = site.start.dz;
+  let heading = Math.atan2(-sx, sz);       // face the target
+  // the quick dive goes straight down: it starts over the spot where it will land, a little short of the target
+  if (quick) { const at = dropPoint(site, G.targets.main); sx = at.x; sz = at.z; heading = at.yaw; }
   setSunBearing(heading + 0.61);              // the sun ahead and to starboard, so its shafts cross the first view under water
   const s = G.sub = phys.createSub(sx, sz, heading);
   bubbles.clear();
@@ -191,25 +246,36 @@ async function startDive(site, opts = {}) {
     s.vb = Math.min(phys.SUB.vbCapacity, probe.vb + 26);
     s.lights = 0;
   }
-  if (!G.model) G.model = buildSub();          // the same sub every dive: built once, so nothing piles up in memory
+  if (!G.model) G.model = buildSub({ lean: coarse });          // the same sub every dive: built once, so nothing piles up in memory
   G.model._level = 0; G.model.lampLevel = 0; G.model.warmFrames = 3;
   scene.add(G.model.root);
   if (!G.ship) { G.ship = buildShip(); scene.add(G.ship.root); }      // one ship, like the sub
-  G.ship.launch(sx, sz, heading);
+  // (the quick dive leaves her astern: ahead, her hull would be the pale shape behind the first animal's picture)
+  G.ship.launch(sx, sz, quick ? heading + Math.PI : heading);
   G.ship.follow(s.x, phys.depthOf(s), s.z);
   G.terrain.prime(s.x, s.z);
   G.weightT = null;
   G.warp = 1; G.paused = false; G.view = 'pilot'; G.lookYaw = 0; G.lookPitch = opts.atBottom ? -0.2 : 0; G.endT = 0; G.shot = false;
   hud.setSite(site, -G.seabed.height(0, 0));
-  G.mission = new Mission({ site, hud, sub: s, targets: G.targets, life: G.life, seabed: G.seabed, atBottom: !!opts.atBottom, book, audio });
+  // on the quick dive the ship's radio and the task list are not on the glass, so their sounds are left out too
+  G.mission = new Mission({ site, hud, sub: s, targets: G.targets, life: G.life, seabed: G.seabed, atBottom: !!opts.atBottom, book, audio: quick ? null : audio });
+  G.peekYaw = G.peekPitch = 0; G.fade = 0;
+  camera.fov = baseFov; camera.updateProjectionMatrix();
+  G.quick = quick ? new Drop({ site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm }) : null;
+  // the animals this dive starts among are built behind the veil, and their program compiled with the rest below:
+  // on the quick dive every one it will stop at, so no fall waits on a shape being made; on the long dive the
+  // first kind that lives where it begins
+  G.life.ready(G.quick ? G.quick.stops.filter((st) => st.kind === 'swim' || st.kind === 'glow').map((st) => st.id) : G.life.mix(Math.max(3, phys.depthOf(s))).slice(0, 1).map((m) => m[0]));
   chart.hide();
-  hud.show(true);
-  hud.drawStrip();
+  hud.show(!quick);
+  quickUi.show(quick);
+  if (!quick) hud.drawStrip();
   audio.suspend(false);
   G.state = 'dive';
   renderer.exposure = opts.atBottom ? 6 : 0.02;
+  renderer.adaptRate = quick ? 3 : 1;      // the eye has two seconds, not two minutes, to follow the light down
   // build the shaders for lamps on and lamps off now, so the lamp switch never stalls the picture
-  try { for (const on of [true, false]) { G.model.showLamps(on); renderer.warm(scene, camera); } } catch (err) { console.warn(err); }
+  try { for (const on of [true, false]) { G.model.showLamps(on); renderer.warm(scene, camera, postScene); } } catch (err) { console.warn(err); }
   requestAnimationFrame(() => veil.classList.add('clear'));
 }
 
@@ -217,12 +283,13 @@ function setPaused(p) {
   if (G.state !== 'dive') return;
   G.paused = p;
   audio.suspend(p);
-  hud.show(!p);      // left up, the instruments show through the pause sheet and tangle with its text
+  hud.show(!p && !G.quick);      // left up, the instruments show through the pause sheet and tangle with its text
+  quickUi.show(!p && !!G.quick);
   if (!p) { screens.close(); return; }
   screens.pause({
-    site: G.site, depth: phys.depthOf(G.sub), settings,
+    site: G.site, depth: phys.depthOf(G.sub), settings, quick: !!G.quick,
     onResume: () => setPaused(false),
-    onEnd: () => showReport(true),
+    onEnd: () => { if (G.quick) { setPaused(false); G.quick.finish(); } else showReport(true); },
     onChart: () => toChart(),
     onSetting: (k, v) => {
       settings[k] = v;
@@ -239,6 +306,19 @@ function showReport(early) {
   hud.show(false);
   audio.suspend(true);
   screens.report(r, { onChart: () => toChart(), onAgain: () => startDive(G.site, { atBottom: G.atBottom }).catch(fail) });
+}
+
+// A buzz in the hand, where the phone has one to give (Android; an iPhone's browser has none).
+function shake(pattern) {
+  try { if (!settings.muted && navigator.vibrate) navigator.vibrate(pattern); } catch (err) { /* not allowed yet, or not there */ }
+}
+
+// The quick dive has reached the end of the seabed: its own card, and the next dive lined up.
+function endQuick(sum) {
+  // (ended from the pause sheet part-way down, it is not counted, and the next visit starts on the same dive)
+  if (sum.reached) { const q = loadQuick(); q.dives++; q.next = sum.next.id; saveQuick(q); }
+  quickUi.end(sum);
+  audio.arrive(sum.fresh.length);
 }
 
 function fail(err) {
@@ -301,6 +381,7 @@ const STILL = {
   rattail: [0, 0.62],
 };
 const FILL = 0.7;                      // how much of the picture's height the subject spans
+const PRINT_WIDEST = Math.tan((25 * Math.PI) / 180);      // the widest a quick dive's print looks: the tangent of half its angle across
 const _flashAt = new THREE.Vector3();
 const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sf = new THREE.Vector3(), _sh = new THREE.Vector3();
 const _sray = new THREE.Ray(), _sinv = new THREE.Matrix4();
@@ -359,11 +440,17 @@ function takeStill(hit, view) {
     const wide = pw / Math.min(w, (0.56 * h * 16) / 9);          // the widest: the middle of the window
     _sd.set(tx, ty, tz).project(camera);
     const rPx = (r / hit.d) * (h / (2 * Math.tan((camera.fov * Math.PI) / 360)));
-    const k = Math.min(12, Math.max(wide, (FILL * ph) / (2 * rPx)));
+    // The quick dive has the window's own lens closed down on the animal already, and a tall window besides:
+    // there the picture may need to take in more than the window shows, so the whole animal is in it.
+    // (never so much more that the print is a wide-angle view with the sub's own gear in its corners: fifty
+    // degrees across at the most)
+    const least = G.quick ? Math.min(wide, Math.max(0.3, (Math.tan((camera.fov * Math.PI) / 360) * camera.aspect * (pw / w)) / PRINT_WIDEST)) : wide;
+    const k = Math.min(12, Math.max(least, (FILL * ph) / (2 * rPx)));
     const vw = w / k, vh = h / k;
-    camera.setViewOffset(w, h, Math.max(0, Math.min(w - vw, (_sd.x * 0.5 + 0.5) * w - vw / 2)), Math.max(0, Math.min(h - vh, (0.5 - _sd.y * 0.5) * h - vh / 2)), vw, vh);
+    const ox = (_sd.x * 0.5 + 0.5) * w - vw / 2, oy = (0.5 - _sd.y * 0.5) * h - vh / 2;
+    camera.setViewOffset(w, h, vw > w ? ox : Math.max(0, Math.min(w - vw, ox)), vh > h ? oy : Math.max(0, Math.min(h - vh, oy)), vw, vh);
     su.uPx.value = px * k;
-    renderer.render(scene, postScene, camera, { ...view, port: k > wide * 1.01 ? 0 : view.port, flash: 0 }, 0);
+    renderer.render(scene, postScene, camera, { ...view, port: k > wide * 1.01 || k < wide * 0.99 ? 0 : view.port, flash: 0 }, 0);
     camera.clearViewOffset();
     taken = !small || renderer.centreDistance() > hit.d - margin;
     if (taken && small) {          // the basket's mesh floor passes that test: look for it on the line of sight
@@ -397,6 +484,11 @@ function placeCamera() {
     m.root.getWorldQuaternion(_q);
     _ql.setFromEuler(_e.set(G.lookPitch, -G.lookYaw, 0, 'YXZ'));
     camera.quaternion.copy(_q).multiply(_ql);
+  } else if (G.view === 'still' && G.quick) {
+    // the still camera's own eye, out on its post beside the basket: what the quick dive sees the seabed through
+    camera.position.copy(G.quick.still).applyMatrix4(m.root.matrixWorld);
+    const a = G.quick.aim, dx = a.x - camera.position.x, dy = a.y - camera.position.y, dz = a.z - camera.position.z;
+    camera.quaternion.setFromEuler(_e.set(Math.atan2(dy, Math.hypot(dx, dz)) + G.peekPitch, -(Math.atan2(dx, -dz) + G.peekYaw), 0, 'YXZ'));
   } else {
     const az = G.orbitAz - s.yaw, d = G.orbitDist, el = orbitElevation(G.orbitEl, s.y, G.seabed.height(s.x, s.z), d);
     _v.set(Math.sin(az) * Math.cos(el) * d, Math.sin(el) * d + 0.3, Math.cos(az) * Math.cos(el) * d);
@@ -414,6 +506,7 @@ let last = performance.now(), fpsT = 0, fpsN = 0, fps = 0;
 const _Ed = [0, 0, 0], _Kd = [0, 0, 0], _col = { k: [0, 0, 0], c: [0, 0, 0] };
 
 let perfT = 0, perfN = 0, perfBase = null, perfLocked = false;
+let perfSkip = 0;      // frames not to judge the machine by: the one a photograph is taken in (the scene is drawn three or four times over), and the one after the picture changes size
 let lastDpr = window.devicePixelRatio;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -424,8 +517,10 @@ function frame(now) {
   fpsT += real; fpsN++;
   if (fpsT > 0.5) { fps = fpsN / fpsT; fpsT = 0; fpsN = 0; }
   // keep the picture smooth: trade a little sharpness when the machine cannot keep up
-  if (settings.quality === 'auto' && real < 0.1 && G.state === 'dive' && !G.paused && !params.has('debug')) {
-    perfT += real; perfN++;
+  // (a frame that stalled counts as a slow one, not as nothing: the machine below ten frames a second is the one
+  // that most needs this. Only a gap of a second or more, the tab coming back, is left out.)
+  if (settings.quality === 'auto' && real < 1 && G.state === 'dive' && !G.paused && !params.has('debug')) {
+    if (perfSkip > 0) perfSkip--; else { perfT += Math.min(real, 0.1); perfN++; }
     if (perfT >= 2) {
       const avg = perfT / perfN;
       perfT = 0; perfN = 0;
@@ -433,16 +528,17 @@ function frame(now) {
       if (!perfLocked) {
         if (avg > 1 / 42) {
           if (!perfBase) perfBase = { avg, from: sc };
-          if (sc > 0.5) sc = Math.max(0.5, sc - 0.12);
-          // At the floor and no faster than before: it is the display that is slow (a 30-frame cap, a
-          // power-saving mode), not the drawing. Give the sharpness back and leave it alone.
-          else if (avg > perfBase.avg * 0.9) { sc = perfBase.from; perfLocked = true; }
+          // Two steps down (or at the floor) and no faster than before: it is not the drawing that is slow but
+          // the display (a 30-frame cap, a power-saving mode) or the processor. Give the sharpness back and
+          // leave it alone, rather than walk all the way down first.
+          if ((perfBase.from - sc > PERF_STEP * 1.9 || sc <= 0.5) && avg > perfBase.avg * 0.92) { sc = perfBase.from; perfLocked = true; }
+          else if (sc > 0.5) sc = Math.max(0.5, sc - PERF_STEP);
         } else {
           perfBase = null;
           if (avg < 1 / 57 && sc < 1) sc = Math.min(1, sc + 0.06);
         }
       }
-      if (sc !== renderer.scale) { renderer.scale = sc; resize(); }
+      if (sc !== renderer.scale) { renderer.scale = sc; resize(); perfSkip = 2; }
     }
   }
   tick(Math.min(0.05, real));
@@ -461,7 +557,27 @@ function tick(dt) {
   let vented = 0;      // how much of a tankful of ballast air left in this tick
 
   if (G.paused) { input.fwd = input.side = input.vert = input.yaw = input.pump = 0; } else readInput();
-  if (!G.paused) {
+  if (!G.paused && G.quick) {
+    // the quick dive flies the sub itself: no forces, no keys, and the clock at its own pace
+    G.warp = 1;
+    const air = s.mbt;
+    G.quick.step(dt);
+    if (G.quick.fire) { G.quick.fire = false; G.shot = true; }      // a touch in the dark set the shutter going
+    if (s.events.length) { for (const e of s.events) onSubEvent(e); s.events.length = 0; }
+    vented = Math.max(0, air - s.mbt);
+    G.time += dt;
+    G.flow.y += G.quick.drag * dt;       // most of the fall is taken out of the snow's sight: see drop.js
+    // the eyes follow the animal; a drag of the thumb looks round it, and lets go
+    const ease = drag ? 0 : Math.min(1, dt * 2.2);
+    G.peekYaw -= G.peekYaw * ease; G.peekPitch -= G.peekPitch * ease;
+    G.lookYaw = G.quick.look.yaw + G.peekYaw; G.lookPitch = G.quick.look.pitch + G.peekPitch;
+    G.view = G.quick.cam; G.fade = G.quick.dip;
+    // and the lens: wide in a fall, closed down on a small animal
+    const lens = G.quick.view(baseFov);
+    if (Math.abs(lens - camera.fov) > 0.02) { camera.fov += (lens - camera.fov) * Math.min(1, dt * 3.4); camera.updateProjectionMatrix(); }
+    current(phys.depthOf(s), _cur);
+    G.flow.x += _cur[0] * dt; G.flow.z += _cur[1] * dt;
+  } else if (!G.paused) {
     G.warp = Math.min(G.warp, G.mission.maxWarp());
     const steps = G.warp;
     const air = s.mbt;
@@ -482,7 +598,11 @@ function tick(dt) {
   if (!G.paused) silt.update(dt * G.warp, s, groundAt, _cur);
   G.terrain.update(s.x, s.z, 4);
   _vel.set(s.vx, s.vy, s.vz);
-  if (!G.paused) G.life.update(dt * Math.min(G.warp, 4), camera.position, _vel, G.model._level);
+  if (!G.paused) {
+    G.life.update(dt * Math.min(G.warp, 4), camera.position, _vel, G.model._level);
+    // the thing on the seabed, like its animals, is not drawn from far above it
+    G.targets.group.visible = G.life.group.visible || camera.position.y - G.targetsTop < BED_IN_SIGHT;
+  }
 
   // water and light at the camera
   const depth = Math.max(0, -camera.position.y);
@@ -551,9 +671,11 @@ function tick(dt) {
   su.uCamPos.value.copy(camera.position);
   su.uPx.value = renderer.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
   su.uFlow.value.copy(G.flow);
+  su.uStreak.value = G.quick ? G.quick.streak : 0;
   _sp.copy(G.model.ball).applyMatrix4(G.model.root.matrixWorld);
   su.uHull.value.set(_sp.x, _sp.y, _sp.z, G.model.ballR);
   su.uDensity.value = 0.45 + 0.55 * Math.max(Math.max(0, 1 - depth / 120), Math.max(0, 1 - alt / 25));
+  if (G.quick) su.uDensity.value = Math.max(su.uDensity.value, Math.min(1, 0.45 + G.quick.streak));      // a fall is seen by what goes past
   // lamps off where the sun does not reach: the faster the sub moves, the more plankton it sets blinking
   const sparkAim = (G.model._level < 0.02 ? 1 : 0) * Math.min(1, Math.max(0, (depth - 120) / 150))
     * (0.15 + 0.85 * Math.min(1, Math.hypot(s.vx, s.vy, s.vz) / 0.5));
@@ -599,15 +721,24 @@ function tick(dt) {
     const ctx = { camera, lampLevel: G.model._level, warp: G.warp, view: G.view };
     if (G.shot) {
       G.shot = false;
-      const hit = G.mission.shoot(ctx);
+      const q = G.quick;
+      perfSkip = 2;
+      const hit = q ? q.shoot(ctx) : G.mission.shoot(ctx);
       if (hit !== undefined) {
         const thumb = hit ? takeStill(hit, frameView) : null;
-        if (thumb === false) G.mission.blocked(); else G.mission.record(hit, thumb);
-        G.flash = 1; audio.shutter();
+        const fresh = !!hit && !book.species[hit.id];
+        if (thumb === false) { if (q) q.shot(null); else G.mission.blocked(); }
+        else { G.mission.record(hit, thumb); if (q) q.shot(hit, thumb, fresh); }
+        G.flash = q && q.ownLight ? 0 : 1;      // no strobe for a picture taken by the animal's own light
+        audio.shutter();
       }
     }
     G.mission.update(dt, ctx);
-    hud.update(dt, { sub: s, heightAt: env.heightAt, waypoint: G.mission.waypoint(), warp: G.warp, bright: (renderer.meterLum || 0) * renderer.exposure });
+    // The quick dive has none of the instruments on the glass. All it wants of them is the range the sonar's ping
+    // comes back from, which one beam a frame keeps: the full panel was a sixteen-hundred-point survey of the
+    // seabed every frame, for a display nobody could see.
+    if (G.quick) hud.sonar.update(s, env.heightAt, 1);
+    else hud.update(dt, { sub: s, heightAt: env.heightAt, waypoint: G.mission.waypoint(), warp: G.warp, bright: (renderer.meterLum || 0) * renderer.exposure });
     audio.update({
       thrF: s.thrF, thrV: s.thrV, thrS: s.thrS, thrY: s.thrY, speed: Math.hypot(s.vx, s.vz), vy: s.vy, depth: phys.depthOf(s),
       sonarOn: s.sonarOn, sonarNearest: hud.sonar.nearest, powered: s.battery > 0, dt,
@@ -625,7 +756,11 @@ function tick(dt) {
 
 function resize() {
   renderer.resize(window.innerWidth, window.innerHeight);
-  camera.aspect = window.innerWidth / window.innerHeight;
+  const a = window.innerWidth / window.innerHeight;
+  camera.aspect = a;
+  // a tall window sees a narrow slot of water at the usual angle: open the view out for it
+  baseFov = a < 1 ? 62 + Math.min(1, (1 - a) / 0.55) * 12 : 62;
+  if (!G.quick) camera.fov = baseFov;      // (the quick dive works its own lens from this: see tick)
   camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
@@ -638,6 +773,13 @@ function press(code) {
   if (code === 'Escape') { setPaused(!G.paused); return; }
   if (G.paused) return;
   audio.start();
+  if (G.quick) {
+    // the quick dive's whole keyboard: down to the next meeting, the camera, the sound
+    if (code === 'Space' || code === 'ArrowDown' || code === 'Enter' || code === 'KeyS') G.quick.next();
+    else if (code === 'KeyP') { if (G.quick.tap()) G.shot = true; }
+    else if (code === 'KeyM') { settings.muted = !settings.muted; audio.setMuted(settings.muted); }
+    return;
+  }
   if (code === 'KeyL') { s.lights = (s.lights + 1) % 3; audio.switch(); }
   else if (code === 'KeyC') {
     G.view = G.view === 'pilot' ? 'chase' : 'pilot';
@@ -664,6 +806,7 @@ function press(code) {
   }
 }
 G.press = press;
+G.startQuick = (id) => startDive(quickSite(id), { quick: true });
 G.show = (id, dist = 2.5, scale) => {
   const f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
   return G.life.place(id, camera.position.x + f.x * dist, camera.position.y + f.y * dist, camera.position.z + f.z * dist, scale);
@@ -682,27 +825,79 @@ G.zoom = (fx = 0.5, fy = 0.5, k = 1) => {
   camera.updateProjectionMatrix();
 };
 
+let hasKeys = false;
 window.addEventListener('keydown', (e) => {
-  // a held Space must not go on to press whichever button a screen has just put the focus on
-  if (e.repeat) { if (e.code === 'Space') e.preventDefault(); return; }
+  // a held Space or Enter must not go on to press whichever button a screen has just put the focus on
+  if (e.repeat) { if (e.code === 'Space' || e.code === 'Enter') e.preventDefault(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (G.state === 'dive' && !G.paused && ['Space', 'Tab', 'BracketLeft', 'BracketRight'].includes(e.code)) e.preventDefault();
-  if (screens.open && screens.open !== 'pause') { if (e.code === 'Escape' && screens.open === 'logbook') screens.close(); return; }
+  // a touch screen that turns out to have real keys (a tablet with a keyboard) is shown the dives that need them
+  if (coarse && !hasKeys && e.isTrusted) { hasKeys = true; document.getElementById('chart').classList.add('has-keys'); }
+  // A key pressed on a button, a menu or a field belongs to it: it is not swallowed, and the sub is not flown with it.
+  const onControl = e.target instanceof Element && !!e.target.closest('button, select, input, a');
+  if (G.state === 'dive' && !G.paused && !onControl) {
+    // The long dive flies on Space, Tab and the brackets. The quick dive falls on Space and Enter and leaves Tab
+    // alone, since it has buttons on the glass to reach with it (Enter is taken so that the key which ends the
+    // dive does not also press the button the end card then puts the focus on). Once it has ended, every key is
+    // the page's again.
+    const mine = !G.quick ? ['Space', 'Tab', 'BracketLeft', 'BracketRight'] : G.quick.ended ? [] : ['Space', 'Enter'];
+    if (mine.includes(e.code)) e.preventDefault();
+  }
+  if (screens.open && screens.open !== 'pause') { if (e.code === 'Escape' && screens.open === 'logbook') shutBook(); return; }
+  if (onControl && (e.code === 'Space' || e.code === 'Enter')) return;
   keys.add(e.code);
   press(e.code);
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', () => keys.clear());
 
+// How much of the light a thumb stirs up in the water can be seen (0 to 1). The small things that flash when
+// the water is disturbed are there at every depth, but their light is far too faint for daylight, and all
+// but lost in the lamps.
+function stirred() {
+  const d = phys.depthOf(G.sub), dark = Math.min(1, Math.max(0, (d - 40) / 60));
+  return dark * (1 - 0.72 * Math.min(1, G.model._level));
+}
+
 let drag = null;
-canvas.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, moved: 0 }; canvas.setPointerCapture(e.pointerId); audio.start(); });
-canvas.addEventListener('pointerup', (e) => { if (e.button === 0 && drag && drag.moved < 5 && G.state === 'dive' && !G.paused) G.shot = true; drag = null; });
-canvas.addEventListener('pointercancel', () => { drag = null; });
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  // A second finger on the glass (a pinch, a palm) is not a swipe and not the camera: while it is down the first
+  // finger's touch counts for nothing either.
+  if (drag && e.pointerId !== drag.id) { drag.multi = true; return; }
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, x0: e.clientX, y0: e.clientY, t0: performance.now(), swiped: false, multi: false };
+  canvas.setPointerCapture(e.pointerId);
+  // touching the water takes the keys back from whichever button was last used
+  if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
+  audio.start();
+  if (G.quick && G.state === 'dive' && !G.paused) quickUi.stir(e.clientX, e.clientY, 0, 0, stirred());
+});
+canvas.addEventListener('pointerup', (e) => {
+  audio.start();      // a finger lifting is the first thing a phone's browser will start sound for
+  if (drag && e.pointerId !== drag.id) return;
+  if (e.button === 0 && drag && !drag.multi && G.state === 'dive' && !G.paused) {
+    // the quick dive: a short touch that went nowhere is the camera; one that travelled was a swipe or a look
+    if (G.quick) { if (!drag.swiped && drag.moved < 14 && performance.now() - drag.t0 < 700) { quickUi.ring(e.clientX, e.clientY); if (G.quick.tap()) G.shot = true; } }
+    else if (drag.moved < 5) G.shot = true;
+  }
+  drag = null;
+});
+canvas.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) drag = null; });
 canvas.addEventListener('pointermove', (e) => {
-  if (!drag) return;
+  if (!drag || e.pointerId !== drag.id || drag.multi) return;
   if (e.pointerType === 'mouse' && !(e.buttons & 1)) { drag = null; return; }      // the button came up somewhere we did not see
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
+  if (G.quick) {
+    if (G.state === 'dive' && !G.paused) quickUi.stir(e.clientX, e.clientY, dx, dy, stirred());
+    // a thumb pushed up the glass: down to the next meeting, as soon as it is plainly a swipe
+    const up = drag.y0 - e.clientY, across = Math.abs(e.clientX - drag.x0);
+    if (!drag.swiped && up > 44 && up > across * 1.3 && G.state === 'dive' && !G.paused) { drag.swiped = true; G.quick.next(); }
+    if (!drag.swiped) {
+      G.peekYaw = Math.max(-0.55, Math.min(0.55, G.peekYaw + dx * 0.003));
+      G.peekPitch = Math.max(-0.4, Math.min(0.4, G.peekPitch - dy * 0.003));
+    }
+    return;
+  }
   if (G.view === 'pilot') {
     G.lookYaw = Math.max(-2.0, Math.min(2.0, G.lookYaw + dx * 0.004));
     G.lookPitch = Math.max(-1.1, Math.min(1.1, G.lookPitch - dy * 0.004));
@@ -711,8 +906,19 @@ canvas.addEventListener('pointermove', (e) => {
     G.orbitEl = Math.max(-1.2, Math.min(1.3, G.orbitEl + dy * 0.005));
   }
 });
+let wheelT = -1e9, wheelSum = 0, wheelFell = false;
 canvas.addEventListener('wheel', (e) => {
-  if (G.view !== 'pilot') G.orbitDist = Math.max(4, Math.min(30, G.orbitDist * (1 + Math.sign(e.deltaY) * 0.1)));
+  if (G.quick) {
+    // A scroll down is a swipe up: one fall for one gesture of the wheel or the pad, however many events it sends
+    // and however long it coasts (a pad goes on sending them for a second after the fingers have left it, longer
+    // than a short fall takes). A gesture is over when the wheel has been quiet for a quarter of a second.
+    const now = performance.now(), dy = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 400 : 1);      // (some browsers count in lines or pages)
+    if (dy > 0) {
+      if (now - wheelT > 250) { wheelSum = 0; wheelFell = false; }
+      wheelT = now; wheelSum += dy;
+      if (!wheelFell && wheelSum > 24 && G.state === 'dive' && !G.paused) { wheelFell = true; audio.start(); G.quick.next(); }
+    }
+  } else if (G.view !== 'pilot') G.orbitDist = Math.max(4, Math.min(30, G.orbitDist * (1 + Math.sign(e.deltaY) * 0.1)));
   e.preventDefault();
 }, { passive: false });
 

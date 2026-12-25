@@ -256,7 +256,7 @@ void main() {
 }`;
 const JELLY_FRAG = /* glsl */ `
 precision highp float;
-uniform float uTime, uOpacity, uGlow, uPhase, uExpose;
+uniform float uTime, uOpacity, uGlow, uGlowBody, uPhase, uExpose;
 uniform vec3 uGlowCol, uHollow;
 varying vec3 vWorld, vNrm, vCol, vLocal, vEyeL, vRest, vVeil;
 varying float vViewZ, vKind, vBeat, vRow, vThin;
@@ -384,9 +384,15 @@ void main() {
     a = clamp((0.3 * veil + 0.5 * stuck) * along, 0.0, 0.9);
   }
   float own = uGlow * (0.25 + fres);
-  if (vKind > 1.5 && vKind < 2.5) own += 0.5 * (0.6 + 0.4 * vBeat);      // light organs that are always lit
+  bool organ = vKind > 1.5 && vKind < 2.5;
+  if (organ) own += 0.5 * (0.6 + 0.4 * vBeat);      // light organs that are always lit
   vec3 glow = uGlowCol * own;
-  glow /= 1.0 + 0.6 * max(glow.r, max(glow.g, glow.b)) * uExpose;      // its own light stays blue, never white
+  float lit = max(glow.r, max(glow.g, glow.b)) * uExpose;
+  glow /= 1.0 + 0.6 * lit;      // its own light stays blue, never white
+  // Held down that hard, an animal alight would be one flat patch of blue. Light made in a skin is seen
+  // brightest where the eye looks along the skin, at the rim. And an animal whose light is in a few
+  // organs (uGlowBody under 1) shows the rest of itself only by what they throw on it.
+  if (!organ) glow *= mix(1.0, 0.16 + 0.84 * fres, lit / (lit + 3.0)) * uGlowBody;
   col += glow;
   col *= exp(-uExt * dist);
   // Whatever of the water behind it this hides, it hides the far part of: the glow of the water in front
@@ -402,7 +408,7 @@ function jellyMaterial(opts) {
     uniforms: {
       ...lampUniforms(), ...depthUniforms(), ...veilUniforms(), uTime: W.uTime, uExpose: W.uExpose,
       uPhase: { value: opts.phase || 0 }, uPulse: { value: opts.pulse ?? 2 }, uSway: { value: opts.sway ?? 0.05 },
-      uOpacity: { value: opts.opacity ?? 0.5 }, uGlow: { value: 0 }, uGlowCol: { value: new THREE.Vector3(0.05, 0.35, 1.0).multiplyScalar(opts.glow ?? 0.02) },
+      uOpacity: { value: opts.opacity ?? 0.5 }, uGlow: { value: 0 }, uGlowBody: { value: opts.body ?? 1 }, uGlowCol: { value: new THREE.Vector3(0.05, 0.35, 1.0).multiplyScalar(opts.glow ?? 0.02) },
       uHollow: { value: new THREE.Vector3(...(opts.hollow || [0, 0, 0])) },
       uFlap: { value: new THREE.Vector2(...(opts.flap || [0, 0])) },
     },
@@ -424,6 +430,10 @@ export const MIDWATER = {
   comb: [250, 1500, 2.0], vampire: [600, 900, 0.5], atolla: [500, 3300, 1.2], helmet: [350, 3300, 1.0],
 };
 export const LAMPFISH_LAYER = [700, 1000];      // the shoal's daytime layer, m
+// Higher above the seabed than this, nothing that lives on it can be seen (the farthest any of it shows is 60 m,
+// and the lamps throw 45), so it is not drawn. Drawn all the way down, it was most of every frame of the descent:
+// several hundred animals of a thousand corners each, four times over once the lamps and their shadows are on.
+export const BED_IN_SIGHT = 80;
 export const RATTAIL = { deeperThan: 200, within: 30 };      // rattails: below this depth (m), this close to the bottom (m)
 
 // ---- what holds on to bare rock --------------------------------------------------------------
@@ -489,6 +499,9 @@ export class Life {
     this.chunks = new Map();       // chunk key -> [{ id, x, y, z, r, m: Matrix4, tint }]
     this.swimmers = [];
     this.jellyGeo = {};
+    this.keeper = null;      // see ready()
+    this.fresh = 3;          // frames the seabed's animals are drawn whatever the height, so the card has them before the dive is seen
+    this.top = -Infinity;
     this.roamers = [];
     this.roamMat = fleshMaterial({ fish: 0.62, side: THREE.DoubleSide });
     this.roamGeo = C.rattail();
@@ -567,12 +580,14 @@ export class Life {
   rebuild(px, pz) {
     this._bx = px; this._bz = pz; this.dirty = false;
     const counts = this.benthic.map(() => 0);
+    this.top = -Infinity;      // the highest of the animals in range: see update()
     for (const list of this.chunks.values()) for (const it of list) {
       const b = this.benthic[it.di];
       const dx = it.x - px, dz = it.z - pz, see = b.def.see + 3;
       if (dx * dx + dz * dz > see * see) continue;
       const i = counts[it.di];
       if (i >= b.def.cap) continue;
+      if (it.y > this.top) this.top = it.y;
       b.mesh.setMatrixAt(i, it.m);
       b.mesh.setColorAt(i, _col.set(it.tint));
       counts[it.di] = i + 1;
@@ -594,11 +609,25 @@ export class Life {
       comb: { make: C.combJelly, pulse: 0.8, sway: 0, opacity: 0.6, scale: [0.6, 1.05], glow: 0, speed: 0.02, r: 0.2 },
       helmet: { make: C.helmetJelly, pulse: 1.5, sway: 0.03, opacity: 0.75, scale: [0.7, 1.4], glow: 0.08, speed: 0.04, r: 0.3 },
       atolla: { make: C.atolla, pulse: 2.4, sway: 0.06, opacity: 0.8, scale: [0.8, 1.1], glow: 0.1, speed: 0.04, r: 0.25 },
-      vampire: { make: C.vampireSquid, pulse: 0.9, sway: 0.03, opacity: 0.94, scale: [0.75, 1.05], glow: 0.05, speed: 0.03, r: 0.3, drop: 0.52, hollow: [C.VAMPIRE.armY, C.VAMPIRE.armR, 0.9], flap: [0.55, 2.4] },
+      vampire: { make: C.vampireSquid, pulse: 0.9, sway: 0.03, opacity: 0.94, scale: [0.75, 1.05], glow: 0.05, body: 0.2, speed: 0.03, r: 0.3, drop: 0.52, hollow: [C.VAMPIRE.armY, C.VAMPIRE.armR, 0.9], flap: [0.55, 2.4] },
     };
     const d = defs[id];
     if (!this.jellyGeo[id]) this.jellyGeo[id] = d.make();
     return { d, geo: this.jellyGeo[id] };
+  }
+
+  // Get ready, before the dive is seen, for animals it is going to meet: their shapes are built now, not in the
+  // middle of a fall. One is also kept in the scene, never shown, so that the program which draws every one of
+  // them can be compiled with the rest (render.js warm) and is never thrown away: three.js deletes a program
+  // when the last material using it goes, which every long fall would do, and the next animal would wait on
+  // its being built again.
+  ready(ids) {
+    for (const id of ids) this.jelly(id);
+    if (this.keeper || !ids.length) return;
+    const { d, geo } = this.jelly(ids[0]);
+    this.keeper = new THREE.Mesh(geo, jellyMaterial({ pulse: d.pulse, sway: d.sway, opacity: d.opacity, glow: d.glow, body: d.body, hollow: d.hollow, flap: d.flap }));
+    this.keeper.visible = false; this.keeper.frustumCulled = false;
+    this.postScene.add(this.keeper);
   }
 
   // What should be around at this depth: [id, relative weight].
@@ -611,7 +640,7 @@ export class Life {
   // Put one midwater animal at a point, holding still. Used to check the models up close.
   place(id, x, y, z, scale) {
     const { d, geo } = this.jelly(id);
-    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: 0, pulse: d.pulse, sway: d.sway, opacity: d.opacity, glow: d.glow, hollow: d.hollow, flap: d.flap }));
+    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: 0, pulse: d.pulse, sway: d.sway, opacity: d.opacity, glow: d.glow, body: d.body, hollow: d.hollow, flap: d.flap }));
     const sc = scale || (d.scale[0] + d.scale[1]) / 2;
     mesh.scale.setScalar(sc);
     mesh.position.set(x, y, z);
@@ -629,8 +658,11 @@ export class Life {
     let total = 0; for (const x of w) total += x[1];
     let pick = r() * total, id = w[0][0];
     for (const x of w) { pick -= x[1]; if (pick <= 0) { id = x[0]; break; } }
+    // A kind whose shape is not made yet is not made while the sub is moving fast: building one takes long enough
+    // to stall a frame, which in a fall is seen and at rest is not. (It will be picked again.)
+    if (!this.jellyGeo[id] && vel.x * vel.x + vel.y * vel.y + vel.z * vel.z > 9) return;
     const { d, geo } = this.jelly(id);
-    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: r() * 6.28, pulse: d.pulse * (0.8 + r() * 0.4), sway: d.sway, opacity: d.opacity, glow: d.glow, hollow: d.hollow, flap: d.flap }));
+    const mesh = new THREE.Mesh(geo, jellyMaterial({ phase: r() * 6.28, pulse: d.pulse * (0.8 + r() * 0.4), sway: d.sway, opacity: d.opacity, glow: d.glow, body: d.body, hollow: d.hollow, flap: d.flap }));
     const sc = d.scale[0] + (d.scale[1] - d.scale[0]) * r();
     mesh.scale.setScalar(sc);
     // Appear ahead of where the sub is going, far enough out to be unseen. The ring is thrown forward by
@@ -659,6 +691,13 @@ export class Life {
   update(dt, cam, subVel, lampLevel) {
     const mx = cam.x - this._bx, mz = cam.z - this._bz;
     if (this.dirty || !(mx * mx + mz * mz < 6)) this.rebuild(cam.x, cam.z);
+    // (measured from the highest animal within range, not from the ground under the sub: beside a cliff the ground
+    // below can be a long way down while the face, and what grows on it, is level with the window)
+    this.group.visible = this.fresh > 0 || cam.y - this.top < BED_IN_SIGHT;
+    // the kept animal is drawn for those first frames too, somewhere nothing can see it: a program is only
+    // finished by the card when something is first drawn with it
+    if (this.keeper) { this.keeper.visible = this.fresh > 0; if (this.fresh > 0) this.keeper.position.set(cam.x, cam.y + 4000, cam.z); }
+    if (this.fresh > 0) this.fresh--;
     // midwater population
     this.spawnT -= dt;
     const depth = -cam.y;
@@ -670,7 +709,7 @@ export class Life {
       m.position.addScaledVector(s.dir, s.speed * pulse * dt);
       const d = m.position.distanceTo(cam);
       // startled animals flash when the sub comes close in the dark
-      if (d < 4.5 && lampLevel < 0.05 && s.def.glow > 0 && s.flash <= 0 && this._r() < dt * 0.9) s.flash = 1;
+      if (d < 4.5 && lampLevel < 0.05 && s.def.glow > 0 && s.flash <= 0 && !s.calm && this._r() < dt * 0.9) s.flash = 1;
       s.flash = Math.max(0, s.flash - dt * 0.7);
       m.material.uniforms.uGlow.value = s.flash > 0 ? Math.pow(Math.sin(s.flash * 9) * 0.5 + 0.5, 2) * s.flash * 14 : 0;
       if (d > 48) { this.postScene.remove(m); m.material.dispose(); this.swimmers.splice(i, 1); }
@@ -767,6 +806,7 @@ export class Life {
     this.scene.remove(this.group);
     for (const b of this.benthic) { b.mesh.geometry.dispose(); b.mesh.material.dispose(); b.mesh.dispose(); }
     for (const s of this.swimmers) { this.postScene.remove(s.mesh); s.mesh.material.dispose(); }
+    if (this.keeper) { this.postScene.remove(this.keeper); this.keeper.material.dispose(); this.keeper = null; }
     for (const f of this.roamers) this.scene.remove(f.mesh);
     if (this.school) { this.scene.remove(this.school.mesh); this.school.mesh.dispose(); }
     for (const k in this.jellyGeo) this.jellyGeo[k].dispose();

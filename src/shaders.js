@@ -404,6 +404,7 @@ uniform float uPx;
 uniform float uDensity;
 uniform float uSpark;
 uniform float uExpose;
+uniform float uStreak;   // 0..1: how fast the water is going by (the quick dive's falls)
 uniform vec3 uFlow;
 uniform vec4 uHull;      // the pressure sphere: its centre, and its radius
 varying vec3 vCol;
@@ -442,9 +443,23 @@ void main() {
   float shows = smoothstep(2.0, 4.5, truePx * sqrt(longest)) * (1.0 - blur) * (1.0 - step(0.001, spark));
   float stretch = 1.0 + (longest - 1.0) * turned * shows;
   float lean = aSeed.z * 6.2832 + uTime * (fract(w * 17.3 + aSeed.x * 5.1) - 0.5) * 0.6;
-  vShape = vec4(cos(lean), sin(lean), stretch, fract(w * 29.3 + aSeed.z * 7.7));
+  vec2 along = vec2(cos(lean), sin(lean));
   float drawPx = clamp(truePx * sqrt(stretch) + blur * 16.0, 1.4, 54.0);
   float energy = (truePx * truePx * stretch) / (drawPx * drawPx);
+  // Falling fast, the eye cannot hold a flake still: each is drawn out up the glass, along the way the
+  // water goes by, by as far as it travels in the instant the eye takes it in. The same light is spread
+  // along the streak, so a streak is dimmer than the speck it was.
+  float run = uStreak * min(uPx * 0.11 / max(-mv.z, 0.35), 130.0);
+  if (run > 0.5) {
+    float wide = drawPx / stretch, reach = drawPx + run;
+    float k = smoothstep(0.5, 6.0, run);
+    along = normalize(mix(along, vec2(0.0, 1.0), k));
+    energy *= pow(drawPx / reach, 0.5);      // (an eye follows a moving point a little: it keeps more than its share)
+    stretch = reach / wide;
+    drawPx = reach;
+    shows *= 1.0 - k;
+  }
+  vShape = vec4(along, stretch, fract(w * 29.3 + aSeed.z * 7.7));
   drawPx *= 1.0 + 0.3 * shows;          // room for a ragged outline, which only ever cuts in
   vec3 e = lampE(p) + uAmbE * 0.35;
   float fadeEdge = smoothstep(uBox * 0.5, uBox * 0.38, d);

@@ -13,8 +13,8 @@ const SEAS = [['Monterey Bay', -121.945, 36.872, 25, 0, 7], ['Monterey Canyon', 
 const CENTRE = { lon: -122.175, lat: 36.725 };
 
 export class Chart {
-  constructor(root, grid, { sites, book, onDive, onLogbook }) {
-    Object.assign(this, { root, grid, sites, book, onDive, onLogbook });
+  constructor(root, grid, { sites, book, onDive, onQuick, onLogbook }) {
+    Object.assign(this, { root, grid, sites, book, onDive, onQuick, onLogbook });
     this.selected = sites[sites.length - 1];
     root.innerHTML = '';
     this.map = el('div', 'map');
@@ -43,7 +43,7 @@ export class Chart {
     this.logBtn.type = 'button';
     this.logBtn.addEventListener('click', () => this.onLogbook());
     // shown only where there is no mouse or keyboard to fly with (see the stylesheet)
-    foot.append(el('p', 'touch-note', 'Otter is flown from a keyboard. On a phone or tablet you can read the chart and the logbook; to dive, open this page on a computer.'));
+    foot.append(el('p', 'touch-note', 'The quick dive is made for a thumb. The full dive is flown from a keyboard: open this page on a computer for that one.'));
     foot.append(this.logBtn, el('div', 'credit', 'Soundings in metres, from NOAA National Centers for Environmental Information. Not to be used for navigation.'));
     car.append(foot);
     root.append(car, this.map);
@@ -75,11 +75,18 @@ export class Chart {
     b.append(el('p', '', s.brief));
     const go = el('div', 'go');
     const mins = Math.round(s.targetDepth / 34);
-    const full = el('button', 'btn', 'Dive from the surface');
+    if (this.onQuick) {
+      const fast = el('button', 'btn', 'Quick dive');
+      fast.type = 'button';
+      fast.append(el('small', '', 'About two minutes. Swipe to fall from animal to animal, tap to photograph them.'));
+      fast.addEventListener('click', () => this.onQuick(s));
+      go.append(fast);
+    }
+    const full = el('button', 'btn quiet keys-only', 'Dive from the surface');
     full.type = 'button';
     full.append(el('small', '', `The whole descent: about ${mins} minutes, or a couple with the clock run fast.`));
     full.addEventListener('click', () => this.onDive(s, false));
-    const quick = el('button', 'btn quiet', 'Start near the bottom');
+    const quick = el('button', 'btn quiet keys-only', 'Start near the bottom');
     quick.type = 'button';
     quick.append(el('small', '', 'Skip the descent and begin just above the seabed.'));
     quick.addEventListener('click', () => this.onDive(s, true));

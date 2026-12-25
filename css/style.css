@@ -25,7 +25,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: var(--foam); font-family: var(--inst); -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; }
-#view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; cursor: crosshair; }
+#view { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; touch-action: none; cursor: crosshair; }
 #debug { position: fixed; left: 64px; bottom: 228px; margin: 0; color: #9fd; font: 11px/1.35 var(--mono); pointer-events: none; white-space: pre; z-index: 9; }
 .noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 
@@ -132,12 +132,15 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
 .pips i.gap { border: 0; width: 4px; }
 
 /* -------------------------------------------------------------------- chart ------------ */
-#chart { position: fixed; inset: 0; z-index: 20; background: var(--paper); color: var(--chart-ink); overflow: hidden; display: grid; grid-template-columns: minmax(340px, 30vw) 1fr; }
+#chart { position: fixed; inset: 0; z-index: 20; background: var(--paper); color: var(--chart-ink); overflow: hidden; display: grid; grid-template-columns: minmax(340px, 30vw) 1fr; padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 #chart[hidden] { display: none; }
 .map { position: relative; margin: 14px 14px 14px 0; outline: 1px solid var(--chart-ink); outline-offset: 3px; border: 1px solid var(--chart-ink); overflow: hidden; min-height: 0; }
 .map canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .touch-note { display: none; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--chart-ink); font: 14px/1.45 var(--serif); }
-@media (hover: none) and (pointer: coarse) { .touch-note { display: block; } }
+/* nothing to fly the full dive with: its two buttons go, the quick dive stays */
+/* (a touch screen that turns out to have real keys, a tablet with a keyboard, gets the dives that need them back:
+   main.js marks the chart at the first key press) */
+@media (hover: none) and (pointer: coarse) { .touch-note { display: block; } #chart:not(.has-keys) .keys-only { display: none; } }
 /* a tall window must not crop the chart east to west: the two outer dive sites would fall off it */
 @media (min-width: 761px) { .map { align-self: center; height: min(calc(100vh - 28px), calc((100vw - max(340px, 30vw) - 14px) / 0.9)); } }
 .site-mark { position: absolute; width: 0; height: 0; pointer-events: auto; }
@@ -171,7 +174,8 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
 .chart-foot button:focus-visible { outline: 2px solid var(--magenta); outline-offset: 3px; }
 
 /* ------------------------------------------------------------- pause, report, logbook --- */
-#overlay { position: fixed; inset: 0; z-index: 30; background: rgba(1, 7, 9, 0.84); display: grid; place-items: center; overflow: auto; padding: 24px; }
+/* (the page runs to the edges of a phone's screen, under its notch and home bar: what is read is kept clear of them) */
+#overlay { position: fixed; inset: 0; z-index: 30; background: rgba(1, 7, 9, 0.84); display: grid; place-items: center; overflow: auto; padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
 #overlay[hidden] { display: none; }
 #overlay.paper { background: var(--paper); color: var(--chart-ink); place-items: start center; }
 .sheet { width: min(760px, 100%); }
@@ -293,6 +297,129 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
 @media (max-height: 640px) and (min-width: 984px) {
   .toast { display: block; width: 270px; }
 }
+/* ------------------------------------------------------------------ the quick dive ------ */
+/* One thumb's worth of glass: how deep, how far to go, what this is, and the print out of the camera.
+   The layer takes no touches itself, so a swipe anywhere reaches the water behind it; only its buttons do. */
+#quick { position: fixed; inset: 0; z-index: 6; pointer-events: none; user-select: none; -webkit-user-select: none; color: #eafaf6;
+  --pad-t: max(14px, env(safe-area-inset-top)); --pad-b: max(18px, env(safe-area-inset-bottom)); --pad-l: max(16px, env(safe-area-inset-left)); --pad-r: max(16px, env(safe-area-inset-right)); }
+#quick[hidden] { display: none; }
+#quick::before, #quick::after { content: ""; position: absolute; left: 0; right: 0; pointer-events: none; }
+#quick::before { top: 0; height: 26%; background: linear-gradient(to bottom, rgba(1, 7, 9, 0.62), rgba(1, 7, 9, 0)); }
+#quick::after { bottom: 0; height: 46%; background: linear-gradient(to top, rgba(1, 7, 9, 0.78), rgba(1, 7, 9, 0.32) 55%, rgba(1, 7, 9, 0)); }
+#quick > * { position: absolute; z-index: 1; }
+.q-wake { inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.q-wake[hidden] { display: none; }
+/* the logbook opened over a dive: its way back stays in reach at the top of the page */
+.btn.book-back { position: sticky; top: 8px; z-index: 2; width: max-content; margin: 0 0 6px auto; background: var(--paper); }
+
+.q-top { left: var(--pad-l); top: var(--pad-t); }
+.q-depth { display: flex; align-items: baseline; font: 700 clamp(40px, 12.5vw, 60px)/1 var(--mono); color: var(--amber); letter-spacing: -0.02em; text-shadow: 0 0 18px rgba(245, 184, 90, 0.28); }
+.q-wheel { display: inline-block; width: 1ch; height: 1em; overflow: hidden; }
+.q-strip { display: block; width: 1ch; word-break: break-all; line-height: 1; will-change: transform; }
+.q-wheel.lead, .q-comma.lead { display: none; }
+.q-comma { margin: 0 -0.08em; }
+.q-unit { margin-left: 0.22em; font: 400 0.42em/1 var(--mono); color: var(--amber-dim); letter-spacing: 0; }
+#quick.falling .q-wheel:nth-last-of-type(-n+3) .q-strip { filter: blur(1.4px); }
+.q-zone { margin-top: 6px; font: italic 16px/1.2 var(--serif); color: var(--foam-dim); letter-spacing: 0.01em; }
+
+.q-side { right: var(--pad-r); top: var(--pad-t); display: flex; align-items: center; gap: 6px; }
+.q-side button { pointer-events: auto; min-width: 44px; height: 44px; border: 1px solid rgba(180, 236, 226, 0.34); background: rgba(2, 8, 10, 0.4); cursor: pointer; border-radius: 0; -webkit-tap-highlight-color: transparent; }
+.q-side button:focus-visible, .q-end button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.q-count { padding: 0 12px; font: 13px/1 var(--mono); color: var(--foam-dim); white-space: nowrap; }
+.q-count b { font-weight: 700; color: var(--foam); }
+.q-count.pop { animation: q-pop 0.7s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.q-count.pop b { color: var(--amber); }
+@keyframes q-pop { 0% { transform: scale(1); } 30% { transform: scale(1.22); border-color: var(--amber); } 100% { transform: scale(1); } }
+.q-pause { display: grid; grid-auto-flow: column; place-content: center; gap: 5px; padding: 0; }
+.q-pause i { width: 4px; height: 15px; background: var(--foam); }
+
+/* how far down the dive goes, and what waits on the way: a mark for every meeting */
+.q-rail { right: calc(var(--pad-r) + 2px); top: calc(var(--pad-t) + 78px); bottom: calc(var(--pad-b) + 150px); width: 2px; background: rgba(180, 236, 226, 0.22); }
+.q-rail::after { content: ""; position: absolute; left: -9px; right: -1px; bottom: -2px; height: 2px; background: var(--foam-dim); }
+.q-mark { position: absolute; right: 0; width: 9px; height: 2px; margin-top: -1px; background: rgba(180, 236, 226, 0.5); }
+.q-mark.past { background: rgba(180, 236, 226, 0.28); }
+.q-mark.shot { width: 9px; height: 9px; margin-top: -4px; right: -3px; border-radius: 50%; background: var(--amber); }
+.q-mark.now { box-shadow: 0 0 0 3px rgba(245, 184, 90, 0.25); }
+.q-mark.bed { background: rgba(180, 236, 226, 0.75); }
+.q-mark.bed.shot { background: var(--amber); }
+.q-here { position: absolute; right: -4px; width: 22px; height: 2px; margin-top: -1px; background: var(--amber); box-shadow: 0 0 10px rgba(245, 184, 90, 0.8); }
+
+.q-banner { left: 0; right: 0; top: 31%; text-align: center; font: italic clamp(30px, 9vw, 54px)/1.05 var(--serif); color: #f4fffb; letter-spacing: 0.01em; text-shadow: 0 2px 26px rgba(1, 7, 9, 0.9); opacity: 0; transform: translateY(10px); transition: opacity 0.5s ease, transform 0.5s ease; }
+.q-banner.on { opacity: 1; transform: none; transition-duration: 0.22s; }
+
+/* what the sub has stopped at: its name where the thumb is not */
+.q-cap { left: var(--pad-l); right: calc(var(--pad-r) + 34px); bottom: calc(var(--pad-b) + 58px); max-width: 30em; opacity: 0; transform: translateY(14px); transition: opacity 0.28s ease, transform 0.28s ease; }
+.q-cap.in { opacity: 1; transform: none; transition-duration: 0.36s; }
+.q-cap h2 { margin: 0; font: italic 400 clamp(27px, 7.6vw, 40px)/1.08 var(--serif); color: #f4fffb; text-shadow: 0 1px 14px rgba(1, 7, 9, 0.8); }
+.q-cap .q-latin { margin-top: 5px; font: 12px/1.3 var(--mono); color: var(--foam-dim); }
+.q-cap p { margin: 10px 0 0; font: 15px/1.45 var(--inst); color: #d6efe9; text-shadow: 0 1px 8px rgba(1, 7, 9, 0.9); }
+.q-fresh { display: inline-block; margin-bottom: 8px; padding: 4px 7px 3px; font: 700 11px/1 var(--mono); color: var(--ink); background: var(--amber); }
+
+.q-hint { left: 0; right: 0; bottom: var(--pad-b); display: flex; flex-direction: column; align-items: center; gap: 7px; font: 12px/1 var(--mono); color: var(--foam); opacity: 0; transition: opacity 0.4s ease; }
+.q-hint.on { opacity: 0.92; }
+.q-up { width: 13px; height: 13px; border-left: 2px solid var(--foam); border-top: 2px solid var(--foam); transform: rotate(45deg); animation: q-up 1.3s ease-in-out infinite; }
+.q-tap { width: 16px; height: 16px; border: 2px solid var(--foam); border-radius: 50%; animation: q-tap 1.3s ease-out infinite; }
+@keyframes q-up { 0%, 100% { transform: translateY(5px) rotate(45deg); opacity: 0.5; } 50% { transform: translateY(-3px) rotate(45deg); opacity: 1; } }
+@keyframes q-tap { 0% { transform: scale(0.7); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
+
+/* the print out of the still camera: it lands, is read, and goes up to the logbook count */
+.q-card { right: calc(var(--pad-r) + 26px); top: calc(var(--pad-t) + 78px); width: min(46vw, 230px); padding: 7px 7px 10px; background: var(--paper); color: var(--chart-ink); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55); opacity: 0; transform: translate(0, 30px) scale(1.12) rotate(0deg); transform-origin: 100% 0; transition: opacity 0.22s ease, transform 0.34s cubic-bezier(0.2, 1.4, 0.4, 1); }
+.q-card.in { opacity: 1; transform: rotate(var(--tilt, -2deg)); }
+.q-card.in.gone { opacity: 0; transform: translate(8px, -80px) scale(0.18) rotate(8deg); transition: opacity 0.3s ease 0.1s, transform 0.42s cubic-bezier(0.5, 0, 0.9, 0.4); }
+.q-card img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #06161a; }
+.q-card h3 { margin: 4px 2px 0; font: italic 400 16px/1.15 var(--serif); color: #152a35; }
+.q-card .q-latin { margin: 2px 2px 0; font: 10px/1.3 var(--mono); color: #4b5f67; }
+.q-stamp { margin: 8px 2px 0; font: 700 10px/1 var(--mono); color: #4b5f67; }
+.q-card.fresh .q-stamp { color: var(--magenta); }
+.q-card.miss { width: auto; right: 50%; top: 46%; transform: translate(50%, 10px); padding: 9px 13px; background: rgba(2, 8, 10, 0.72); color: var(--foam); border: 1px solid rgba(180, 236, 226, 0.3); box-shadow: none; }
+.q-card.miss.in { transform: translate(50%, 0); }
+.q-card.miss.in.gone { transform: translate(50%, 0); }
+.q-card.miss p { margin: 0; font: 13px/1.2 var(--mono); white-space: nowrap; }
+
+#quick.ended .q-rail, #quick.ended .q-cap, #quick.ended .q-hint, #quick.ended .q-pause { visibility: hidden; }
+
+/* the dive is over: a sheet of the same paper as the chart */
+.q-end { inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; justify-items: center; pointer-events: auto; background: rgba(1, 7, 9, 0.5); overflow-y: auto; }
+.q-end[hidden] { display: none; }
+.q-sheet { min-width: 0; width: min(100%, 520px); padding: 22px max(20px, env(safe-area-inset-right)) calc(var(--pad-b) + 4px) max(20px, env(safe-area-inset-left)); background: var(--paper); color: var(--chart-ink); transform: translateY(40px); opacity: 0; transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.2, 1), opacity 0.3s ease; }
+.q-sheet.in { transform: none; opacity: 1; }
+.q-kicker { font: 11px/1 var(--mono); color: var(--magenta); }
+.q-sheet h2 { margin: 8px 0 0; font: italic 400 clamp(28px, 8vw, 38px)/1.08 var(--serif); color: #152a35; }
+.q-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; padding: 12px 0; border-top: 1px solid #23323a; border-bottom: 1px solid #23323a; }
+.q-stat b { display: block; font: 700 clamp(20px, 6.2vw, 26px)/1 var(--mono); color: #152a35; white-space: nowrap; }
+.q-stat span { display: block; margin-top: 5px; font: 11px/1.2 var(--mono); color: #4b5f67; }
+.q-strip-row { display: flex; gap: 10px; margin: 14px -20px 0; padding: 2px 20px 6px; overflow-x: auto; scrollbar-width: none; }
+.q-strip-row::-webkit-scrollbar { display: none; }
+.q-strip-row figure { flex: 0 0 132px; margin: 0; }
+.q-strip-row img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #06161a; border: 1px solid #23323a; }
+.q-strip-row figcaption { margin-top: 5px; font: italic 13px/1.2 var(--serif); color: #23323a; }
+.q-none { margin: 14px 0 0; font: 14px/1.5 var(--inst); color: #33474f; }
+.q-book { height: 6px; margin-top: 14px; border: 1px solid #23323a; }
+.q-book i { display: block; height: 100%; background: var(--magenta); transition: width 0.9s ease 0.3s; }
+.q-bookline { display: block; margin-top: 2px; padding: 8px 0; border: 0; background: none; font: 12px/1.3 var(--mono); color: #152a35; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.q-lines { display: flex; justify-content: space-between; gap: 14px; }
+.q-go { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; min-height: 54px; margin-top: 8px; padding: 14px 16px; border: 1px solid #152a35; background: #152a35; color: #f7f6ee; font: 700 16px/1.2 var(--inst); text-align: left; cursor: pointer; border-radius: 0; }
+.q-go small { font: 400 13px/1 var(--mono); opacity: 0.8; white-space: nowrap; }
+.q-go:active { transform: translateY(1px); }
+.q-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.q-quiet { min-height: 44px; padding: 10px 12px; border: 1px solid #152a35; background: transparent; color: #152a35; font: 700 13px/1.2 var(--inst); cursor: pointer; border-radius: 0; }
+
+/* a wide window: the caption keeps to the left, the print to the right, and the sheet becomes a card */
+@media (min-width: 760px) {
+  .q-cap { bottom: calc(var(--pad-b) + 40px); max-width: 26em; }
+  .q-card { right: calc(var(--pad-r) + 56px); width: 270px; }
+  .q-end { align-items: center; }
+  .q-sheet { padding: 28px 30px 24px; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6); }
+  .q-strip-row { margin: 14px -30px 0; padding: 2px 30px 6px; }
+}
+@media (max-height: 520px) {
+  .q-cap p { display: none; }
+  .q-rail { bottom: calc(var(--pad-b) + 60px); }
+}
 @media (prefers-reduced-motion: reduce) {
   * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #quick.falling .q-strip { filter: none !important; }
+  .q-up, .q-tap { animation: none; }
 }

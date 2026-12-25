@@ -21,7 +21,7 @@ export function createSnow(count = 30000, box = 11, seed = 7) {
       ...lampUniforms(), ...depthUniforms(),
       uCamPos: { value: new THREE.Vector3() }, uBox: { value: box }, uTime: W.uTime,
       uPx: W.uPx, uDensity: { value: 1 }, uFlow: { value: new THREE.Vector3() },
-      uSpark: { value: 0 }, uExpose: W.uExpose,
+      uSpark: { value: 0 }, uExpose: W.uExpose, uStreak: { value: 0 },
       uHull: { value: new THREE.Vector4(0, 1e6, 0, 0) },      // set each frame from where the sub is
     },
     blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false,

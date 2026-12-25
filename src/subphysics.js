@@ -297,6 +297,29 @@ export function stepSub(s, input, dt, env) {
   return s;
 }
 
+// Carry the sub to a point at a given speed, with none of the forces above: the quick dive (drop.js)
+// flies it down a line it has worked out for itself. The books are kept as stepSub keeps them (the
+// clock, the depth log, the deepest point, the height over the seabed), so the report and the sound
+// still have a dive to read. It never puts the sub in the mud or out of the water.
+export function carry(s, x, y, z, dt, env) {
+  const px = s.x, py = s.y, pz = s.z;
+  const floor = env.heightAt(x, z) + SUB.skid + 0.3;
+  s.x = x; s.z = z; s.y = Math.min(0.4, Math.max(floor, y));
+  const k = dt > 0 ? 1 / dt : 0;
+  s.vx = (s.x - px) * k; s.vy = (s.y - py) * k; s.vz = (s.z - pz) * k;
+  s.yawRate = 0; s.pitch = 0; s.roll = 0;
+  s.thrF = s.thrS = s.thrV = s.thrY = 0;
+  s.hover = true; s.hoverY = s.y; s.grounded = false;
+  s.altitude = s.y - SUB.skid - env.heightAt(s.x, s.z);
+  s.t += dt;
+  s.distance += Math.hypot(s.x - px, s.z - pz);
+  const d = depthOf(s);
+  if (d > s.maxDepth) s.maxDepth = d;
+  s._logT -= dt;
+  if (s._logT <= 0) { s._logT = 5; s.log.push(s.t, d); s.floor.push(-env.heightAt(s.x, s.z)); }
+  return s;
+}
+
 const _zero = [0, 0];
 const _fend = [{}, {}, {}, {}, {}];
 const _cur = [0, 0];

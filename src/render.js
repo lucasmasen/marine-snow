@@ -90,6 +90,7 @@ export class Renderer {
     this.exposure = 0.05;
     this.exposureBias = 1;
     this.maxExposure = 9000;
+    this.adaptRate = 1;           // how many times faster than an eye the exposure follows the light (the quick dive hurries it)
     this.keyMax = 1;              // lamp-lit scenes are held darker than daylight ones      // eyes used to lamp light do not open all the way up
     this.meterLum = 1;
     this.centreLum = 0;           // how bright the subject of the last metered picture was (meterCentre)
@@ -153,10 +154,13 @@ export class Renderer {
   // Build the lit shaders for the lighting as it stands now, without drawing. Called behind the loading
   // veil for lamps on and for lamps off: three.js makes a different program for each count of lights, and
   // would otherwise compile every material at once on the first press of the lamp switch.
-  warm(scene, camera) {
+  // postScene: what is drawn after the water, into its own target (the same one render() uses for it, since the
+  // target is part of what a program is compiled for).
+  warm(scene, camera, postScene = null) {
     if (!this.sceneRT) return;
     this.gl.setRenderTarget(this.sceneRT);
     this.gl.compile(scene, camera);
+    if (postScene && this.fogRT) { this.gl.setRenderTarget(this.fogRT); this.gl.compile(postScene, camera); }
     this.gl.setRenderTarget(null);
   }
 
@@ -277,7 +281,7 @@ export class Renderer {
     // scene gets, and let only real highlights (the surface, a sunlit hull) rise above it.
     const target = Math.min(this.maxExposure, Math.max(0.004, Math.min(
       Math.min(keyFor(ref), this.keyMax) / Math.max(ref, 1e-8), MID_KEY / Math.max(p50, 1e-8))));
-    const rate = target < this.exposure ? 3.2 : 1.7;
+    const rate = (target < this.exposure ? 3.2 : 1.7) * this.adaptRate;
     const k = 1 - Math.exp(-dt * rate);
     this.exposure = Math.exp(Math.log(this.exposure) + (Math.log(target) - Math.log(this.exposure)) * k);
 

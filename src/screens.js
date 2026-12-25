@@ -12,6 +12,12 @@ const KEYS = [
   ['C', 'outside camera'], ['T', 'run the clock faster'], ['M', 'sound on and off'], ['Esc', 'pause'],
 ];
 
+// the quick dive: one thumb, or a couple of keys
+const QUICK_KEYS = [
+  ['Swipe up', 'fall to the next animal (Space, or the scroll wheel)'], ['Tap', 'photograph what the sub has stopped at (a click, or P)'],
+  ['Drag', 'look around'], ['M', 'sound on and off'], ['Esc', 'pause'],
+];
+
 export class Screens {
   constructor(root) { this.root = root; this.open = null; }
 
@@ -24,12 +30,12 @@ export class Screens {
     return sheet;
   }
 
-  pause({ site, depth, settings, onResume, onEnd, onChart, onSetting }) {
+  pause({ site, depth, settings, quick, onResume, onEnd, onChart, onSetting }) {
     const s = this.mount('pause', false);
     s.append(el('h1', '', 'Paused'));
     s.append(el('p', 'lede', `${site.name}, ${metres(depth)} metres down. The sub holds still while you read.`));
     const keys = el('div', 'keys');
-    for (const [k, text] of KEYS) { const d = el('div'); d.append(el('kbd', '', k), document.createTextNode(text)); keys.append(d); }
+    for (const [k, text] of quick ? QUICK_KEYS : KEYS) { const d = el('div'); d.append(el('kbd', '', k), document.createTextNode(text)); keys.append(d); }
     s.append(keys);
     const opts = el('div', 'opts');
     const q = el('label', '', 'Picture quality ');
@@ -96,11 +102,15 @@ export class Screens {
     back.focus({ preventScroll: true }); this.root.scrollTop = 0;
   }
 
-  logbook(book, { onClose }) {
+  // back: what the way out is called, when the logbook was opened from somewhere other than the chart. It is
+  // then also put at the top, where a thumb finds it without going down twenty-eight cards.
+  logbook(book, { onClose, back }) {
     const s = this.mount('logbook', true);
     const ids = Object.keys(SPECIES), have = ids.filter((id) => book.species[id]);
+    if (back) s.append(btn(back, 'quiet book-back', onClose));
     s.append(el('h1', '', 'Logbook'));
-    s.append(el('p', 'lede', `${have.length} of ${ids.length} photographed. ${book.dives.length} dive${book.dives.length === 1 ? '' : 's'} logged on this computer.`));
+    const dives = book.dives.length ? ` ${book.dives.length} full dive${book.dives.length === 1 ? '' : 's'} logged on this device.` : '';
+    s.append(el('p', 'lede', `${have.length} of ${ids.length} photographed.${dives}`));
     const cards = el('div', 'cards');
     for (const id of [...have, ...ids.filter((i) => !book.species[i])]) {
       const e = book.species[id];
@@ -113,7 +123,7 @@ export class Screens {
     }
     s.append(cards);
     const row = el('div', 'row-btns');
-    const close = btn('Back to the chart', '', onClose);
+    const close = btn(back || 'Back to the chart', '', onClose);
     row.append(close);
     s.append(row);
     close.focus({ preventScroll: true }); this.root.scrollTop = 0;

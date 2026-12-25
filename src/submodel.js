@@ -481,7 +481,9 @@ function seatedPerson(p) {
   return out;
 }
 
-export function buildSub() {
+// lean: for a phone. Only the spot throws shadows, into a smaller map: one more drawing of the scene each frame
+// instead of three, and a third of the shadow look-ups on every lit pixel.
+export function buildSub({ lean = false } = {}) {
   const root = new THREE.Group();
   const ext = new THREE.Group();      // everything outside the sphere
   const cabin = new THREE.Group();    // sphere and what is inside it (hidden from the pilot's seat)
@@ -1011,9 +1013,9 @@ export function buildSub() {
     const light = new THREE.SpotLight(LAMP_COLOR, 0, 0, L.angle * DEG, L.penumbra, 2);
     light.position.copy(pos);
     light.target.position.copy(pos).add(dir);
-    if (L.shadow) {
+    if (L.shadow && (!lean || L.name === 'spot')) {
       light.castShadow = true;
-      light.shadow.mapSize.set(1024, 1024);
+      light.shadow.mapSize.set(lean ? 512 : 1024, lean ? 512 : 1024);
       light.shadow.camera.near = 0.6; light.shadow.camera.far = 45;
       light.shadow.bias = -0.002; light.shadow.normalBias = 0.07;
     }

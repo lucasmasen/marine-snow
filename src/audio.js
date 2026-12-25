@@ -2,12 +2,53 @@
 // inside the sphere: fans, thruster whine carried through the frame, the sonar, the hull settling.
 import { soundSpeedAt } from './ocean.js';
 
+// The numbers behind every hiss, rumble and echo: two seconds of noise, and a 3.2 second tail for anything that
+// should sound as if it is in water.
+export function hiss(rate) {
+  const n = Math.floor(rate * 2), ch = new Float32Array(n);
+  let b0 = 0;
+  for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; b0 = 0.985 * b0 + 0.015 * w; ch[i] = w * 0.35 + b0 * 4.2; }
+  return ch;
+}
+export function tail(rate) {
+  const n = Math.floor(rate * 3.2), d = new Float32Array(n), fade = (i) => Math.pow(Math.max(0, 1 - i / n), 3.2);
+  // the fade is worked out every 64th sample and drawn straight between: it has no corner the ear could find
+  for (let i = 0; i < n; i += 64) {
+    const a = fade(i), b = fade(i + 64), m = Math.min(64, n - i);
+    for (let k = 0; k < m; k++) d[i + k] = (Math.random() * 2 - 1) * (a + ((b - a) * k) / 64);
+  }
+  return d;
+}
+
 export class Audio {
-  constructor() { this.ctx = null; this.muted = false; this.pingT = 0; this.creakT = 6; this.ready = false; }
+  constructor() { this.ctx = null; this.muted = false; this.pingT = 0; this.creakT = 6; this.ready = false; this.waking = false; }
+
+  // Make the sound engine while the page is still loading. A browser will not let it be heard until the player
+  // has touched the page, but it lets it be made, stopped, before that: and making it is slow (opening the sound
+  // device alone held the picture still for a sixth of a second on a slowed processor, on the very swipe that
+  // starts the dive). start(), from that first touch, then only has to set it running.
+  prepare() { if (!this.ctx) { try { this.build(); } catch (err) { this.ctx = null; this.ready = false; } } }
+
+  // One-off sounds are only set going while the clock they are timed by is running, or about to be. A phone's
+  // browser makes the sound engine stopped, its clock at nought, until a finger has lifted; everything timed in
+  // the meantime would be played at once, on top of itself, the moment it started.
+  get live() { return this.ready && (this.ctx.state === 'running' || this.waking); }
+  wake() {
+    this.waking = true;
+    clearTimeout(this.wakeT);
+    this.wakeT = setTimeout(() => { this.waking = false; }, 400);
+    const p = this.ctx.state !== 'running' && !this.held ? this.ctx.resume() : null;
+    if (p && p.then) p.then(() => { this.waking = false; }, () => { this.waking = false; });
+  }
 
   // Must be called from a click or key press: browsers will not start audio otherwise.
   start() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (!this.ctx) { try { this.build(); } catch (err) { this.ctx = null; this.ready = false; return; } }
+    // (a phone that took a call leaves it 'interrupted', not 'suspended': anything but running is woken)
+    if (this.ctx && this.ctx.state !== 'running' && !this.held) this.wake();
+  }
+
+  build() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const ctx = this.ctx = new AC();
@@ -18,14 +59,13 @@ export class Audio {
     this.master.connect(comp).connect(ctx.destination);
 
     // two seconds of noise, looped, feeds everything that hisses or rumbles
-    const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), ch = buf.getChannelData(0);
-    let b0 = 0;
-    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; b0 = 0.985 * b0 + 0.015 * w; ch[i] = w * 0.35 + b0 * 4.2; }
+    const noise = hiss(ctx.sampleRate), buf = ctx.createBuffer(1, noise.length, ctx.sampleRate);
+    buf.getChannelData(0).set(noise);
     this.noise = buf;
 
     // a long tail for anything that should sound like it is in water
-    const ir = ctx.createBuffer(2, ctx.sampleRate * 3.2, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.2); }
+    const ir = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 3.2), ctx.sampleRate);
+    for (let c = 0; c < 2; c++) ir.getChannelData(c).set(tail(ctx.sampleRate));
     this.verb = ctx.createConvolver(); this.verb.buffer = ir;
     const wet = ctx.createGain(); wet.gain.value = 0.5;
     this.verb.connect(wet).connect(this.master);
@@ -54,10 +94,10 @@ export class Audio {
   }
 
   setMuted(m) { this.muted = m; if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.05); }
-  suspend(on) { if (this.ctx) { if (on) this.ctx.suspend(); else this.ctx.resume(); } }
+  suspend(on) { this.held = on; if (this.ctx) { if (on) this.ctx.suspend(); else this.wake(); } }
 
   tone(freq, dur, gain, { type = 'sine', to = freq, wet = 0, attack = 0.005, when = 0 } = {}) {
-    if (!this.ready) return;
+    if (!this.live) return;
     const ctx = this.ctx, t = ctx.currentTime + when;
     const o = ctx.createOscillator(); o.type = type;
     o.frequency.setValueAtTime(freq, t);
@@ -69,15 +109,15 @@ export class Audio {
     o.start(t); o.stop(t + dur + 0.05);
   }
 
-  burst(freq, q, dur, gain, { type = 'bandpass', wet = 0, when = 0, to = freq } = {}) {
-    if (!this.ready) return;
+  burst(freq, q, dur, gain, { type = 'bandpass', wet = 0, when = 0, to = freq, attack = 0.004 } = {}) {
+    if (!this.live) return;
     const ctx = this.ctx, t = ctx.currentTime + when;
     const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
     const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q;
     f.frequency.setValueAtTime(freq, t);
     if (to !== freq) f.frequency.exponentialRampToValueAtTime(to, t + dur);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(f).connect(g); g.connect(this.master);
     if (wet) { const w = ctx.createGain(); w.gain.value = wet; g.connect(w).connect(this.verb); }
     src.start(t, Math.random()); src.stop(t + dur + 0.05);
@@ -89,6 +129,13 @@ export class Audio {
     if (rangeM < 400) this.tone(6500, 0.16, 0.022 * Math.max(0.25, 1 - rangeM / 200), { wet: 0.9, when: (2 * rangeM) / c });
   }
   radio(voice) { if (voice) { this.burst(1900, 5, 0.07, 0.05); this.tone(1320, 0.07, 0.035, { type: 'square', when: 0.07 }); } else this.tone(880, 0.18, 0.018, { wet: 0.4 }); }
+  // The quick dive. A fall: water rushing past the sphere, rising as the sub gathers way, pitched where a
+  // phone's small speaker can still give it. A stop: one soft note. The seabed: a few notes going up.
+  rush(dur) { this.burst(320, 0.8, dur, 0.16, { to: 1500, attack: dur * 0.35 }); this.tone(150, dur, 0.05, { to: 70, attack: dur * 0.3 }); }
+  settle(n = 0) { const f = 392 * Math.pow(2, -(n % 7) / 12); this.tone(f, 0.7, 0.045, { wet: 0.6 }); this.tone(f * 2, 0.5, 0.02, { wet: 0.7, when: 0.03 }); }
+  snap(step = 0, bright = false) { const f = 523.25 * Math.pow(2, step / 12); this.tone(f, 0.5, 0.06, { wet: 0.5, when: 0.16 }); this.tone(f * 1.5, 0.8, 0.035, { wet: 0.7, when: 0.26 }); if (bright) this.tone(f * 2, 1.0, 0.03, { wet: 0.8, when: 0.38 }); }
+  glow(n = 0) { this.tone(520 + 60 * (n % 5), 0.9, 0.05, { wet: 0.8 }); this.tone(1040 + 120 * (n % 5), 1.2, 0.02, { wet: 0.9, when: 0.05 }); }
+  arrive(n = 0) { [0, 4, 7, 12].slice(0, 2 + Math.min(2, n)).forEach((st, i) => this.tone(392 * Math.pow(2, st / 12), 0.9, 0.05, { wet: 0.6, when: 0.3 + i * 0.14 })); }
   chime() { this.tone(660, 0.5, 0.05, { wet: 0.5 }); this.tone(990, 0.7, 0.04, { wet: 0.6, when: 0.12 }); }
   shutter() { this.burst(3800, 1.2, 0.05, 0.16); this.burst(2400, 1, 0.06, 0.1, { when: 0.09 }); this.tone(2400, 1.0, 0.012, { to: 7800, when: 0.12 }); }
   clunk() { this.tone(120, 0.5, 0.5, { to: 38, wet: 0.5 }); this.burst(900, 0.8, 0.09, 0.3, { wet: 0.4 }); this.burst(240, 2, 0.7, 0.12, { when: 0.12, wet: 0.7 }); }
