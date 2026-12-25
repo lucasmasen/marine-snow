@@ -11,6 +11,7 @@ import { orbitElevation, flashFor, flashStop, flashFires, inDaylight, stillSees,
 import { buildSub } from './submodel.js';
 import { buildShip } from './ship.js';
 import { loadGrid, Seabed } from './bathy.js';
+import { once } from './net.js';
 import * as ocean from './ocean.js';
 import * as phys from './subphysics.js';
 import { SITES, siteById } from './sites.js';
@@ -46,7 +47,7 @@ const quickUi = new DropUi(document.getElementById('quick'), {
   pause: () => setPaused(true),
   next: (site) => { audio.start(); startDive(site, { quick: true }).catch(fail); },
   again: () => { audio.start(); startDive(G.site, { quick: true }).catch(fail); },
-  chart: () => toChart(),
+  chart: () => toChart().catch(fail),
   logbook: () => { if (G.state !== 'dive') return; G.paused = true; bookOpen = true; audio.suspend(true); screens.logbook(book, { onClose: shutBook, back: 'Back to the dive' }); },
 });
 // The logbook opened over a quick dive holds the dive still, and its sound; however it is shut (its button, or
@@ -59,7 +60,7 @@ installWaterLighting();
 // Without a 3D drawing surface nothing below can run: say so instead of leaving "Loading" up for ever.
 let renderer;
 try { renderer = new Renderer(canvas); } catch (err) {
-  fail(new Error('this browser would not give the game a 3D drawing surface (WebGL 2). Try another browser, or switch hardware acceleration on.'));
+  fail(new Error('this browser would not give the game a 3D drawing surface (WebGL 2). Try another browser, or switch hardware acceleration on.'), true);
   throw err;
 }
 // A phone's screen has three pixels where a laptop's has one or two, and a fraction of its drawing power. The water
@@ -157,24 +158,51 @@ async function boot() {
   // else, and the page does not wait for them unless a dive begins on the seabed (startDive).
   const later = seabedTexturesLater(512, (t) => renderer.gl.initTexture(t));
   G.textures = later.textures; G.texturesReady = later.ready;
-  G.regional = await loadGrid('data', 'canyon');
   G.terrainMat = terrainMaterial(G.textures);
-  chart = new Chart(document.getElementById('chart'), G.regional, {
+  requestAnimationFrame(frame);
+  const id = params.get('site'), q = params.get('quick');
+  // A phone opens straight into the water: the quick dive is the one a thumb can fly. ?quick=<site> asks
+  // for it anywhere, ?chart for the chart. (&auto=0 has a quick dive wait at the surface to be swiped, as it
+  // does for a player who has asked for less motion: the automated checks use it. &seed=<number> deals the
+  // same animals at the same depths every time, so that two versions can be photographed side by side.)
+  if (!id && (q !== null ? q !== '0' : coarse && !params.has('chart'))) {
+    // It does not wait for the chart's survey (see canyon): that is sent for a second and a half after the dive has begun.
+    await startDive(quickSite(q), { quick: true });
+    setTimeout(() => canyon().catch((err) => console.warn(err)), CHART_AFTER);
+    return;
+  }
+  await canyon();
+  makeChart();
+  if (id) await startDive(siteById(id), { atBottom: params.get('start') !== 'surface' });
+  else await toChart();
+}
+
+// The survey of the whole canyon is what the chart is drawn from, and it is the largest thing the page fetches: half
+// a megabyte down the wire, against about 70 KB for the survey of one dive site. A quick dive goes straight down
+// through the middle of its own site's survey and never reads the canyon's, so a page that opens into one (as every
+// phone does) is in the water first and has the canyon's sent after it. The long dive can be flown a long way: it
+// is given both before it starts, as it always was.
+// CHART_AFTER: milliseconds after a dive the page opened on has begun. The first animal is coming into the window
+// by then (unless the dive is waiting at the surface to be swiped), the instruments' lettering has come, and nothing
+// else is on the network. Until the survey is in, the chart has to be waited for if it is asked for: this keeps
+// that to the first few seconds.
+const CHART_AFTER = 1500;
+// (asked for once, however many want it at a time; a try that fails is not kept, and the next to want it asks again)
+const canyon = once(() => loadGrid('data', 'canyon').then((grid) => {
+  G.regional = grid;
+  if (G.seabed && !G.seabed.regional) G.seabed.regional = grid;      // the dive under way has it from now on
+  return grid;
+}));
+
+// The chart is made the first time it is wanted, from the survey that is by then here.
+function makeChart() {
+  if (chart) return;
+  chart = G.chart = new Chart(document.getElementById('chart'), G.regional, {
     sites: SITES, book,
     onDive: (site, atBottom) => { audio.start(); startDive(site, { atBottom }).catch(fail); },
     onQuick: (site) => { audio.start(); startDive(site, { quick: true }).catch(fail); },
     onLogbook: () => screens.logbook(book, { onClose: () => screens.close() }),
   });
-  G.chart = chart;
-  requestAnimationFrame(frame);
-  const id = params.get('site'), q = params.get('quick');
-  if (id) await startDive(siteById(id), { atBottom: params.get('start') !== 'surface' });
-  // A phone opens straight into the water: the quick dive is the one a thumb can fly. ?quick=<site> asks
-  // for it anywhere, ?chart for the chart. (&auto=0 has a quick dive wait at the surface to be swiped, as it
-  // does for a player who has asked for less motion: the automated checks use it. &seed=<number> deals the
-  // same animals at the same depths every time, so that two versions can be photographed side by side.)
-  else if (q !== null ? q !== '0' : coarse && !params.has('chart')) await startDive(quickSite(q), { quick: true });
-  else toChart();
 }
 
 // Which quick dive to open on: the one asked for, else the one after the last one finished, else the shallowest.
@@ -183,7 +211,30 @@ function quickSite(id) {
   return by(id) || by(loadQuick().next) || [...SITES].sort((a, b) => a.targetDepth - b.targetDepth)[0];
 }
 
-function toChart() {
+// Whoever is waiting for the chart's survey so that the chart can be opened: nobody, nearly always.
+let chartWait = null;
+async function toChart() {
+  if (!chart && !G.regional) {
+    // From a dive the page opened on, before the chart's survey has come (it was sent for a moment into that dive,
+    // and is sent for again now if that try failed). The wait is said. If the survey cannot be had, the screen the
+    // chart was asked from is given back. And if the player has meanwhile gone back to the dive or on to another
+    // (the keyboard still works behind the veil), the chart is let go: they are left where they went.
+    const mine = chartWait = {};
+    veilText.textContent = 'Unrolling the chart';
+    veil.classList.remove('clear');
+    let lost = null;
+    try { await canyon(); } catch (err) { lost = err; }
+    if (chartWait !== mine) return;      // let go meanwhile (setPaused, startDive), or asked for again
+    chartWait = null;
+    if (lost) {
+      console.error(lost);
+      veilText.textContent = 'The chart would not load. Check your connection and try again.';
+      // (with no screen under it the message stays; and it is not lifted off a dive or a chart that is by then loading)
+      setTimeout(() => { if (G.state !== 'loading' && !chartWait) veil.classList.add('clear'); }, 2600);
+      return;
+    }
+  }
+  makeChart();
   G.state = 'chart';
   G.quick = null; G.paused = false; G.view = 'pilot'; G.fade = 0;
   quickUi.show(false);
@@ -199,13 +250,23 @@ function toChart() {
 
 const gridCache = new Map();
 async function startDive(site, opts = {}) {
+  const from = G.state;
+  chartWait = null;      // (a chart being waited for is let go: this dive is what is wanted now)
   G.state = 'loading';
   veilText.textContent = 'Sealing the hatch';
   veil.classList.remove('clear');
   screens.close();
   await new Promise((r) => setTimeout(r, 60));
   // a site's survey is loaded once: diving it again must not depend on the network still being there
-  const local = gridCache.get(site.grid) || await loadGrid('data', site.grid);
+  let local = gridCache.get(site.grid);
+  // (nothing of the last dive or of the chart has been taken down yet: if a survey cannot be had, fail gives back
+  // the screen this dive was asked from)
+  try {
+    if (!local) local = await loadGrid('data', site.grid);
+    // The long dive can be flown a long way, past the edge of its own site's survey: it is never begun without the
+    // canyon's, however it was come to.
+    if (!opts.quick && !G.regional) await canyon();
+  } catch (err) { err.from = from; throw err; }
   gridCache.set(site.grid, local);
   // a dive that begins on the seabed needs the seabed's look before its first frame; one from the surface will
   // have it long before there is a seabed to see
@@ -269,7 +330,7 @@ async function startDive(site, opts = {}) {
   // on the quick dive every one it will stop at, so no fall waits on a shape being made; on the long dive the
   // first kind that lives where it begins
   G.life.ready(G.quick ? G.quick.stops.filter((st) => st.kind === 'swim' || st.kind === 'glow').map((st) => st.id) : G.life.mix(Math.max(3, phys.depthOf(s))).slice(0, 1).map((m) => m[0]));
-  chart.hide();
+  if (chart) chart.hide();
   hud.show(!quick);
   quickUi.show(quick);
   if (!quick) hud.drawStrip();
@@ -285,6 +346,7 @@ async function startDive(site, opts = {}) {
 function setPaused(p) {
   if (G.state !== 'dive') return;
   G.paused = p;
+  if (!p && chartWait) { chartWait = null; veil.classList.add('clear'); }      // gone back to the dive while the chart was coming: the chart is let go, and its veil lifted
   audio.suspend(p);
   hud.show(!p && !G.quick);      // left up, the instruments show through the pause sheet and tangle with its text
   quickUi.show(!p && !!G.quick);
@@ -293,7 +355,7 @@ function setPaused(p) {
     site: G.site, depth: phys.depthOf(G.sub), settings, quick: !!G.quick,
     onResume: () => setPaused(false),
     onEnd: () => { if (G.quick) { setPaused(false); G.quick.finish(); } else showReport(true); },
-    onChart: () => toChart(),
+    onChart: () => toChart().catch(fail),
     onSetting: (k, v) => {
       settings[k] = v;
       if (k === 'muted') audio.setMuted(v);
@@ -308,7 +370,7 @@ function showReport(early) {
   G.state = 'report'; G.paused = false;
   hud.show(false);
   audio.suspend(true);
-  screens.report(r, { onChart: () => toChart(), onAgain: () => startDive(G.site, { atBottom: G.atBottom }).catch(fail) });
+  screens.report(r, { onChart: () => toChart().catch(fail), onAgain: () => startDive(G.site, { atBottom: G.atBottom }).catch(fail) });
 }
 
 // A buzz in the hand, where the phone has one to give (Android; an iPhone's browser has none).
@@ -324,13 +386,21 @@ function endQuick(sum) {
   audio.arrive(sum.fresh.length);
 }
 
-function fail(err) {
+// final: there is nothing to go back to and nothing to try (no drawing surface): the message is all there is.
+function fail(err, final = false) {
   console.error(err);
   const net = /fetch|network|load failed/i.test(String(err && err.message));
   veilText.textContent = net ? 'The dive data would not load. Check your connection and try again.' : `Could not start: ${err.message}`;
   veil.classList.remove('clear');
-  // once the chart exists, a dive that fails to load must not leave a dead screen over it
-  if (chart && G.regional) setTimeout(() => { if (G.state === 'loading') toChart(); }, 3500);
+  // a dive that fails to load must not leave a dead screen: the chart or the end of the last dive, whichever it was
+  // asked from, is still there under the message
+  if (final) return;
+  const from = err && err.from;
+  setTimeout(() => {
+    if (G.state !== 'loading') return;
+    if (from === 'chart' || from === 'dive') { G.state = from; veil.classList.add('clear'); }
+    else toChart().catch((e) => console.error(e));      // (anything else may have left the dive half made: the chart, if it can be had)
+  }, 3500);
 }
 
 function readInput() {

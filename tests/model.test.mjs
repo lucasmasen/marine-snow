@@ -6,7 +6,11 @@ import path from 'node:path';
 
 import * as ocean from '../src/ocean.js';
 import { gnoise, hash2, vnoiseTile, rng } from '../src/noise.js';
-import { Grid, Seabed } from '../src/bathy.js';
+import { Grid, Seabed, packGrid, unpackGrid, loadGrid } from '../src/bathy.js';
+import { fetchBytes, once, QUIET } from '../src/net.js';
+import { createHash } from 'node:crypto';
+import { SITES } from '../src/sites.js';
+import { gzipSync } from 'node:zlib';
 import {
   SUB, createSub, stepSub, netBuoyancyKg, depthOf, ventBallast, blowBallast,
   dropDescentWeight, dropAscentWeight, terminalVerticalSpeed, toggleHover,
@@ -26,6 +30,7 @@ import { SHIP, halfBeam, keelDepth, skin, depthUnder, berth, fend, hullGeometry,
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
 const DATA = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
+const SRC = path.join(DATA, '..', 'src');
 const flat = { heightAt: () => -5000 };
 
 function run(s, seconds, input = {}, env = flat, dt = 1 / 30) {
@@ -169,14 +174,247 @@ test('grid interpolation reproduces a tilted plane exactly', () => {
   near(Math.hypot(n[0], n[1], n[2]), 1, 1e-9, 'unit normal');
 });
 
-test('the real canyon grid has the canyon in it', { skip: !existsSync(path.join(DATA, 'canyon.bin')) }, () => {
-  const meta = JSON.parse(readFileSync(path.join(DATA, 'canyon.json'), 'utf8'));
-  const raw = readFileSync(path.join(DATA, 'canyon.bin'));
-  const g = new Grid(meta, new Uint16Array(raw.buffer, raw.byteOffset, raw.length / 2));
+const survey = (name) => {
+  const meta = JSON.parse(readFileSync(path.join(DATA, `${name}.json`), 'utf8'));
+  return { meta, bytes: new Uint8Array(readFileSync(path.join(DATA, `${name}.packed.bin`))) };
+};
+
+test('the real canyon grid has the canyon in it', { skip: !existsSync(path.join(DATA, 'canyon.packed.bin')) }, () => {
+  const { meta, bytes } = survey('canyon');
+  const g = new Grid(meta, unpackGrid(bytes, meta.nx, meta.ny));
   assert.ok(g.sample(-121.89, 36.60) > -5, 'Monterey is on land');
   assert.ok(g.sample(-122.0, 36.78) < -500, 'canyon axis is deep');
   assert.ok(g.sample(-122.434, 36.613) < -2700, 'lower canyon is very deep');
   assert.ok(g.slope(-122.0, 36.78) >= 0);
+});
+
+test('a survey packed for the wire comes back number for number, and the five real ones are what NOAA sent', () => {
+  // every 16-bit value next to every other, in both directions: the differences wrap, and must unwrap
+  const edge = [0, 1, 2, 255, 256, 257, 32767, 32768, 32769, 65534, 65535];
+  const nx = edge.length * 2, ny = edge.length + 3, data = new Uint16Array(nx * ny);
+  const rand = rng(5);
+  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) data[y * nx + x] = y < edge.length ? (x & 1 ? edge[y] : edge[x >> 1]) : Math.floor(rand() * 65536);
+  const packed = packGrid(data, nx, ny);
+  assert.equal(packed.length, data.length * 2, 'as long as the plain numbers');
+  assert.deepEqual(unpackGrid(packed, nx, ny), data);
+  // one row, one column, one sounding
+  for (const [w, h] of [[7, 1], [1, 7], [1, 1]]) {
+    const d = Uint16Array.from({ length: w * h }, (_, i) => (i * 40503 + 65530) & 65535);
+    assert.deepEqual(unpackGrid(packGrid(d, w, h), w, h), d, `${w} x ${h}`);
+  }
+  // a smooth slope is stored as (nearly) nothing: the first row and column carry it, the rest is noughts
+  const slope = Uint16Array.from({ length: 40 * 30 }, (_, i) => 20000 + (i % 40) * 13 - Math.floor(i / 40) * 7);
+  const flat = packGrid(slope, 40, 30);
+  let rest = 0;
+  for (let y = 1; y < 30; y++) for (let x = 1; x < 40; x++) rest += flat[y * 40 + x] + flat[1200 + y * 40 + x];
+  assert.equal(rest, 0, 'a plane leaves nothing over');
+  // the wrong shape is refused, not read as something else
+  assert.throws(() => unpackGrid(packed, nx, ny + 1), /bytes/);
+  assert.throws(() => packGrid(data, nx + 1, ny), /soundings/);
+  // The surveys in data/ were plain 16-bit numbers until they were packed. These are the fingerprints of those plain
+  // files: what comes out of the packed ones is the same numbers, to the last one.
+  const SHA = {
+    canyon: '04393f7a50f2559ede3de644f860e8e20a8d117397e736ceb73e9275ec81769b',
+    wall: 'c259c21bb214be51a9066a0a55c28b33e5f25d31f9783e60b0498e272de97569',
+    clamfield: '0e3846c040101da085d09c95f7ee1d53f07e2c9d52c2b5fe2ed603a1584a972b',
+    container: '6955e1785a5636e44dc280b973f2f501a4593cca1dbd08cdfeec1869b3fbcda2',
+    whalefall: '48dd2a8d624b2f050575b7cdaffb8252b4d2f7b787d30b773e808b54f4e87b96',
+  };
+  assert.deepEqual(SITES.map((st) => st.grid).sort(), Object.keys(SHA).filter((k) => k !== 'canyon').sort(), 'every dive site has its survey here');
+  for (const [name, sha] of Object.entries(SHA)) {
+    const { meta, bytes } = survey(name);
+    const back = unpackGrid(bytes, meta.nx, meta.ny);
+    const plain = Buffer.from(back.buffer, back.byteOffset, back.byteLength);
+    assert.equal(createHash('sha256').update(plain).digest('hex'), sha, `${name} is the survey it was`);
+    // and the packing is worth having: less than half as much to send as the plain numbers, compressed the same way
+    const sent = gzipSync(bytes, { level: 6 }).length, was = gzipSync(plain, { level: 6 }).length;
+    assert.ok(sent < was * (name === 'canyon' ? 0.5 : 0.6), `${name}: ${sent} bytes against ${was}`);
+    // The plain files are still in data/ for pages that were opened before the packed ones were published (a tab
+    // left open asks for them by the old name). Nothing in the page reads them now. While they are here they must
+    // say what the packed ones say; once those pages are gone (a few days) they can be deleted, and this with them.
+    const old = path.join(DATA, `${name}.bin`);
+    if (existsSync(old)) assert.ok(readFileSync(old).equals(plain), `${name}: the plain file and the packed one are the same survey`);
+  }
+  // the page asks for the packed files, and the tool that fetches a survey writes them
+  const bathy = readFileSync(path.join(SRC, 'bathy.js'), 'utf8'), tool = readFileSync(path.join(SRC, '..', 'tools', 'fetch_bathy.mjs'), 'utf8');
+  assert.match(bathy, /fetchBytes\(`\$\{baseUrl\}\/\$\{name\}\.packed\.bin`, quiet, fetchFn\)/);
+  assert.match(tool, /\$\{name\}\.packed\.bin`\), packGrid\(packed, nx, ny\)\)/);
+  assert.ok(!/\$\{name\}\.bin/.test(bathy + tool), 'nothing asks for, or writes, the plain file');
+});
+
+test('a quick dive is in the water before the chart of the canyon has come', () => {
+  // the site's survey alone is a whole seabed: the canyon's is only ever read near its edge, 1.8 km out
+  const { meta, bytes } = survey('wall'), c = survey('canyon');
+  const site = SITES.find((st) => st.grid === 'wall');
+  const local = new Grid(meta, unpackGrid(bytes, meta.nx, meta.ny)), regional = new Grid(c.meta, unpackGrid(c.bytes, c.meta.nx, c.meta.ny));
+  const alone = new Seabed(null, local, site.lon, site.lat, 11), both = new Seabed(regional, local, site.lon, site.lat, 11);
+  for (const [x, z] of [[0, 0], [site.start.dx, site.start.dz], [300, -400], [-900, 700], [1200, 1200], [-1500, -1500]]) {
+    assert.equal(alone.height(x, z), both.height(x, z), `the same seabed at ${x}, ${z}`);
+    assert.deepEqual(alone.normal(x, z), both.normal(x, z));
+    assert.equal(alone.sample(x, z).rock, both.sample(x, z).rock);
+  }
+  // past the edge it has only its own edge to go on, and says something finite; given the canyon's, it uses it
+  assert.ok(Number.isFinite(alone.height(5000, 0)) && Number.isFinite(alone.sample(0, -5000).slope));
+  alone.regional = regional;
+  assert.equal(alone.height(5000, 0), both.height(5000, 0));
+  assert.notEqual(new Seabed(null, local, site.lon, site.lat, 11).height(5000, 0), both.height(5000, 0));
+  // every site's survey reaches at least 1.5 km to every side of where its quick dive goes down
+  for (const st of SITES) {
+    const g = survey(st.grid).meta, sb = new Seabed(null, new Grid(g, new Uint16Array(g.nx * g.ny)), st.lon, st.lat);
+    const west = sb.toX(g.lonW), east = sb.toX(g.lonW + g.nx * g.dLon), north = sb.toZ(g.latN), south = sb.toZ(g.latN - g.ny * g.dLat);
+    assert.ok(Math.min(-west, east, -north, south) > 1500, `${st.id}: ${[west, east, north, south].map(Math.round)}`);
+  }
+  const main = readFileSync(path.join(SRC, 'main.js'), 'utf8');
+  const boot = main.slice(main.indexOf('async function boot()'), main.indexOf('function quickSite('));
+  // the quick dive is started with nothing asked of the canyon's survey; that is sent for afterwards, and a failure
+  // to get it then is nobody's problem until the chart is wanted
+  const quick = boot.slice(boot.indexOf('if (!id && ('), boot.indexOf('await canyon();'));
+  assert.match(quick, /await startDive\(quickSite\(q\), \{ quick: true \}\);\n\s+setTimeout\(\(\) => canyon\(\)\.catch\(/);
+  assert.ok(!/canyon\(|makeChart\(|loadGrid\(/.test(boot.slice(0, boot.indexOf('await startDive(quickSite(q)'))), 'nothing waits on the canyon before the quick dive');
+  assert.match(quick, /return;\n\s+\}\n\s*$/);
+  const after = Number(main.match(/const CHART_AFTER = (\d+);/)[1]);
+  assert.ok(after >= 1000 && after <= 6000, `sent for once the dive is under way, and before anyone could want the chart: ${after} ms`);
+  // the chart and a long dive opened by its address still have the canyon's survey first
+  assert.match(boot, /await canyon\(\);\n\s+makeChart\(\);\n\s+if \(id\) await startDive\(siteById\(id\)/);
+  // and no long dive begins without it, however it was come to: every dive is given what there is, and a long one waits
+  const start = main.slice(main.indexOf('async function startDive('), main.indexOf('function setPaused('));
+  assert.match(start, /if \(!opts\.quick && !G\.regional\) await canyon\(\);/);
+  assert.equal(main.match(/new Seabed\(/g).length, 1);
+  assert.match(start, /G\.seabed = new Seabed\(G\.regional, local, site\.lon, site\.lat,/);
+  assert.ok(start.indexOf('await canyon()') < start.indexOf('new Seabed('), 'waited for before the seabed is made');
+  // when it comes it is given to the dive under way, and it is asked for through once(): a try that fails is not kept
+  assert.match(main, /const canyon = once\(\(\) => loadGrid\('data', 'canyon'\)\.then\(\(grid\) => \{\n\s+G\.regional = grid;\n\s+if \(G\.seabed && !G\.seabed\.regional\) G\.seabed\.regional = grid;/);
+  assert.equal(main.match(/loadGrid\('data', 'canyon'\)/g).length, 1, 'the canyon is fetched in one place');
+  // the chart is made once, the first time it is opened, and a dive that opens without one does not try to hide it
+  assert.match(main, /function makeChart\(\) \{\n\s+if \(chart\) return;\n\s+chart = G\.chart = new Chart\(document\.getElementById\('chart'\), G\.regional,/);
+  assert.equal(main.match(/new Chart\(/g).length, 1);
+  assert.match(main, /if \(chart\) chart\.hide\(\);/);
+  assert.ok(!/[^(]chart\.hide\(\)/.test(main.replace('if (chart) chart.hide();', '')), 'no bare chart.hide()');
+  // asked for before its survey has come: the wait is said; a survey that cannot be had, or a player who has gone
+  // back to the dive meanwhile, does not end on the chart
+  const to = main.slice(main.indexOf('async function toChart()'), main.indexOf('const gridCache'));
+  assert.match(to, /if \(!chart && !G\.regional\) \{/);
+  assert.match(to, /veilText\.textContent = 'Unrolling the chart';\n\s+veil\.classList\.remove\('clear'\);/);
+  assert.match(to, /try \{ await canyon\(\); \} catch \(err\) \{ lost = err; \}/);
+  assert.match(to, /const mine = chartWait = \{\};\n\s+veilText\.textContent = 'Unrolling the chart';/);
+  assert.match(to, /if \(chartWait !== mine\) return;[^\n]*\n\s+chartWait = null;\n\s+if \(lost\) \{/);
+  assert.match(to, /setTimeout\(\(\) => \{ if \(G\.state !== 'loading' && !chartWait\) veil\.classList\.add\('clear'\); \}, 2600\);\n\s+return;\n\s+\}\n\s+\}\n\s+makeChart\(\);\n\s+G\.state = 'chart';/);
+  assert.match(main, /if \(!p && chartWait\) \{ chartWait = null; veil\.classList\.add\('clear'\); \}/);
+  assert.equal(main.match(/chartWait = null;/g).length, 4, 'let go by a dive gone back to, by a new dive, and when the wait is over; and nobody waiting to begin with');
+  // a survey that cannot be had gives back the screen the dive was asked from: where it was asked from is read
+  // before the state is changed, and given back only if the page is still waiting
+  assert.match(start, /^async function startDive\(site, opts = \{\}\) \{\n\s+const from = G\.state;\n\s+chartWait = null;[^\n]*\n\s+G\.state = 'loading';/);
+  assert.match(start, /\} catch \(err\) \{ err\.from = from; throw err; \}/);
+  const failed = main.slice(main.indexOf('function fail('), main.indexOf('function readInput('));
+  assert.match(failed, /if \(final\) return;\n\s+const from = err && err\.from;\n\s+setTimeout\(\(\) => \{\n\s+if \(G\.state !== 'loading'\) return;\n\s+if \(from === 'chart' \|\| from === 'dive'\) \{ G\.state = from; veil\.classList\.add\('clear'\); \}\n\s+else toChart\(\)\.catch\(/);
+  // (with no drawing surface there is no game to go back to: that message is the last word)
+  assert.match(main, /\(WebGL 2\)\. Try another browser, or switch hardware acceleration on\.'\), true\);/);
+  // nothing that opens the chart lets a fault in it go unsaid
+  assert.equal(main.match(/toChart\(\)\.catch\(fail\)/g).length, 3);
+});
+
+// A stand-in for the browser's fetch: `plan` says what the server does. Bytes come in the chunks given, each after its
+// wait; 'stall' never answers (or never sends the next chunk) until the request is given up.
+function fakeFetch(plan) {
+  const calls = [];
+  const fn = (url, { signal } = {}) => {
+    const call = { url, aborted: false };
+    calls.push(call);
+    const gone = new Promise((_, no) => signal && signal.addEventListener('abort', () => { call.aborted = true; no(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' })); }));
+    gone.catch(() => {});
+    const p = typeof plan === 'function' ? plan(url, calls.length) : plan;
+    if (p === 'stall') return gone;
+    if (p === 'down') return Promise.reject(new TypeError('Failed to fetch'));
+    const chunks = [...(p.chunks || [])];
+    const body = p.plain ? null : { getReader: () => ({ read: () => {
+      if (!chunks.length) return Promise.resolve({ done: true });
+      const c = chunks.shift();
+      if (c === 'stall') return gone;
+      return Promise.race([gone, new Promise((ok) => setTimeout(() => ok({ done: false, value: Uint8Array.from(c.bytes) }), c.after || 0))]);
+    } }) };
+    const whole = Uint8Array.from((p.chunks || []).flatMap((c) => c.bytes || []));
+    return Promise.race([gone, new Promise((ok) => setTimeout(() => ok({ ok: (p.status || 200) < 400, status: p.status || 200, body, arrayBuffer: async () => whole.buffer }), p.after || 0))]);
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+test('a file that stops coming is given up on, and one that is slow but coming is not', async () => {
+  assert.ok(QUIET >= 5000 && QUIET <= 15000, 'long enough for a bad patch, short enough that somebody is still there');
+  // whole and in order, however it is cut up
+  let f = fakeFetch({ chunks: [{ bytes: [1, 2, 3] }, { bytes: [] }, { bytes: [4] }, { bytes: [5, 6] }] });
+  assert.deepEqual([...(await fetchBytes('a.bin', 50, f))], [1, 2, 3, 4, 5, 6]);
+  assert.equal(f.calls[0].url, 'a.bin');
+  assert.equal(f.calls[0].aborted, false, 'a fetch that finished is not given up afterwards');
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(f.calls[0].aborted, false, 'nor once its time has run out');
+  // a browser with no stream to read is read in one piece
+  assert.deepEqual([...(await fetchBytes('a.bin', 50, fakeFetch({ plain: true, chunks: [{ bytes: [7, 8] }] })))], [7, 8]);
+  // the server's refusal is said with its number, and is not waited on
+  await assert.rejects(fetchBytes('gone.bin', 50, fakeFetch({ status: 404 })), /gone\.bin 404/);
+  await assert.rejects(fetchBytes('gone.bin', 50, fakeFetch({ status: 500 })), /500/);
+  // no connection: the browser's own error, unchanged
+  await assert.rejects(fetchBytes('a.bin', 50, fakeFetch('down')), /Failed to fetch/);
+  // never answered: given up after the quiet time, in words the page takes for the connection's fault
+  f = fakeFetch('stall');
+  let t0 = Date.now();
+  await assert.rejects(fetchBytes('a.bin', 40, f), (err) => /network stalled/.test(err.message) && /fetch/.test(err.message) && /a\.bin/.test(err.message) && /fetch|network|load failed/i.test(err.message));
+  assert.ok(Date.now() - t0 >= 35 && Date.now() - t0 < 400, `given up at the quiet time: ${Date.now() - t0} ms`);
+  assert.equal(f.calls[0].aborted, true, 'and the request itself is dropped, not left open');
+  // answered, then nothing more: the same
+  f = fakeFetch({ chunks: [{ bytes: [1] }, 'stall'] });
+  await assert.rejects(fetchBytes('a.bin', 40, f), /network stalled/);
+  assert.equal(f.calls[0].aborted, true);
+  // answered, and then not a byte of it
+  f = fakeFetch({ chunks: ['stall'] });
+  await assert.rejects(fetchBytes('a.bin', 40, f), /network stalled/);
+  assert.equal(f.calls[0].aborted, true);
+  // slow, but coming: ten pieces 20 ms apart take five times the quiet time, and arrive
+  f = fakeFetch({ after: 25, chunks: Array.from({ length: 10 }, (_, k) => ({ bytes: [k], after: 20 })) });
+  t0 = Date.now();
+  assert.deepEqual([...(await fetchBytes('a.bin', 40, f))], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.ok(Date.now() - t0 >= 190, `it really did take longer than the quiet time: ${Date.now() - t0} ms`);
+  // a survey is its two files, both through the same door: a real one comes back whole
+  const { meta, bytes } = survey('wall');
+  const half = bytes.length >> 1;
+  const site = (url) => (url.endsWith('.json')
+    ? { chunks: [{ bytes: [...new TextEncoder().encode(JSON.stringify(meta))] }] }
+    : { chunks: [{ bytes: bytes.subarray(0, half) }, { bytes: bytes.subarray(half), after: 5 }] });
+  f = fakeFetch(site);
+  const g = await loadGrid('data', 'wall', 50, f);
+  assert.deepEqual(f.calls.map((c) => c.url).sort(), ['data/wall.json', 'data/wall.packed.bin']);
+  assert.equal(g.nx, meta.nx);
+  assert.deepEqual(g.data, unpackGrid(bytes, meta.nx, meta.ny));
+  // and one whose numbers stall is a survey that could not be had
+  await assert.rejects(loadGrid('data', 'wall', 40, fakeFetch((url) => (url.endsWith('.json') ? site(url) : { chunks: [{ bytes: [1, 2] }, 'stall'] }))), /network stalled/);
+  await assert.rejects(loadGrid('data', 'wall', 40, fakeFetch((url) => (url.endsWith('.json') ? { status: 404 } : site(url)))), /wall\.json 404/);
+});
+
+test('what is fetched once is fetched once, and a fetch that failed is tried again', async () => {
+  let n = 0, fail = false;
+  const get = once(async () => { n++; await new Promise((r) => setTimeout(r, 5)); if (fail) throw new Error('no'); return { n }; });
+  const [a, b] = await Promise.all([get(), get()]);
+  assert.equal(n, 1, 'two at once are one fetch');
+  assert.equal(a, b);
+  assert.equal(await get(), a, 'and it is kept');
+  assert.equal(n, 1);
+  // one that fails: everyone waiting is told, and the next to ask starts another
+  n = 0; fail = true;
+  const lost = once(async () => { n++; if (fail) throw new Error('no'); return 'here'; });
+  await assert.rejects(Promise.all([lost(), lost()]), /no/);
+  assert.equal(n, 1);
+  await assert.rejects(lost(), /no/);
+  assert.equal(n, 2, 'asked again');
+  fail = false;
+  assert.equal(await lost(), 'here');
+  assert.equal(await lost(), 'here');
+  assert.equal(n, 3, 'and kept once it has come');
+  // a loader that throws before it has anything to wait for is a failed fetch like any other
+  let m = 0;
+  const thrown = once(() => { m++; throw new Error('at once'); });
+  await assert.rejects(thrown(), /at once/);
+  await assert.rejects(thrown(), /at once/);
+  assert.equal(m, 2);
 });
 
 test('the sub is neutral at its trim point and gains lift going deeper', () => {

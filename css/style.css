@@ -34,7 +34,7 @@ button { font: inherit; color: inherit; }
 /* its words go first: the sub may already be falling behind it, and they hung over the water as it cleared */
 #veil p { transition: opacity 0.2s ease; }
 #veil.clear p { opacity: 0; }
-#veil p { font: italic 18px/1.4 var(--serif); color: var(--foam-dim); letter-spacing: 0.02em; }
+#veil p { margin: 0; padding: 0 28px; max-width: 26em; text-align: center; font: italic 18px/1.4 var(--serif); color: var(--foam-dim); letter-spacing: 0.02em; }
 
 /* ---------------------------------------------------------------- instruments ---------- */
 /* --veil runs 0 to 1 as the water behind the instruments gets bright (near the surface): the shading thickens with it */

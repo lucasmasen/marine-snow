@@ -2,6 +2,7 @@
 // World frame for a dive: x = metres east, z = metres south, y = metres up, sea surface at y = 0.
 
 import { gnoise, ridged, smoothstep, clamp } from './noise.js';
+import { fetchBytes, QUIET } from './net.js';
 
 export class Grid {
   constructor(meta, data) {
@@ -102,6 +103,8 @@ export function metresPerDegLon(lat) {
 // The seabed for one dive: real data plus fine procedural relief the survey cannot resolve.
 export class Seabed {
   // regional: coarse grid of the whole canyon. local: fine grid around the dive site (optional).
+  // A dive that is under way before the canyon's grid has arrived is given the local one alone, and the regional
+  // one is set on it (seabed.regional) when it comes: one of the two must be there.
   constructor(regional, local, originLon, originLat, seed = 1) {
     this.regional = regional;
     this.local = local || null;
@@ -121,22 +124,25 @@ export class Seabed {
   // Surveyed elevation only (no added detail).
   surveyed(x, z) {
     const lon = this.toLon(x), lat = this.toLat(z);
-    const L = this.local;
+    const L = this.local, R = this.regional;
     if (L) {
+      // (the canyon's survey not here yet: the site's own stands for all of it. Its nearest edge is 1.7 km from the
+      // site, and the canyon's is first read 1.6 km out.)
+      if (!R) return L.sample(lon, lat);
       const e = L.edgeCells(lon, lat);
       if (e >= 12) return L.sample(lon, lat);
       if (e > 2) {
         const t = smoothstep(2, 12, e);
-        return L.sample(lon, lat) * t + this.regional.sample(lon, lat) * (1 - t);
+        return L.sample(lon, lat) * t + R.sample(lon, lat) * (1 - t);
       }
     }
-    return this.regional.sample(lon, lat);
+    return R.sample(lon, lat);
   }
 
   surveyedSlope(x, z) {
     const lon = this.toLon(x), lat = this.toLat(z);
     const L = this.local;
-    if (L && L.edgeCells(lon, lat) > 2) return L.slope(lon, lat);
+    if (L && (!this.regional || L.edgeCells(lon, lat) > 2)) return L.slope(lon, lat);
     return this.regional.slope(lon, lat);
   }
 
@@ -183,10 +189,45 @@ export class Seabed {
   }
 }
 
-export async function loadGrid(baseUrl, name) {
-  const [meta, buf] = await Promise.all([
-    fetch(`${baseUrl}/${name}.json`).then((r) => { if (!r.ok) throw new Error(`${name}.json ${r.status}`); return r.json(); }),
-    fetch(`${baseUrl}/${name}.bin`).then((r) => { if (!r.ok) throw new Error(`${name}.bin ${r.status}`); return r.arrayBuffer(); }),
+// A survey as it is sent to the browser (data/<name>.packed.bin). Soundings next to each other are nearly alike,
+// so what is kept for each is how far it is from what its neighbours to the west and north say it should be
+// (west + north - north-west), folded so that a small step either way is a small number, with every low byte first
+// and every high byte after. The file is as long as the plain numbers were and nothing is lost, but a web server's
+// compression, which could do little with the plain numbers, takes this to under half: the canyon's 1,117 KB down
+// the wire becomes about 500, a dive site's 150 to 240 about 60 to 90.
+export function packGrid(data, nx, ny) {
+  const n = nx * ny, out = new Uint8Array(n * 2);
+  if (data.length !== n) throw new Error(`a grid of ${nx} x ${ny} has ${n} soundings, not ${data.length}`);
+  for (let y = 0, i = 0; y < ny; y++) {
+    for (let x = 0; x < nx; x++, i++) {
+      const w = x ? data[i - 1] : 0, nn = y ? data[i - nx] : 0, nw = x && y ? data[i - nx - 1] : 0;
+      const d = (data[i] - (w + nn - nw)) << 16 >> 16;          // kept as 16 bits with a sign: it wraps, and unwraps the same way
+      const z = ((d << 1) ^ (d >> 15)) & 0xffff;
+      out[i] = z & 255; out[n + i] = z >> 8;
+    }
+  }
+  return out;
+}
+
+export function unpackGrid(bytes, nx, ny) {
+  const n = nx * ny, data = new Uint16Array(n);
+  if (bytes.length !== n * 2) throw new Error(`a grid of ${nx} x ${ny} is ${n * 2} bytes, not ${bytes.length}`);
+  for (let y = 0, i = 0; y < ny; y++) {
+    for (let x = 0; x < nx; x++, i++) {
+      const z = bytes[i] | (bytes[n + i] << 8);
+      const w = x ? data[i - 1] : 0, nn = y ? data[i - nx] : 0, nw = x && y ? data[i - nx - 1] : 0;
+      data[i] = w + nn - nw + ((z >>> 1) ^ -(z & 1));          // (the array keeps the low 16 bits)
+    }
+  }
+  return data;
+}
+
+// (The file has a name of its own, not the plain numbers' old <name>.bin: a page that was opened before the packed
+// files were published asks for the old name, and must never be handed one to read as the other.)
+export async function loadGrid(baseUrl, name, quiet = QUIET, fetchFn = fetch) {
+  const [meta, bytes] = await Promise.all([
+    fetchBytes(`${baseUrl}/${name}.json`, quiet, fetchFn).then((b) => JSON.parse(new TextDecoder().decode(b))),
+    fetchBytes(`${baseUrl}/${name}.packed.bin`, quiet, fetchFn),
   ]);
-  return new Grid(meta, new Uint16Array(buf));
+  return new Grid(meta, unpackGrid(bytes, meta.nx, meta.ny));
 }

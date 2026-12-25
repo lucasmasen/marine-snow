@@ -7,13 +7,15 @@
 // Usage:  node tools/fetch_bathy.mjs            (fetches every grid listed in GRIDS)
 //         node tools/fetch_bathy.mjs canyon     (fetches one)
 //
-// Output per grid:  data/<name>.bin   Uint16 little-endian, row 0 = north edge,
-//                                     value = round((elevation_m + 5000) * 10)
-//                   data/<name>.json  { lonW, latN, dLon, dLat, nx, ny, ... }
+// Output per grid:  data/<name>.packed.bin   one 16-bit number per sounding, row 0 = north edge,
+//                                            value = round((elevation_m + 5000) * 10), packed for the
+//                                            web server's compression by packGrid (src/bathy.js)
+//                   data/<name>.json         { lonW, latN, dLon, dLat, nx, ny, ... }
 
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { packGrid } from '../src/bathy.js';
 
 const SERVICE = 'https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_all/ImageServer/exportImage';
 const OUT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
@@ -120,7 +122,7 @@ async function fetchGrid(name) {
     minElev: +min.toFixed(1), maxElev: +max.toFixed(1), holes,
     source: 'NOAA NCEI DEM_all mosaic (public domain)', fetched: new Date().toISOString().slice(0, 10),
   };
-  await writeFile(path.join(OUT_DIR, `${name}.bin`), Buffer.from(packed.buffer));
+  await writeFile(path.join(OUT_DIR, `${name}.packed.bin`), packGrid(packed, nx, ny));
   await writeFile(path.join(OUT_DIR, `${name}.json`), JSON.stringify(meta, null, 2) + '\n');
   console.log(`ok  elev ${meta.minElev} .. ${meta.maxElev} m, holes ${holes}`);
   return meta;
