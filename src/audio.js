@@ -94,7 +94,18 @@ export class Audio {
   }
 
   setMuted(m) { this.muted = m; if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.05); }
-  suspend(on) { this.held = on; if (this.ctx) { if (on) this.ctx.suspend(); else this.wake(); } }
+  // Held while the game is paused or on the chart, let go when a dive begins. Letting go of an engine that has
+  // run before sets it running again, and says so (wake). One that has never run, its clock still at nought, is
+  // only asked to: on a page nobody has touched yet the browser will not start it, and to say it was about to
+  // run let a dive that goes under by itself set its rush and bubbles going on the stopped clock, to be played
+  // at the first touch, seconds late.
+  suspend(on) {
+    this.held = on;
+    if (!this.ctx) return;
+    if (on) this.ctx.suspend();
+    else if (this.ctx.currentTime > 0) this.wake();
+    else { const p = this.ctx.resume(); if (p && p.catch) p.catch(() => {}); }
+  }
 
   tone(freq, dur, gain, { type = 'sine', to = freq, wet = 0, attack = 0.005, when = 0 } = {}) {
     if (!this.live) return;

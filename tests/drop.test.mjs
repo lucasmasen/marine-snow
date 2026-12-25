@@ -14,7 +14,7 @@ import { SUB, createSub, carry, depthOf } from '../src/subphysics.js';
 import { SITES } from '../src/sites.js';
 import { SPECIES } from '../src/species.js';
 import { Life, BED_IN_SIGHT } from '../src/life.js';
-import { hiss, tail } from '../src/audio.js';
+import { hiss, tail, Audio } from '../src/audio.js';
 
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ''} expected ${b} +/- ${tol}, got ${a}`);
@@ -548,4 +548,26 @@ test('the noise the sounds are made of is worked out ahead: the right length, ne
   // the sub now goes under before that
   const audio = readFileSync(new URL('../src/audio.js', import.meta.url), 'utf8');
   for (const name of ['tone', 'burst', 'vent']) assert.match(audio, new RegExp(`\\n  ${name}\\([^)]*\\) \\{\\s*if \\(!this\\.live\\) return;`), `${name} waits for the sound to be running`);
+  // and letting go of an engine nobody has been allowed to start does not pass for starting it: a dive that goes
+  // under by itself lets go of it a third of a second before its first sounds are asked for
+  const engine = (clock, state = 'suspended') => {
+    const a = new Audio(), asked = { resume: 0, suspend: 0 };
+    a.ctx = { state, currentTime: clock, resume() { asked.resume++; return new Promise(() => {}); }, suspend() { asked.suspend++; } };
+    a.ready = true;
+    return { a, asked };
+  };
+  const fresh = engine(0);
+  fresh.a.suspend(true); assert.equal(fresh.asked.suspend, 1);
+  fresh.a.suspend(false);
+  assert.equal(fresh.asked.resume, 1, 'it is asked to run, in case the browser will let it');
+  assert.equal(fresh.a.live, false, 'but a clock at nought is not about to run: nothing is set going on it');
+  fresh.a.start();
+  assert.equal(fresh.a.live, true, 'a touch is what makes it about to run');
+  clearTimeout(fresh.a.wakeT);
+  const used = engine(12.5);
+  used.a.suspend(true); used.a.suspend(false);
+  assert.equal(used.a.live, true, 'one that has run before is as good as running the moment it is let go');
+  clearTimeout(used.a.wakeT);
+  const none = new Audio();
+  none.suspend(false); none.suspend(true);        // no engine at all (the browser has none): nothing to do, nothing thrown
 });
