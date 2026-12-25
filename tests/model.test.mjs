@@ -242,6 +242,128 @@ test('a survey packed for the wire comes back number for number, and the five re
   assert.ok(!/\$\{name\}\.bin/.test(bathy + tool), 'nothing asks for, or writes, the plain file');
 });
 
+test('the first thing on the page says what the page is, before any of the game has come', () => {
+  const page = readFileSync(path.join(DATA, '..', 'index.html'), 'utf8');
+  const css = readFileSync(path.join(DATA, '..', 'css', 'style.css'), 'utf8');
+  const main = readFileSync(path.join(SRC, 'main.js'), 'utf8');
+  // it is in the page itself, ahead of the game's code, and it needs nothing fetched to be drawn
+  assert.ok(page.indexOf('<div id="veil" class="first">') > 0, 'marked as the first showing');
+  assert.ok(page.indexOf('<div id="veil"') < page.indexOf('<script type="module"'), 'ahead of the game');
+  const veil = page.slice(page.indexOf('<div id="veil"'), page.indexOf('<pre id="debug">'));
+  assert.ok(!/<img|<script|src=|url\(|<link/.test(veil), 'nothing in it is fetched');
+  // the name, what there is to do, and that it is real
+  assert.match(veil, /<h1>Marine Snow<\/h1>/);
+  assert.equal(page.match(/<h1>/g).length, 1);
+  // (words that belong together are tied, so that a narrow phone or an older one cannot leave a last word alone on its line)
+  assert.match(veil, /<span class="by-thumb">Sink through Monterey&nbsp;Canyon one&nbsp;swipe&nbsp;at&nbsp;a&nbsp;time\.<\/span>/);
+  assert.match(veil, /<span class="by-keys">Pilot a research submersible into Monterey&nbsp;Canyon\.<\/span>/);
+  assert.match(veil, /<span>Photograph what lives&nbsp;there\.<\/span>/);
+  assert.match(veil, /<p class="veil-real">Real&nbsp;seafloor\. Real&nbsp;species\. Real&nbsp;depths\.<\/p>/);
+  // every line of it can be read: small print needs 4.5 to 1 against what is behind it (the veil's ink, below the glow)
+  const rgb = (c) => { const m = c.match(/rgba?\(([^)]+)\)/); if (m) return m[1].split(',').map(Number); const h = c.match(/#([0-9a-f]{6})/i)[1]; return [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16)); };
+  const named = (c) => (/^var\(/.test(c) ? css.match(new RegExp(`\\n\\s*${c.slice(4, -1)}: ([^;]+);`))[1] : c);
+  const ink = rgb(named('var(--ink)'));
+  const lum = (c) => c.slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((n, v, k) => n + v * [0.2126, 0.7152, 0.0722][k], 0);
+  const against = (sel) => {
+    const c = rgb(named(css.match(new RegExp(`\\n${sel.replace(/[.#]/g, '\\$&')} \\{[^}]*[; ]color: ([^;]+);`))[1])), al = c[3] === undefined ? 1 : c[3];
+    return (lum(c.map((v, k) => v * al + ink[k] * (1 - al))) + 0.05) / (lum(ink) + 0.05);
+  };
+  for (const sel of ['.veil-first h1', '.veil-do', '.veil-real', '#veil-text']) assert.ok(against(sel) >= 4.5, `${sel}: ${against(sel).toFixed(2)} to 1`);
+  // what is being waited for is still said, and is the last thing in it
+  assert.match(veil, /<\/div>\n<p id="veil-text">Loading the survey<\/p>\n<\/div>\s*$/);
+  // a thumb is told of swipes on exactly the pages that open into the quick dive, a keyboard of piloting
+  const coarse = main.match(/const coarse = typeof matchMedia === 'function' && matchMedia\('([^']+)'\)\.matches;/)[1];
+  assert.ok(css.includes(`@media ${coarse} { .veil-do .by-thumb { display: block; } .veil-do .by-keys { display: none; } }`), 'the same test as main.js makes');
+  assert.match(css, /\n\.veil-do \.by-thumb \{ display: none; \}\n/);
+  // and on those other pages, which are often there in a blink, the name waits a moment: it is not flashed across
+  // the chart, nor faded in over it once the veil is lifting (an animation would otherwise outrank the fading out)
+  assert.ok(css.includes(`@media not all and ${coarse} { .veil-first { animation: veil-name 0.3s ease 0.2s backwards; } #veil.clear .veil-first { animation: none; } }\n@keyframes veil-name { from { opacity: 0; } }`));
+  // the snow: enough flakes to read as snow, few enough to cost nothing, spread across the width, each already falling
+  const flakes = [...veil.matchAll(/<i style="--x:([\d.]+);--s:([\d.]+);--a:([\d.]+);--d:([\d.]+);--o:([\d.]+);--w:(-?\d+)"><\/i>/g)].map((m) => m.slice(1).map(Number));
+  assert.equal(flakes.length, veil.match(/<i /g).length, 'every flake is given all six numbers');
+  assert.ok(flakes.length >= 20 && flakes.length <= 40, `${flakes.length} flakes`);
+  for (const [x, s, a, d, o, w] of flakes) {
+    assert.ok(x >= 0 && x <= 100 && s >= 1 && s <= 7 && a >= 0.1 && a <= 0.8 && Math.abs(w) <= 30, `a flake at ${x}%`);
+    assert.ok(d >= 6 && d <= 20, `takes ${d} s to fall: slow, and plainly moving`);
+    assert.ok(o >= 0 && o <= d, 'part of the way down when the page is first drawn');
+  }
+  const thirds = [0, 0, 0];
+  for (const [x] of flakes) thirds[Math.min(2, Math.floor(x / (100 / 3)))]++;
+  assert.ok(Math.min(...thirds) >= flakes.length / 5, `spread across the width: ${thirds}`);
+  // moved by transform alone (the browser can do that while the page's thread is busy), down the whole height
+  assert.match(css, /\.veil-snow i \{[^}]*animation: veil-snow calc\(var\(--d\) \* 1s\) linear calc\(var\(--o\) \* -1s\) infinite; \}/);
+  assert.match(css, /@keyframes veil-snow \{ from \{ transform: translate3d\(0, 0, 0\); \} to \{ transform: translate3d\(calc\(var\(--w\) \* 1px\), calc\(100vh \+ 24px\), 0\); \} \}/);
+  // nothing on it sends for a typeface the page was not already fetching for its first frame: the name and the
+  // line being waited for share the chart's italic, and the rest is in faces the phone has
+  const faces = (sel) => css.match(new RegExp(`\\n${sel.replace(/[.#]/g, '\\$&')} \\{[^}]*font: ([^;]+);`))[1];
+  assert.match(faces('.veil-first h1'), /^italic 400 [^/]+\/[\d.]+ var\(--serif\)$/);
+  assert.match(faces('#veil-text'), /^italic [^/]+\/[\d.]+ var\(--serif\)$/);
+  for (const sel of ['.veil-do', '.veil-real']) assert.ok(!/var\(|B612|Caslon/.test(faces(sel)), `${sel}: ${faces(sel)}`);
+  // not for someone who has asked for less motion
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\n\s+#veil\.first \.veil-snow \{ display: none; \}/);
+  // only the first time: the name and the snow are not drawn unless the veil is marked first, ...
+  assert.match(css, /\n\.veil-first, \.veil-snow \{ display: none; \}\n/);
+  assert.match(css, /\n#veil\.first \.veil-first \{ display: block;/);
+  assert.match(css, /\n#veil\.first \.veil-snow \{ display: block;/);
+  // ... its words go with the veil's, quickly, so that they do not hang over the water, ...
+  assert.match(css, /#veil-text, \.veil-first \{ transition: opacity 0\.2s ease; \}\n#veil\.clear #veil-text, #veil\.clear \.veil-first \{ opacity: 0; \}/);
+  // ... (they stand in front of the snow, and only while there is snow: the veil's later showings are as they were)
+  assert.match(css, /\n#veil\.first #veil-text, \.veil-first \{ position: relative; \}/);
+  assert.ok(!/\n#veil-text[^{]*\{[^}]*position:/.test(css));
+  assert.ok(!/\n#veil \{[^}]*overflow/.test(css) && /\n#veil\.first \{ overflow: hidden; /.test(css), 'nor is the veil cut at its edges except for the snow');
+  // in a window a few lines tall the line being waited for is the last thing to go
+  const low = css.match(/@media \(max-height: (\d+)px\) \{\n([^@]*?)\n\}\n@keyframes veil-snow/);
+  assert.ok(Number(low[1]) >= 300 && Number(low[1]) <= 400, `under ${low[1]} px`);
+  assert.match(low[2], /\.veil-real \{ display: none; \}/);
+  assert.match(low[2], /\.veil-first h1 \{[^}]*font-size: 30px; \}/);
+  // with scripts off nothing would ever lift it: it is not put up, and the line that says what the page needs is seen
+  assert.match(page.slice(0, page.indexOf('</head>')), /<noscript><style>#veil \{ display: none; \}<\/style><\/noscript>/);
+  assert.match(page, /<noscript><p class="noscript">Marine Snow needs JavaScript and WebGL 2\.<\/p><\/noscript>/);
+  // and if a file of the game cannot be fetched, the page says so, on the plain veil, instead of waiting for ever
+  const lost = page.match(/<script type="module" src="src\/main\.js" onerror="([^"]+)"><\/script>/)[1];
+  const said = { veil: { className: 'first' }, 'veil-text': { textContent: 'Loading the survey' } };
+  new Function('document', lost)({ getElementById: (id) => said[id] });
+  assert.equal(said.veil.className, '');
+  assert.match(said['veil-text'].textContent, /^The game would not load\. .*reload the page\.$/);
+  // ... and once the veil has lifted for the first time the mark is taken off: main.js's own lines, run here on a
+  // veil that is only a list of classes. (A browser tells the watcher of every write to the classes, changed or not.)
+  const firstShowing = new Function(`${main.match(/\nfunction firstShowing\(veil, Watch, later, never\) \{\n[^]*?\n\}\n/)[0]}; return firstShowing;`)();
+  assert.match(main, /\nconst plainVeil = firstShowing\(veil, MutationObserver, setTimeout, clearTimeout\);\n/);
+  const fade = Number(css.match(/\n#veil \{[^}]*transition: opacity ([\d.]+)s ease; \}/)[1]);
+  const stage = () => {
+    const st = { classes: new Set(['first']), timers: [], dropped: [], watching: false, told: null };
+    const tell = () => { if (st.watching) st.told(); };
+    st.veil = { classList: { contains: (c) => st.classes.has(c), add: (c) => { st.classes.add(c); tell(); }, remove: (c) => { st.classes.delete(c); tell(); } } };
+    class Watch { constructor(fn) { st.told = fn; } observe(el, how) { assert.equal(el, st.veil); assert.deepEqual(how, { attributes: true, attributeFilter: ['class'] }); st.watching = true; } disconnect() { st.watching = false; } }
+    st.plain = firstShowing(st.veil, Watch, (fn, ms) => { st.timers.push({ fn, ms }); return st.timers.length; }, (id) => { if (id) st.dropped.push(id); });
+    return st;
+  };
+  let st = stage();      // the page opens into a dive: the veil's line changes, then it lifts
+  st.veil.classList.remove('clear');
+  assert.ok(st.classes.has('first') && st.timers.length === 0, 'the name stays while the page has not been seen');
+  st.veil.classList.add('clear');
+  assert.ok(st.classes.has('first'), 'and while the veil is fading off the water');
+  assert.equal(st.timers.length, 1);
+  assert.ok(st.timers[0].ms > fade * 1000 && st.timers[0].ms <= 2000, `taken off after the fade, not during it: ${st.timers[0].ms} ms`);
+  st.veil.classList.add('clear');
+  assert.equal(st.timers.length, 1, 'once');
+  st.timers[0].fn();
+  assert.ok(!st.classes.has('first') && st.classes.has('clear') && !st.watching, 'then it is gone for good');
+  st = stage();      // a dive asked for as the chart appears: the veil is wanted again before it has faded
+  st.veil.classList.add('clear');
+  st.veil.classList.remove('clear');
+  assert.ok(!st.classes.has('first') && !st.watching, 'it comes back without the name');
+  assert.deepEqual(st.dropped, [1], 'and the wait for the fade is called off');
+  st = stage();      // a load that fails before the veil has ever lifted
+  st.plain();
+  assert.ok(!st.classes.has('first') && !st.watching);
+  st.veil.classList.add('clear');
+  assert.equal(st.timers.length, 0);
+  assert.match(main, /\nfunction fail\(err, final = false\) \{\n[^]*?\n  plainVeil\(\);\n  veilText\.textContent = net \?/, 'a failure is said on the plain veil');
+  // and the page's own description says what the veil says
+  assert.match(page, /<meta name="description" content="Pilot a research submersible into Monterey Canyon\./);
+});
+
 test('a quick dive is in the water before the chart of the canyon has come', () => {
   // the site's survey alone is a whole seabed: the canyon's is only ever read near its edge, 1.8 km out
   const { meta, bytes } = survey('wall'), c = survey('canyon');

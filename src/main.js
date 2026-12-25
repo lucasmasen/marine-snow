@@ -31,6 +31,24 @@ const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('view');
 const debugEl = document.getElementById('debug');
 const veil = document.getElementById('veil'), veilText = document.getElementById('veil-text');
+// The first time the veil is up it has the page's name on it, what there is to do, and snow falling: they are in
+// index.html, so they are on the screen before a line of this has been fetched. Once the veil has lifted off the
+// water or the chart they are done with, and it only ever says what is being waited for. They are taken off when it
+// has faded (0.9 s, style.css); or at once, if the veil is wanted again before that (a dive asked for as the chart
+// appears), so that it comes back as what it will be from then on. What is returned takes them off now: a load that
+// has failed is not said under an invitation to dive.
+function firstShowing(veil, Watch, later, never) {
+  let lifted = false, timer = null;
+  const plain = () => { never(timer); watch.disconnect(); veil.classList.remove('first'); };
+  const watch = new Watch(() => {
+    const clear = veil.classList.contains('clear');
+    if (clear && !lifted) { lifted = true; timer = later(plain, 1200); }
+    else if (!clear && lifted) plain();
+  });
+  watch.observe(veil, { attributes: true, attributeFilter: ['class'] });
+  return plain;
+}
+const plainVeil = firstShowing(veil, MutationObserver, setTimeout, clearTimeout);
 const hud = new Hud(document.getElementById('ui'));
 if (params.has('clean')) document.getElementById('ui').style.opacity = '0';      // screenshots without instruments
 const screens = new Screens(document.getElementById('overlay'));
@@ -390,6 +408,7 @@ function endQuick(sum) {
 function fail(err, final = false) {
   console.error(err);
   const net = /fetch|network|load failed/i.test(String(err && err.message));
+  plainVeil();
   veilText.textContent = net ? 'The dive data would not load. Check your connection and try again.' : `Could not start: ${err.message}`;
   veil.classList.remove('clear');
   // a dive that fails to load must not leave a dead screen: the chart or the end of the last dive, whichever it was

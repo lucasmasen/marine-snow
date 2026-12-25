@@ -10,6 +10,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=B612:ital,wght@0,400;0,700;1,400&family=B612+Mono:wght@400;700&family=Libre+Caslon+Text:ital,wght@0,400;1,400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
+<!-- (with scripts off, the loading screen would say it is loading for ever, over the line that says why not) -->
+<noscript><style>#veil { display: none; }</style></noscript>
 </head>
 <body>
 <canvas id="view" aria-label="View from the submersible"></canvas>
@@ -17,9 +19,31 @@
 <div id="quick" hidden></div>
 <div id="chart" hidden></div>
 <div id="overlay" hidden></div>
-<div id="veil"><p id="veil-text">Loading the survey</p></div>
+<!-- What is on the screen while the game is fetched. It is all here and in style.css, so it is drawn before a line of
+     the game has come: the name, what there is to do, and snow falling. main.js takes it down after the first time. -->
+<div id="veil" class="first">
+<div class="veil-snow" aria-hidden="true">
+<i style="--x:1.3;--s:5.8;--a:0.15;--d:7.3;--o:4.8;--w:0"></i><i style="--x:97.1;--s:2.5;--a:0.51;--d:16.7;--o:1.8;--w:11"></i><i style="--x:5.5;--s:1.9;--a:0.68;--d:16.5;--o:12.4;--w:-9"></i>
+<i style="--x:24.1;--s:2.8;--a:0.46;--d:11.6;--o:11.0;--w:2"></i><i style="--x:86.5;--s:5.1;--a:0.17;--d:7.7;--o:0.0;--w:-10"></i><i style="--x:72.7;--s:1.8;--a:0.66;--d:16.4;--o:7.8;--w:15"></i>
+<i style="--x:46.4;--s:2.1;--a:0.52;--d:16.1;--o:10.0;--w:-5"></i><i style="--x:28.9;--s:1.7;--a:0.69;--d:18.8;--o:12.1;--w:-15"></i><i style="--x:64.2;--s:1.7;--a:0.54;--d:13.4;--o:0.1;--w:2"></i>
+<i style="--x:61.4;--s:2.2;--a:0.58;--d:17.7;--o:14.1;--w:19"></i><i style="--x:82.5;--s:2.9;--a:0.34;--d:11.8;--o:1.2;--w:7"></i><i style="--x:54.0;--s:3.0;--a:0.7;--d:18.5;--o:6.2;--w:16"></i>
+<i style="--x:87.8;--s:2.0;--a:0.67;--d:18.2;--o:5.9;--w:17"></i><i style="--x:14.5;--s:1.6;--a:0.66;--d:14.4;--o:8.0;--w:19"></i><i style="--x:35.0;--s:5.9;--a:0.14;--d:9.4;--o:7.4;--w:16"></i>
+<i style="--x:7.8;--s:2.4;--a:0.52;--d:17.3;--o:8.2;--w:-7"></i><i style="--x:39.7;--s:2.5;--a:0.55;--d:16.0;--o:3.0;--w:-7"></i><i style="--x:30.0;--s:1.8;--a:0.35;--d:13.1;--o:5.1;--w:-24"></i>
+<i style="--x:22.7;--s:2.2;--a:0.58;--d:14.5;--o:12.4;--w:26"></i><i style="--x:77.3;--s:2.0;--a:0.53;--d:17.1;--o:5.0;--w:11"></i><i style="--x:58.5;--s:2.1;--a:0.52;--d:13.6;--o:6.1;--w:14"></i>
+<i style="--x:48.5;--s:2.7;--a:0.4;--d:12.2;--o:3.6;--w:-6"></i><i style="--x:43.0;--s:2.1;--a:0.46;--d:13.3;--o:7.6;--w:-13"></i><i style="--x:91.8;--s:1.9;--a:0.54;--d:16.6;--o:6.2;--w:3"></i>
+<i style="--x:19.5;--s:4.7;--a:0.21;--d:7.7;--o:1.5;--w:10"></i><i style="--x:93.7;--s:3.1;--a:0.46;--d:16.2;--o:8.7;--w:12"></i><i style="--x:51.1;--s:4.5;--a:0.17;--d:8.8;--o:1.3;--w:-5"></i>
+<i style="--x:67.2;--s:4.7;--a:0.18;--d:8.2;--o:3.0;--w:2"></i><i style="--x:12.6;--s:2.6;--a:0.58;--d:11.0;--o:4.8;--w:11"></i><i style="--x:75.1;--s:2.1;--a:0.69;--d:16.4;--o:6.7;--w:21"></i>
+</div>
+<div class="veil-first">
+<h1>Marine Snow</h1>
+<p class="veil-do"><span class="by-thumb">Sink through Monterey&nbsp;Canyon one&nbsp;swipe&nbsp;at&nbsp;a&nbsp;time.</span><span class="by-keys">Pilot a research submersible into Monterey&nbsp;Canyon.</span><span>Photograph what lives&nbsp;there.</span></p>
+<p class="veil-real">Real&nbsp;seafloor. Real&nbsp;species. Real&nbsp;depths.</p>
+</div>
+<p id="veil-text">Loading the survey</p>
+</div>
 <pre id="debug"></pre>
 <noscript><p class="noscript">Marine Snow needs JavaScript and WebGL 2.</p></noscript>
-<script type="module" src="src/main.js"></script>
+<!-- (a file of the game that cannot be fetched would otherwise leave the page saying it is loading, for ever) -->
+<script type="module" src="src/main.js" onerror="document.getElementById('veil').className = ''; document.getElementById('veil-text').textContent = 'The game would not load. Check your connection and reload the page.';"></script>
 </body>
 </html>

@@ -29,12 +29,48 @@ button { font: inherit; color: inherit; }
 #debug { position: fixed; left: 64px; bottom: 228px; margin: 0; color: #9fd; font: 11px/1.35 var(--mono); pointer-events: none; white-space: pre; z-index: 9; }
 .noscript { position: fixed; inset: 0; display: grid; place-items: center; }
 
-#veil { position: fixed; inset: 0; background: var(--ink); display: grid; place-items: center; z-index: 50; transition: opacity 0.9s ease; }
+#veil { position: fixed; inset: 0; background: var(--ink); display: grid; place-items: center; align-content: center; row-gap: 34px; z-index: 50; transition: opacity 0.9s ease; }
 #veil.clear { opacity: 0; pointer-events: none; }
 /* its words go first: the sub may already be falling behind it, and they hung over the water as it cleared */
-#veil p { transition: opacity 0.2s ease; }
-#veil.clear p { opacity: 0; }
-#veil p { margin: 0; padding: 0 28px; max-width: 26em; text-align: center; font: italic 18px/1.4 var(--serif); color: var(--foam-dim); letter-spacing: 0.02em; }
+#veil-text, .veil-first { transition: opacity 0.2s ease; }
+#veil.clear #veil-text, #veil.clear .veil-first { opacity: 0; }
+#veil-text { margin: 0; padding: 0 28px; max-width: 26em; text-align: center; font: italic 18px/1.4 var(--serif); color: var(--foam-dim); letter-spacing: 0.02em; }
+/* The first time the veil is up (class "first", index.html) the page has not been seen yet, and on a phone's
+   connection it is up for seconds. So it says what this is and what there is to do, over snow falling: the wait
+   is the top of the dive, not a blank. After that (main.js) the veil is only the line saying what is waited for. */
+.veil-first, .veil-snow { display: none; }
+#veil.first { overflow: hidden; background: radial-gradient(130% 62% at 50% -12%, #0b2d2c 0%, #06181a 46%, var(--ink) 100%); }      /* daylight, a long way up; and the snow is cut off at the edges */
+#veil.first .veil-first { display: block; padding: 0 28px; text-align: center; }
+#veil.first #veil-text { font-size: 15px; }
+#veil.first #veil-text, .veil-first { position: relative; }      /* (in front of the snow) */
+.veil-first h1 { margin: 0 0 18px; font: italic 400 clamp(32px, 12vw, 64px)/1.05 var(--serif); color: var(--foam); letter-spacing: 0.005em; }
+/* (These two lines are set in faces the phone already has. The instruments' own would be fetched for them alone,
+   ahead of the game's code: on a slow connection that put the water a tenth of a second later. The name is in the
+   chart's italic, which the line under it has always fetched.) */
+.veil-do { margin: 0 auto; max-width: 30em; font: 400 16px/1.5 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--foam); }
+.veil-do span { display: block; text-wrap: balance; }
+/* (brighter than the instruments' dim amber: at this size that was under the 4.5 to 1 small print needs) */
+.veil-real { margin: 14px auto 0; font: 12px/1.5 ui-monospace, "SF Mono", Menlo, "Roboto Mono", monospace; color: rgba(245, 184, 90, 0.75); text-wrap: balance; }
+/* (the same test main.js makes before it opens a page into the quick dive: a thumb is told of swipes, a keyboard of piloting) */
+.veil-do .by-thumb { display: none; }
+@media (hover: none) and (pointer: coarse) { .veil-do .by-thumb { display: block; } .veil-do .by-keys { display: none; } }
+/* A keyboard's page is often there in a blink (the chart, from a browser that has been before), and the name was a
+   flash across it: there it waits a moment before it shows, and never shows once the veil is lifting. A phone's page
+   is seconds coming, and has its name from the first frame. */
+@media not all and (hover: none) and (pointer: coarse) { .veil-first { animation: veil-name 0.3s ease 0.2s backwards; } #veil.clear .veil-first { animation: none; } }
+@keyframes veil-name { from { opacity: 0; } }
+/* Each flake is moved by transform alone, which the browser can do off the page's own thread: they keep falling
+   while that thread is busy building the dive. */
+#veil.first .veil-snow { display: block; position: absolute; inset: 0; pointer-events: none; }
+.veil-snow i { position: absolute; top: -12px; left: calc(var(--x) * 1%); width: calc(var(--s) * 1px); height: calc(var(--s) * 1px); border-radius: 50%; background: #d8f3ec; opacity: var(--a); animation: veil-snow calc(var(--d) * 1s) linear calc(var(--o) * -1s) infinite; }
+/* In a window only a few lines tall (a small phone on its side, a page zoomed a long way in) the line that is being
+   waited for is the last thing to go: the name shrinks and the small print is left out. */
+@media (max-height: 340px) {
+  #veil.first { row-gap: 14px; }
+  .veil-first h1 { margin-bottom: 8px; font-size: 30px; }
+  .veil-real { display: none; }
+}
+@keyframes veil-snow { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(calc(var(--w) * 1px), calc(100vh + 24px), 0); } }
 
 /* ---------------------------------------------------------------- instruments ---------- */
 /* --veil runs 0 to 1 as the water behind the instruments gets bright (near the surface): the shading thickens with it */
@@ -423,6 +459,7 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
   * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
 @media (prefers-reduced-motion: reduce) {
+  #veil.first .veil-snow { display: none; }      /* (not stilled: a flake that does not fall is a speck on the glass) */
   #quick.falling .q-strip { filter: none !important; }
   .q-up, .q-tap { animation: none; }
 }
