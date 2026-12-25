@@ -531,7 +531,9 @@ test('the noise the sounds are made of is worked out ahead: the right length, ne
     assert.equal(h.length, rate * 2);
     let peak = 0, sum = 0;
     for (const v of h) { peak = Math.max(peak, Math.abs(v)); sum += v; }
-    assert.ok(peak > 0.3 && peak < 1.5, `the hiss is a hiss (${peak})`);
+    // (the hiss is made of chance: its loudest sample is about 1.2, and passed 1.5 once in two thousand runs of this
+    // test, failing it for no fault. 2 is what it would pass once in thousands of millions.)
+    assert.ok(peak > 0.3 && peak < 2, `the hiss is a hiss (${peak})`);
     assert.ok(Math.abs(sum / h.length) < 0.05, 'with no lean to one side');
     const t = tail(rate), n = t.length;
     assert.equal(n, Math.floor(rate * 3.2));

@@ -6,8 +6,9 @@ Pilot a three-person research submersible into Monterey Canyon, off the coast of
 the quick dive, played with one thumb. On a computer it opens on the chart, with both dives.
 
 You launch from a chart of the bay, vent your ballast tanks, and sink through the sunlight, twilight and
-midnight zones to one of four places scientists have really visited: a canyon wall, a cold seep, a
-shipping container lost in a storm, and the skeleton of a gray whale 2,891 metres down. On the bottom
+midnight zones to one of four places: a stretch of canyon wall, and three spots scientists have
+documented: a cold seep, a shipping container lost in a storm, and the skeleton of a gray whale 2,891
+metres down. On the bottom
 you fly by sonar and lamp light, photograph what lives there, then drop your weights and come home.
 
 There are no enemies and no timer. The point is to be there.
@@ -64,8 +65,13 @@ Drag the mouse to look around.
   research subs do. Ballast tanks cannot be blown at depth. If the battery dies, the weights release.
 - **The places.** The whale was found on 6 February 2002 at 2,891 m. The container fell from the
   *Med Taipei* in February 2004 and was found at 1,281 m. Clam Field is a seep at 875 to 920 m.
-- **The animals.** Every species in the logbook is one recorded in Monterey Bay, and each appears at
-  depths its entry gives. The facts in the logbook come from the sources listed below.
+- **The animals.** Every living thing in the logbook is one recorded in Monterey Bay or, for the
+  bloody-belly comb jelly, along this coast (MBARI gives its range as Canada to Baja California). More
+  than half the entries are a group (a genus, family or class), not one species; the second line of each
+  card says which. Each open-water animal is put into the water only inside the depth range its source
+  gives (the sea nettle's sources give none: see below), and the tests hold it there. The facts in the
+  logbook come from the sources listed below and were checked against them in December 2026. Two listed
+  sources were not opened in that check: the Rouse paper and the canyon poster.
 - **The sonar.** Each beam is traced over the real terrain, so slopes that face you echo brightly and
   objects throw acoustic shadows. The echo you hear is delayed by the true two-way travel time.
 
@@ -74,8 +80,18 @@ Drag the mouse to look around.
 - The submersible (*DSV Otter*) and its ship (*Tidewater*) are fictional. The sub's numbers are chosen
   to sit among published figures for real three-person subs.
 - Detail finer than the survey (smaller than about 10 m) is generated: ripples, rocks, ledges.
-- No coordinates have been published for the container, so it sits at the right depth on Smooth Ridge.
-  Its markings are invented. The whale skeleton's layout and the wall's inhabitants are reconstructions.
+- The reports give the container's depth and region but no coordinates, so it sits at the right depth on
+  Smooth Ridge. Its markings are invented. The whale skeleton's layout is a reconstruction.
+- The canyon wall dive is a spot the game picked on the real chart: no published dive is behind it.
+  Sponges and crinoids (the feather stars' group) do live on this canyon's rock walls, but glass sponges
+  and feather stars are placed on the wall and at Clam Field by their depth range, not from a record at
+  those two spots.
+- Brittle stars lie on the mud at all four dives. The papers listed below record them at the seeps, the
+  container and the whale fall; on the canyon wall they rest only on the group living from shallow water
+  to the deep sea. The white mats at the whale fall are shown under the seeps' name for theirs,
+  *Beggiatoa*: the whale-fall paper says only that a mat of bacteria grew there.
+- The sea nettle is kept between 2 and 90 m. That band is the game's choice: the sources say it lives at
+  the surface and give no depth figure.
 - Where each animal sits, and how many there are, is the game's choice. Midwater animals turn up far
   more often than they would on a real dive.
 - The water-column strip on the left shows sunlight on a compressed (logarithmic) scale so it can be
@@ -85,8 +101,9 @@ Drag the mouse to look around.
   each animal in front of the window. No sub moves like that and no dive is that lucky. The depths the
   animals are met at are depths they really keep to.
 - In the quick dive a thumb dragged across the dark leaves blue sparks. Small animals that flash when the
-  water is stirred are real and live at every depth, but nobody stirs the sea through a window: the
-  sparks are there for the hand. They are not drawn in daylight, where such light could not be seen.
+  water is disturbed are real, and animals that make their own light live at every depth the dive
+  reaches, but nobody stirs the sea through a window: the sparks are there for the hand. They are not
+  drawn in daylight, where such light could not be seen.
 
 ## Run it yourself
 
@@ -116,6 +133,10 @@ Seabed data: NOAA National Centers for Environmental Information, DEM mosaic ima
 Places and animals:
 
 - MBARI, "Whale carcass yields bone-devouring worms": https://www.mbari.org/whale-carcass-yields-bone-devouring-worms/
+- Goffredi and others, "Unusual benthic fauna associated with a whale fall in Monterey Canyon, California",
+  *Deep-Sea Research I*, 2004 (the day it was found, its length, and what lived beside it):
+  https://sanctuarysimon.org/regional_docs/monitoring_projects/100167_manuscript1.pdf
+- MBARI, the whale fall in 2002: https://www.mbari.org/?p=86401
 - Rouse, Goffredi and Vrijenhoek, "Osedax: bone-eating marine worms with dwarf males", *Science*, 2004
 - MBARI, Monterey Canyon poster (2012): https://www.mbari.org/wp-content/uploads/2016/02/MontereyCanyonPoster2012.pdf
 - Barry and others, "Biologic and geologic characteristics of cold seeps in Monterey Bay, California",
@@ -127,15 +148,50 @@ Places and animals:
   [bloody-belly comb jelly](https://www.mbari.org/animal/bloody-belly-comb-jelly/),
   [deep-sea crown jelly](https://www.mbari.org/animal/deep-sea-crown-jelly/),
   [common siphonophore](https://www.mbari.org/animal/common-siphonophore/)
+- MBARI, "Meet the siphonophores" (the giant siphonophore's depth): https://artsandculture.google.com/story/IQVx-CzUeGW3Ig
+- MBARI on giant larvaceans: [where they live](https://www.mbari.org/news/midwater-ecology-expedition-2018-log-4/),
+  [the house](https://www.mbari.org/news/sinkers-provide-missing-piece-in-deep-sea-puzzle/); Sherlock and
+  others, *Marine Biology*, 2016: https://pmc.ncbi.nlm.nih.gov/articles/PMC5159439
+- Sea nettle: [MBARI expedition log](https://www.mbari.org/news/midwater-ecology-expedition-fall-2019-log-4/),
+  [NOAA sanctuaries](https://sanctuaries.noaa.gov/earthisblue/wk320-pacific-sea-nettles.html)
+- MBARI on the vampire squid: [what it eats](https://www.mbari.org/news/mbari-researchers-discover-what-vampire-squids-eat-its-not-what-you-think/),
+  [looking for it in Monterey Canyon](https://www3.mbari.org/expeditions/Midwater2011/logbook/day5.htm)
+- Helmet jelly: [Woods Hole Oceanographic Institution](https://www.whoi.edu/ocean-learning-hub/ocean-facts/helmet-jellyfish),
+  [Animal Diversity Web](https://animaldiversity.org/accounts/Periphylla_periphylla/)
 - MBARI, bioluminescence: https://www.mbari.org/project/bioluminescence-and-fluorescence/
+- Light made when the water is disturbed: Letendre and others, *Frontiers in Marine Science*, 2024:
+  https://www.frontiersin.org/articles/10.3389/fmars.2023.1299602/full
+- Marine snow and the ocean's light zones: NOAA Ocean Service,
+  https://oceanservice.noaa.gov/facts/marinesnow.html and https://oceanservice.noaa.gov/facts/light_travel.html
+- Siphonophores in MBARI's own dive records around Monterey Bay: Jaffe, MBARI intern report, 2013:
+  https://www.mbari.org/wp-content/uploads/2015/10/Jaffe.pdf
+- Crown and helmet jellies seen in Monterey Canyon: Osborn and others, *Deep-Sea Research I*, 2007,
+  doi 10.1016/j.dsr.2007.04.015 (its summary only)
+- The chalky tubes of this family of tube worms: Smithsonian Environmental Research Center,
+  https://invasions.si.edu/nemesis/species_summary/-170
 - Monterey Bay Aquarium animal pages:
   [giant siphonophore](https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/giant-siphonophore),
   [helmet jelly](https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/helmet-jelly),
   [northern lampfish](https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/northern-lampfish),
   [droopy sea pen](https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/droopy-sea-pen),
+  [sea nettle](https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/sea-nettle),
+  [blue-tailed giant larvacean](https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/blue-tailed-giant-larvacean),
+  [feather star](https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/feather-star),
   [longspine thornyhead](https://www.montereybayaquarium.org/animals-the-ocean/animals-a-to-z/longspine-thornyhead)
 - NOAA Fisheries, shortspine thornyhead: https://www.fisheries.noaa.gov/species/shortspine-thornyhead
-- MBARI, the lost shipping container and what settled on it: https://www.mbari.org/?p=86235
+- Glass sponges: [NOAA Ocean Service](https://oceanservice.noaa.gov/facts/glass-sponge.html),
+  [MBARI, fingered goblet sponge](https://www.mbari.org/animal/fingered-goblet-sponge/)
+- Feather star (how it holds on, how deep): Walla Walla University, https://inverts.wallawalla.edu/Echinodermata/Class_Crinoidea/Florometra_serratissima.html
+- Brittle stars: University of California Museum of Paleontology, https://ucmp.berkeley.edu/echinodermata/ophiuroidea.html
+- Rattails (the family's shape): Museums Victoria, https://fishesofaustralia.net.au/Home/family/264
+- Northern lampfish (a lanternfish): FishBase, https://www.fishbase.se/summary/Stenobrachius-leucopsarus
+- Why deep-sea animals are red: NOAA Ocean Exploration, https://oceanexplorer.noaa.gov/facts/red-color.html
+- MBARI, the lost shipping container (the loss, the tyres): https://www.mbari.org/?p=86235
+- What settled on the container: Taylor and others, "Deep-sea faunal communities associated with a lost
+  intermodal shipping container in the Monterey Bay National Marine Sanctuary, CA", *Marine Pollution
+  Bulletin*, 2014: https://research.nhm.org/dataimages/monterey/TaylorEtAl2014.pdf ; MBARI's account of
+  it: https://www.mbari.org/?p=86178 ; NOAA's 2023 report on the same container (Smooth Ridge):
+  https://repository.library.noaa.gov/view/noaa/50841/noaa_50841_DS1.pdf
 - MBARI, the canyon's size: https://www.mbari.org/canyon-up-close-new-animation-drains-monterey-bay-to-uncover-the-beauty-of-its-geology/
 - Monterey Bay National Marine Sanctuary, condition report (the oxygen minimum zone):
   https://sanctuaries.noaa.gov/science/condition/monterey-bay-2015/state-offshore.html

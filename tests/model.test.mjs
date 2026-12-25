@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -362,6 +362,63 @@ test('the first thing on the page says what the page is, before any of the game 
   assert.match(main, /\nfunction fail\(err, final = false\) \{\n[^]*?\n  plainVeil\(\);\n  veilText\.textContent = net \?/, 'a failure is said on the plain veil');
   // and the page's own description says what the veil says
   assert.match(page, /<meta name="description" content="Pilot a research submersible into Monterey Canyon\./);
+});
+
+test('a link to the page shows a picture of the game where it is shared', () => {
+  const root = path.join(DATA, '..');
+  const page = readFileSync(path.join(root, 'index.html'), 'utf8'), readme = readFileSync(path.join(root, 'README.md'), 'utf8');
+  const head = page.slice(0, page.indexOf('</head>'));
+  // (Open Graph's own tags are written with property=, the card's with name=: a scraper looks for each under its own)
+  const prop = (name) => { const m = head.match(new RegExp(`<meta ${name.startsWith('og:') ? 'property' : 'name'}="${name}" content="([^"]*)">`)); assert.ok(m, `${name} is given`); return m[1]; };
+  // the address is the one the page is really served at (the README's link), written whole: a scraper does not
+  // know where it is, and a picture's address that is not whole is not fetched
+  const live = readme.match(/https:\/\/[a-z0-9-]+\.github\.io\/marine-snow\//)[0];
+  assert.equal(prop('og:url'), live);
+  assert.equal(prop('og:image'), `${live}og.jpg`);
+  assert.equal(prop('og:type'), 'website');
+  assert.equal(prop('twitter:card'), 'summary_large_image', 'shown as a wide picture, not a thumbnail');
+  // it says what the page says
+  assert.equal(prop('og:title'), page.match(/<title>([^<]+)<\/title>/)[1]);
+  // (not the thumb's line: a link is read on laptops too, and they open on the chart)
+  const real = page.match(/<p class="veil-real">([^<]+)<\/p>/)[1].replace(/&nbsp;/g, ' ');
+  assert.equal(prop('og:description'), `Sink through Monterey Canyon and photograph what lives there. ${real.replace(/\. Real/g, ', real')}`);
+  assert.equal(prop('apple-mobile-web-app-title'), 'Marine Snow', 'the name under the home-screen mark');
+  assert.ok(prop('og:description').length <= 160, 'short enough not to be cut');
+  assert.match(prop('og:image:alt'), /giant larvacean/);
+  assert.equal((head.match(/property="og:image"/g) || []).length, 1);
+  // the picture: there, a JPEG, the size the tags say and the shape previews are cut to (1.91 to 1), and not heavy
+  const jpg = readFileSync(path.join(root, 'og.jpg'));
+  assert.ok(jpg[0] === 0xff && jpg[1] === 0xd8, 'a JPEG');
+  assert.equal(prop('og:image:type'), 'image/jpeg');
+  let at = 2, size = null;
+  while (at < jpg.length && !size) {
+    assert.equal(jpg[at], 0xff);
+    const marker = jpg[at + 1], len = jpg.readUInt16BE(at + 2);
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) size = [jpg.readUInt16BE(at + 7), jpg.readUInt16BE(at + 5)];
+    at += 2 + len;
+  }
+  assert.deepEqual(size, [1200, 630]);
+  assert.deepEqual([prop('og:image:width'), prop('og:image:height')], ['1200', '630']);
+  assert.ok(jpg.length > 30000 && jpg.length < 300000, `${Math.round(jpg.length / 1024)} KB`);
+  assert.ok(jpg[jpg.length - 2] === 0xff && jpg[jpg.length - 1] === 0xd9, 'and whole: it ends where a JPEG ends');
+  // nothing in it says where it was made (a photograph's notes can carry a machine's name)
+  assert.ok(!jpg.includes('Exif') && !jpg.includes('/Users/') && !jpg.includes('<x:xmpmeta'));
+  // the tab's mark is written into the page: the page does not ask for an icon that is not there
+  const icon = head.match(/<link rel="icon" href="(data:image\/svg\+xml,[^"]+)">/)[1];
+  const svg = decodeURIComponent(icon.slice('data:image/svg+xml,'.length));
+  assert.match(svg, /^<svg xmlns='http:\/\/www\.w3\.org\/2000\/svg' viewBox='0 0 32 32'>.*<\/svg>$/);
+  assert.ok((svg.match(/<circle /g) || []).length >= 3, 'snow');
+  // and the mark a phone puts on its home screen: a square picture, the size phones ask for, with no see-through corners
+  assert.match(head, /<link rel="apple-touch-icon" href="apple-touch-icon\.png">/);
+  const png = readFileSync(path.join(root, 'apple-touch-icon.png'));
+  assert.equal(png.subarray(0, 8).toString('latin1'), '\x89PNG\r\n\x1a\n');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [180, 180]);
+  assert.equal(png[25], 2, 'plain colour: no see-through corners (a phone fills those with black)');
+  assert.ok(!png.includes('tRNS'), 'and no colour named as see-through');
+  assert.ok(png.length < 80000 && !png.includes('/Users/'));
+  // none of it is in the way of the first frame: the picture and the home-screen mark are not fetched by the page itself
+  assert.ok(!/og\.jpg|apple-touch-icon/.test(page.slice(page.indexOf('<body>'))) && !/og\.jpg|apple-touch-icon/.test(readFileSync(path.join(root, 'css', 'style.css'), 'utf8')));
+  for (const f of readdirSync(path.join(root, 'src'))) assert.ok(!/og\.jpg|apple-touch-icon/.test(readFileSync(path.join(root, 'src', f), 'utf8')), `${f} does not fetch them either`);
 });
 
 test('a quick dive is in the water before the chart of the canyon has come', () => {
@@ -1502,15 +1559,14 @@ test('the logbook says where to look: every hint names the dives the game really
   assert.deepEqual(ids.filter((id) => SPECIES[id].target).map((id) => SPECIES[id].target).sort(), [...sites].sort(), 'one target to a dive');
 
   // the scattered animals: listed at a site exactly when the rule that scatters them puts some within reach of
-  // its target. (Those that need rock are listed only where there is rock to stand on, which the rule does not know.)
+  // its target. (Those that need rock too: they are scattered only on the two dives they are listed at.)
   const rules = new Map();
   for (const d of BENTHIC) { if (!SPECIES[d.id]) continue; if (!rules.has(d.id)) rules.set(d.id, []); rules.get(d.id).push(d); }      // (the list scatters stones too)
   assert.deepEqual([...rules.keys()].sort(), ['brittle', 'crab', 'featherstar', 'pompom', 'seapen', 'seapig', 'sponge', 'thorny']);
   for (const [id, defs] of rules) {
     const here = SITES.filter((s) => defs.some((d) => d.count({ site: s.id, depth: s.targetDepth, near: 30 }) > 0)).map((s) => s.id);
     assert.ok(SPECIES[id].at, `${id} is in the logbook as a seabed animal`);
-    if (defs.every((d) => d.ground === 'rock')) assert.ok(SPECIES[id].at.every((s) => here.includes(s)), `${id}: only where the rule allows it`);
-    else assert.deepEqual([...SPECIES[id].at].sort(), [...here].sort(), `${id}: the logbook and the scatter rule name the same dives`);
+    assert.deepEqual([...SPECIES[id].at].sort(), [...here].sort(), `${id}: the logbook and the scatter rule name the same dives`);
   }
   // rattails patrol the bottom of every dive deeper than their limit
   assert.deepEqual([...SPECIES.rattail.at].sort(), SITES.filter((s) => s.targetDepth > RATTAIL.deeperThan).map((s) => s.id).sort());
@@ -1542,10 +1598,245 @@ test('the logbook says where to look: every hint names the dives the game really
   assert.equal(whereToLook('seapig'), 'on the mud at the lost container and the whale fall.');
   assert.equal(whereToLook('nettle'), 'in open water, near the surface. On the way down, on any dive from the surface.');
   assert.equal(whereToLook('vampire'), 'in open water, 600 to 900 m. Near the bottom at Clam Field, and on the way down to the deeper dives.');
-  assert.equal(whereToLook('helmet'), 'in open water, below 350 m by day. Near the bottom at every dive site.');
+  assert.equal(whereToLook('helmet'), 'in open water, surface to 4,000 m (in this game, below 350 m). Near the bottom at every dive site.');
+  assert.equal(whereToLook('praya'), 'in open water, surface to 600 m (in this game, below 300 m). Near the bottom at the canyon wall, and on the way down to the deeper dives.');
+  assert.ok(whereToLook('nanomia').startsWith('in open water, surface to 700 m. '), 'said only where the gap is a real one: this one is drawn from 30 m');
   assert.equal(whereToLook('whale'), 'the target of the whale fall dive, 2,891 m down.');
   // and the logbook prints it
   assert.match(readFileSync(path.join(DATA, '..', 'src', 'screens.js'), 'utf8'), /Look for it: \$\{whereToLook\(id\)\}/);
+});
+
+test('the logbook keeps to what its sources say: no animal is met outside the depths printed for it', async () => {
+  const { SPECIES } = await import('../src/species.js');
+  const { MIDWATER } = await import('../src/life.js');
+  const root = path.join(DATA, '..'), read = (...p) => readFileSync(path.join(root, ...p), 'utf8');
+  const readme = read('README.md'), mission = read('src', 'mission.js'), sites = read('src', 'sites.js');
+  // the range the logbook prints is the one its source gives; the band the game keeps the animal to is never wider
+  const printed = (home) => {
+    const m = home.match(/^(?:about )?(surface|[\d,]+) to ([\d,]+) m$/);
+    return m && [m[1] === 'surface' ? 0 : Number(m[1].replace(/,/g, '')), Number(m[2].replace(/,/g, ''))];
+  };
+  const drifters = Object.keys(SPECIES).filter((id) => SPECIES[id].band);
+  // the nine ranges as their sources print them, written out here too: a range is changed in two places, on purpose
+  const PRINTED = {
+    nettle: 'near the surface',          // MBARI's log has it in surface waters; no page gives a figure
+    larvacean: 'about 50 to 300 m',      // MBARI, midwater ecology log, 2018: in Monterey Bay
+    nanomia: 'surface to 700 m',         // MBARI's page for the animal
+    praya: 'surface to 600 m',           // MBARI, Meet the siphonophores
+    comb: '250 to 1,500 m',              // MBARI's page for the animal
+    lampfish: '700 to 1,000 m',          // Monterey Bay Aquarium
+    vampire: '600 to 900 m',             // MBARI's page for the animal
+    atolla: '500 to 5,000 m',            // MBARI's page for the animal
+    helmet: 'surface to 4,000 m',        // Monterey Bay Aquarium
+  };
+  assert.deepEqual(Object.fromEntries(drifters.map((id) => [id, SPECIES[id].home])), PRINTED);
+  for (const id of drifters) {
+    const sp = SPECIES[id], range = printed(sp.home);
+    if (id === 'nettle') { assert.equal(sp.home, 'near the surface'); continue; }
+    assert.ok(range, `${id}: its range is printed as depths, with nothing added (${sp.home})`);
+    assert.ok(sp.band[0] >= range[0] && sp.band[1] <= range[1], `${id}: kept to ${sp.band}, inside the ${sp.home} its source gives`);
+  }
+  // the sea nettle's source gives no figure, and the page that says what is made up says so
+  assert.ok(SPECIES.nettle.band[1] <= 100 && /sea nettle is kept between 2 and 90 m\. That band is the game's choice/.test(readme.replace(/\n\s*/g, ' ')));
+  assert.deepEqual(SPECIES.nettle.band, [2, 90]);
+  // the figures a check against the sources changed (December 2026), held where the sources put them:
+  // MBARI gives the giant siphonophore surface to 600 m (it was drawn to 1,000 m), and giant larvaceans about 50 to 300 m
+  assert.equal(SPECIES.praya.home, 'surface to 600 m');
+  assert.ok(MIDWATER.praya[1] <= 600 && MIDWATER.larvacean[1] <= 300 && MIDWATER.larvacean[0] >= 50);
+  assert.equal(SPECIES.larvacean.home, 'about 50 to 300 m');
+  // no source gives a daytime depth in metres for the lampfish or the helmet jelly, so no range is printed 'by day'
+  for (const id of drifters) assert.ok(!/by day|by night/.test(SPECIES[id].home), `${id}: ${SPECIES[id].home}`);
+  assert.ok(!/spends the day/.test(SPECIES.lampfish.fact));
+  // the helmet jelly is drawn to 3,300 m: its card does not say it keeps to the twilight zone over a gauge that reads 2,000
+  assert.ok(MIDWATER.helmet[1] > 1000 && !/twilight zone/.test(SPECIES.helmet.fact));
+  // the survey counted no Tanner crab on the container, only on the mud around it
+  assert.match(SPECIES.crab.fact, /around the lost container/);
+  assert.ok(!/on the lost container/.test(SPECIES.crab.fact));
+  // sizes the sources give as the largest are not printed as the usual
+  assert.match(SPECIES.vampire.fact, /up to 30 cm/); assert.match(SPECIES.atolla.fact, /Up to 15 cm/);
+  // what the check took out, each where it was: the seep paper never says gills; no page gives a herd of hundreds, a
+  // wait in ambush, or a need for bare rock (eleven glass sponges grew on the steel container)
+  assert.ok(!/gills/.test(SPECIES.clam.fact + sites));
+  assert.ok(!/herd|hundred|flock/.test(SPECIES.seapig.fact));
+  assert.ok(!/waits|ambush|very still/.test(SPECIES.thorny.fact));
+  assert.ok(!/needs bare rock/.test(SPECIES.sponge.fact));
+  // the survey names the container's thornyheads by genus only, so the entry is the genus
+  assert.deepEqual([SPECIES.thorny.name, SPECIES.thorny.latin], ['Thornyhead', 'Sebastolobus']);
+  // the Neptune snail lives on the mud around the container too (18 in the nearest ring): only the tube worms and
+  // scallops are said to need the steel
+  assert.ok(!/snails that the mud/.test(mission) && /tube worms and scallops that the mud around it could not house/.test(mission));
+  assert.ok(!/Nothing in this patch depends on the sun|Almost everything below/.test(mission));
+  for (const sp of Object.values(SPECIES)) assert.ok(sp.fact.length <= 215 && /\.$/.test(sp.fact), `${sp.name}: a card's worth, on a phone 320 wide too, where 228 letters reached the photograph (${sp.fact.length})`);
+  // what the pilot is told on the way down: in order of depth, and the larvacean's line is said where larvaceans are
+  const notes = [...mission.matchAll(/^  \[(\d+), \(/gm)].map((m) => Number(m[1]));
+  assert.ok(notes.length >= 8 && notes.every((d, i) => !i || d > notes[i - 1]), `${notes}`);
+  const told = mission.match(/^  \[(\d+), \(\) => 'Giant larvaceans live at these depths/m);
+  assert.ok(told, 'the pilot is still told where giant larvaceans live, in those words');
+  const said = Number(told[1]);
+  assert.ok(said >= SPECIES.larvacean.band[0] && said <= SPECIES.larvacean.band[1], `${said} m`);
+  assert.ok(!/more than a metre/.test(mission + SPECIES.larvacean.fact), 'the house can be a metre wide: one source says up to, one says more');
+  // the README claims no more than this: the wall is the game's own spot, two animals are placed by range, and the
+  // papers the records come from are listed
+  const flat = readme.replace(/\n\s*/g, ' ');
+  assert.ok(!/really visited/.test(flat));
+  assert.match(flat, /The canyon wall dive is a spot the game picked on the real chart/);
+  assert.match(flat, /placed on the wall and at Clam Field by their depth range, not from a record at those two spots/);
+  assert.match(flat, /Each open-water animal is put into the water only inside the depth range its source gives \(the sea nettle's sources give none: see below\)/);
+  assert.ok(!/line by line/.test(flat), 'the check read paraphrases of the pages, and two sources it never opened');
+  assert.match(flat, /More than half the entries are a group/);
+  assert.ok(Object.values(SPECIES).filter((sp) => !sp.target && !/^[A-Z][a-z]+ [a-z]+$/.test(sp.latin)).length > 12, 'which they are');
+  for (const source of ['100167_manuscript1.pdf', 'TaylorEtAl2014.pdf', 'IQVx-CzUeGW3Ig', 'midwater-ecology-expedition-2018-log-4', 'noaa_50841_DS1.pdf', 'whoi.edu/ocean-learning-hub/ocean-facts/helmet-jellyfish']) assert.ok(readme.includes(source), source);
+  // every entry with a page of its own on the list is still on it
+  for (const page of ['sea-pig', 'pom-pom-anemone', 'rattail-fish', 'vampire-squid', 'bloody-belly-comb-jelly', 'deep-sea-crown-jelly', 'common-siphonophore', 'giant-siphonophore', 'helmet-jelly', 'northern-lampfish', 'droopy-sea-pen', 'sea-nettle', 'shortspine-thornyhead']) assert.ok(readme.includes(`/${page}`), page);
+});
+
+test('in the full dive too, no open-water animal is put in the water, swims, or is logged outside its band', async () => {
+  const { Life, MIDWATER, LAMPFISH_LAYER, SHOAL_HALF } = await import('../src/life.js');
+  const { SPECIES, depthToLog, shownDepth } = await import('../src/species.js');
+  const seabed = (h) => ({ sample: () => ({ h, rock: 0, slope: 0 }), height: () => h, normal(x, z, out) { out[0] = 0; out[1] = 1; out[2] = 0; return out; } });
+  const life = (h) => new Life(new THREE.Scene(), new THREE.Scene(), seabed(h), { id: 'whalefall', lon: -122.4 }, { main: { x: 0, z: 0 }, blocked: () => false });
+  const inside = (l, where) => {
+    for (const s of l.swimmers) { const d = -s.mesh.position.y, [lo, hi] = MIDWATER[s.id]; assert.ok(d >= lo - 1e-6 && d <= hi + 1e-6, `${where}: a ${s.id} at ${d.toFixed(1)} m, band ${lo} to ${hi}`); }
+    if (l.school) assert.ok(-l.school.c.y >= LAMPFISH_LAYER[0] + SHOAL_HALF - 0.02 && -l.school.c.y <= LAMPFISH_LAYER[1] - SHOAL_HALF + 0.02, `${where}: the shoal at ${-l.school.c.y}`);
+  };
+  // a sub falling free (0.7 m/s) throws its animals 15 m ahead of itself: that carried each kind past the foot of its band
+  const met = new Set();
+  // (and under way as it sinks, when the ring is thrown ahead and to one side)
+  for (const [vx, vy, from, to] of [[0, -0.71, 3, 1150], [0, 0.9, 1150, 3], [0.5, -0.5, 240, 720]]) {
+    const l = life(-5000), cam = new THREE.Vector3(0, -from, 0), vel = new THREE.Vector3(vx, vy, 0), dt = 0.1;
+    for (let t = 0; vy < 0 ? -cam.y < to : -cam.y > to; t += dt) { cam.addScaledVector(vel, dt); l.update(dt, cam, vel, 1); inside(l, `${vy} m/s at ${Math.round(-cam.y)} m`); for (const s of l.swimmers) met.add(s.id); if (l.school) met.add('lampfish'); }
+    l.dispose();
+  }
+  assert.deepEqual([...met].sort(), [...Object.keys(MIDWATER), 'lampfish'].sort(), 'and every kind is still met on the way');
+  // holding still at the very edge of a band, where the ring's own scatter (7 m up or down) used to cross it
+  for (const d of [100, 300, 600, 700, 900, 1000]) {
+    const l = life(-5000), cam = new THREE.Vector3(0, -d, 0), vel = new THREE.Vector3(0, 0, 0);
+    for (let i = 0; i < 400; i++) { l.spawn(cam, vel); l.swimmers.length > 60 && l.swimmers.splice(0, 30); }
+    for (let i = 0; i < 300; i++) l.update(0.1, cam, vel, 1);
+    inside(l, `holding at ${d} m`);
+    l.dispose();
+  }
+  // where the ground stands above a band's shallow end, that kind is not put there at all: it is neither lifted
+  // out of its band to clear the mud nor pushed down into it. (A rise to 296 m beside water 340 m deep.)
+  { const rise = (x) => (x > 4 ? -296 : -340), stepped = { sample: (x) => ({ h: rise(x), rock: 0, slope: 0 }), height: rise, normal(x, z, out) { out[0] = 0; out[1] = 1; out[2] = 0; return out; } };
+    const l = new Life(new THREE.Scene(), new THREE.Scene(), stepped, { id: 'wall', lon: -121.9 }, { main: { x: 0, z: 0 }, blocked: () => false });
+    const cam = new THREE.Vector3(0, -304, 0), vel = new THREE.Vector3(0, 0, 0), kinds = { over: new Set(), beside: new Set() };
+    for (let i = 0; i < 600; i++) {
+      l.spawn(cam, vel);
+      for (const s of l.swimmers) { const p = s.mesh.position; assert.ok(p.y > rise(p.x), `a ${s.id} at ${(-p.y).toFixed(1)} m is in the ground`); (p.x > 4 ? kinds.over : kinds.beside).add(s.id); }
+      inside(l, 'beside a rise'); l.swimmers.length = 0;
+    }
+    assert.ok(kinds.beside.has('praya') && !kinds.over.has('praya') && kinds.over.size > 0, `${[...kinds.over]} over the rise, ${[...kinds.beside]} beside it`);
+    l.dispose(); }
+  // an animal is never brought back to within sight of the sub by being kept to its band: under way and sinking
+  // at 295 m, a larvacean thrown ahead to 311 m and brought up to 300 m would be five metres under the window
+  { const l = life(-5000), cam = new THREE.Vector3(0, -295, 0), vel = new THREE.Vector3(0.6, -0.71, 0); let seen = 0;
+    for (let i = 0; i < 900; i++) {
+      l.spawn(cam, vel);
+      for (const s of l.swimmers) { seen += s.id === 'larvacean'; assert.ok(s.mesh.position.distanceTo(cam) >= 14 - 1e-9, `a ${s.id} appears ${s.mesh.position.distanceTo(cam).toFixed(1)} m away`); }
+      inside(l, 'under way at 295 m'); l.swimmers.length = 0;
+    }
+    assert.ok(seen > 5, `larvaceans are still met there (${seen})`);
+    l.dispose(); }
+
+  // a shoal that rising ground lifts out of its layer is gone, and none is made over ground that high (not one a frame)
+  { let h = -5000, made = 0;
+    const bed = { sample: () => ({ h, rock: 0, slope: 0 }), height: () => h, normal(x, z, out) { out[0] = 0; out[1] = 1; out[2] = 0; return out; } };
+    const scene = new THREE.Scene(), add = scene.add.bind(scene);
+    const l = new Life(scene, new THREE.Scene(), bed, { id: 'clamfield', lon: -122 }, { main: { x: 0, z: 0 }, blocked: () => false });
+    scene.add = (o) => { made += o.geometry === l.schoolGeo; return add(o); };
+    const cam = new THREE.Vector3(0, -700.6, 0), vel = new THREE.Vector3(0, 0, 0);
+    l.update(0.1, cam, vel, 1);
+    assert.ok(l.school && made === 1, 'a shoal at the very top of its layer');
+    h = -702.5;
+    for (let i = 0; i < 200; i++) { l.update(0.1, cam, vel, 1); inside(l, 'over ground that has come up'); }
+    assert.ok(!l.school && made === 1, `no shoal there, and none made and thrown away (${made})`);
+    l.dispose(); }
+
+  // the logbook: an open-water animal goes in at its own depth, not the sub's, and inside its band
+  assert.equal(depthToLog('praya', 612, -598.4), 598);
+  assert.equal(depthToLog('praya', 612, -600.6), 600, 'the rounding at a band\'s edge does not put it over');
+  assert.equal(depthToLog('vampire', 596, -599.6), 600);
+  assert.equal(depthToLog('crab', 437.6, -440), 438, 'a seabed animal goes in at the depth the sub was at, as before');
+  assert.equal(depthToLog('praya', 471.2, undefined), 471);
+  for (const id of Object.keys(SPECIES)) if (SPECIES[id].band) for (const y of [-1, -95, -305, -650, -1100, -3400]) { const d = depthToLog(id, 500, y); assert.ok(d >= SPECIES[id].band[0] && d <= SPECIES[id].band[1], `${id} at ${d}`); }
+  assert.match(readFileSync(path.join(DATA, '..', 'src', 'mission.js'), 'utf8'), /depth: depthToLog\(hit\.id, d, hit\.y\)/);
+  // and an entry logged before a band was corrected is shown by its dive alone, not at a depth the logbook now denies
+  assert.equal(shownDepth('praya', 917), null); assert.equal(shownDepth('larvacean', 387), null);
+  assert.equal(shownDepth('praya', 471), 471); assert.equal(shownDepth('crab', 917), 917); assert.equal(shownDepth('whale', 2891), 2891);
+  assert.match(readFileSync(path.join(DATA, '..', 'src', 'screens.js'), 'utf8'), /shownDepth\(id, e\.depth\) === null \? where : /);
+  // the report of a full dive says the same of each photograph: the animal's depth, kept beside the sub's for the chart
+  assert.match(readFileSync(path.join(DATA, '..', 'src', 'mission.js'), 'utf8'), /depth: d, seenAt: depthToLog\(hit\.id, d, hit\.y\), t: /);
+  assert.match(readFileSync(path.join(DATA, '..', 'src', 'screens.js'), 'utf8'), /metres\(p\.seenAt \?\? p\.depth\)/);
+});
+
+test('what lives on the seabed is put only where the logbook says: rock dwellers on the two rocky dives, each kind inside the depths printed for it', async () => {
+  const { Life, BENTHIC } = await import('../src/life.js');
+  const { SPECIES } = await import('../src/species.js');
+  // a seabed in stripes of rock and mud, falling away to the south from `top` metres down, half a metre to the metre
+  const depthAt = (top, z) => top + Math.max(0, z) * 0.5;
+  const bed = (top) => ({ _o: {}, sample(x, z) { const o = this._o; o.h = -depthAt(top, z); o.rock = Math.floor(x / 16) % 2 ? 1 : 0; o.slope = 0.5; return o; }, height(x, z) { return this.sample(x, z).h; }, normal(x, z, out) { out[0] = 0; out[1] = 1; out[2] = 0; return out; } });
+  const scatter = (site, top) => {
+    const life = new Life(new THREE.Scene(), new THREE.Scene(), bed(top), { id: site, lon: -122 }, { main: { x: 900, z: 900 }, blocked: () => false }), all = [];
+    for (let cx = -3; cx < 3; cx++) for (let cz = 0; cz < 6; cz++) { const key = `${cx},${cz}`; life.addChunk({ cx, cz, key }); all.push(...life.chunks.get(key)); }
+    return all;
+  };
+  const n = (all, id) => all.filter((it) => it.id === id).length;
+  // sponges and feather stars: where the logbook says to look, and on no other rock (they stood at 2,880 m by the whale)
+  for (const id of ['sponge', 'featherstar']) assert.deepEqual(SPECIES[id].at, ['wall', 'clamfield']);
+  for (const [site, top] of [['wall', 400], ['clamfield', 880]]) { const all = scatter(site, top); assert.ok(n(all, 'sponge') > 20 && n(all, 'featherstar') > 5, `${site}: ${n(all, 'sponge')} sponges, ${n(all, 'featherstar')} feather stars`); }
+  for (const [site, top] of [['container', 1250], ['whalefall', 2850]]) {
+    const all = scatter(site, top);
+    assert.equal(n(all, 'sponge') + n(all, 'featherstar'), 0, `${site}: none on its rock`);
+    assert.ok(n(all, 'boulder') > 50 && n(all, 'brittle') > 50, 'the rock and the mud are there, with what else lives on them');
+  }
+  assert.match(readFileSync(path.join(DATA, '..', 'README.md'), 'utf8').replace(/\n\s*/g, ' '), /glass sponges and feather stars are placed on the wall and at Clam Field by their depth range/);
+  // each kind inside the depths printed on its card, one by one: a chunk's middle can be inside them and its edge not
+  const deep = (id) => BENTHIC.find((d) => d.id === id).deep, figure = (id, re) => SPECIES[id].fact.match(re).slice(1).map((v) => Number(v.replace(/,/g, '')));
+  assert.deepEqual(deep('seapig'), figure('seapig', /from ([\d,]+) to ([\d,]+) m/));
+  assert.deepEqual(deep('seapen'), figure('seapen', /from ([\d,]+) to ([\d,]+) m/));
+  assert.deepEqual(deep('pompom'), figure('pompom', /from ([\d,]+) to ([\d,]+) m/));
+  assert.deepEqual(deep('thorny'), [0, ...figure('thorny', /down to ([\d,]+) m/)]);
+  assert.deepEqual(deep('featherstar'), [10, 1252]);      // (the README's page for how deep feather stars live)
+  for (const [site, top, id] of [['clamfield', 950, 'seapig'], ['wall', 150, 'seapen'], ['wall', 60, 'pompom'], ['container', 1455, 'thorny'], ['clamfield', 1200, 'featherstar']]) {
+    const got = scatter(site, top).filter((it) => it.id === id), [lo, hi] = deep(id);
+    assert.ok(got.length > 3, `${id}: ${got.length} put down on ground from ${top} to ${top + 96} m`);
+    for (const it of got) assert.ok(depthAt(top, it.z) >= lo && depthAt(top, it.z) <= hi, `a ${id} on ground ${depthAt(top, it.z).toFixed(1)} m down, where its card says ${lo} to ${hi} m`);
+  }
+});
+
+test('a line about a depth is said near that depth or not at all, however fast the clock is run', async () => {
+  const { nextLine, NOTE_LATE, NOTE_DEPTHS } = await import('../src/mission.js');
+  // the rule: a line with a depth to be said by is dropped once the sub is past it; the ship's lines are always said
+  const q = [{ text: 'a', by: 120 }, { text: 'b', by: 200 }, { who: 'ship', text: 'c' }, { text: 'd', by: 250 }];
+  assert.equal(nextLine(q, 192).text, 'b', 'the first is past, the second is not');
+  assert.equal(nextLine(q, 900).text, 'c');
+  assert.equal(nextLine(q, 900), null, 'and nothing is said in place of a line that came up too late');
+  assert.equal(q.length, 0);
+  assert.equal(nextLine([{ text: 'e', by: 250 }], 250).text, 'e');
+  // a dive at each speed of the clock: the sub sinks 0.7 m a second of the dive's time, and a line takes 4.2 s of the pilot's
+  const run = (warp) => {
+    const queue = [], said = [], dt = 1 / 60;
+    let gap = 0.8, i = 0;
+    for (let d = 0; d < 2400; d += 0.7 * warp * dt) {
+      gap -= dt;
+      const l = queue.length && gap <= 0 ? nextLine(queue, d) : null;
+      if (l) { said.push([l.at, d]); gap = 4.2; }
+      while (i < NOTE_DEPTHS.length && d >= NOTE_DEPTHS[i]) { queue.push({ at: NOTE_DEPTHS[i], by: NOTE_DEPTHS[i] + NOTE_LATE }); i++; }
+    }
+    return said;
+  };
+  for (const warp of [1, 4, 16, 64]) {
+    const said = run(warp);
+    for (const [at, d] of said) assert.ok(d >= at && d <= at + NOTE_LATE + 1, `at ${warp} times, the line for ${at} m is said at ${d.toFixed(0)} m`);
+    assert.ok(said.length >= 6, `at ${warp} times ${said.length} of the ${NOTE_DEPTHS.length} are said`);
+  }
+  assert.equal(run(1).length, NOTE_DEPTHS.length); assert.equal(run(16).length, NOTE_DEPTHS.length, 'every line is still said at 16 times');
+  assert.ok(NOTE_LATE >= 30 && NOTE_LATE <= 60);
+  // and the dive uses it: the lines on the way down are queued with the depth to be said by
+  const mission = readFileSync(path.join(DATA, '..', 'src', 'mission.js'), 'utf8');
+  assert.match(mission, /const l = this\.queue\.length && this\.gap <= 0 \? nextLine\(this\.queue, d\) : null;/);
+  assert.match(mission, /this\.queue\.push\(\{ who: null, text: NOTES\[this\.noteIndex\]\[1\]\(d\), by: NOTES\[this\.noteIndex\]\[0\] \+ NOTE_LATE \}\)/);
 });
 
 test('what holds on to rock is dealt out by the rock: a cliff carries its share, in patches, and the wall dive\'s target is crowded', async () => {

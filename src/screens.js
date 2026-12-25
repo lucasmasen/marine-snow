@@ -1,5 +1,5 @@
 // Pause, the end-of-dive report and the logbook.
-import { SPECIES, whereToLook } from './species.js';
+import { SPECIES, whereToLook, shownDepth } from './species.js';
 import { SITES } from './sites.js';
 import { metres } from './hud.js';
 
@@ -91,7 +91,7 @@ export class Screens {
       for (const p of order) {
         if (seen.has(p.id)) continue;
         seen.add(p.id);
-        cards.append(speciesCard(p.id, p.thumb, `${metres(p.depth)} m`, r.newKinds.includes(p.id)));
+        cards.append(speciesCard(p.id, p.thumb, `${metres(p.seenAt ?? p.depth)} m`, r.newKinds.includes(p.id)));
       }
       s.append(cards);
     } else s.append(el('p', 'lede', 'No photographs this time. Put an animal in the middle of the window, wait for the brackets, and press P.'));
@@ -114,7 +114,10 @@ export class Screens {
     const cards = el('div', 'cards');
     for (const id of [...have, ...ids.filter((i) => !book.species[i])]) {
       const e = book.species[id];
-      if (e) { const site = SITES.find((x) => x.id === e.site); cards.append(speciesCard(id, e.thumb, `${metres(e.depth)} m, ${site ? site.name.toLowerCase() : ''}`, false)); }
+      if (e) {
+        const site = SITES.find((x) => x.id === e.site), where = site ? site.name.toLowerCase() : '';
+        cards.append(speciesCard(id, e.thumb, shownDepth(id, e.depth) === null ? where : `${metres(e.depth)} m, ${where}`, false));
+      }
       else {
         const sp = SPECIES[id], c = el('div', 'card unseen');
         c.append(el('div', 'blank', 'not yet photographed'), el('h3', '', sp.name), el('div', 'latin', sp.latin), el('p', '', `Look for it: ${whereToLook(id)}`));

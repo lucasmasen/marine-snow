@@ -12,7 +12,7 @@ export const SITES = [
     id: 'clamfield', grid: 'clamfield', name: 'Clam Field', lon: -122.0333, lat: 36.7327,
     targetDepth: 900, region: 'Western canyon wall',
     kicker: 'Cold seep',
-    brief: 'Fluid rich in sulphide and methane leaks from the wall here. Clams that farm bacteria in their gills live on it, in the dark, without the sun.',
+    brief: 'Fluid rich in sulphide and methane leaks from the wall here. Clams that farm bacteria inside their bodies live on it, in the dark, without the sun.',
     start: { dx: -117, dz: -68 }, exact: true,
   },
   {
@@ -26,7 +26,7 @@ export const SITES = [
     id: 'whalefall', grid: 'whalefall', name: 'The whale fall', lon: -122.4333, lat: 36.6133,
     targetDepth: 2891, region: 'Lower canyon axis',
     kicker: 'Midnight zone',
-    brief: 'A gray whale came to rest on the canyon floor. In 2002 it gave science a new kind of animal: worms with no mouth and no gut that eat bone.',
+    brief: 'A gray whale came to rest on the canyon floor. Found in 2002, it gave science a new kind of animal: worms with no mouth and no stomach that eat bone.',
     start: { dx: 120, dz: 100 }, exact: true,
   },
 ];

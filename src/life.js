@@ -426,10 +426,11 @@ function jellyMaterial(opts) {
 // The drifters of the open water: [shallowest, deepest (m), how common]. In this order: mix() hands them
 // out in it. The logbook's 'look for it' lines are checked against these (species.js, the tests).
 export const MIDWATER = {
-  nettle: [2, 90, 3], larvacean: [100, 400, 1.2], nanomia: [30, 700, 2.2], praya: [300, 1000, 0.45],
+  nettle: [2, 90, 3], larvacean: [100, 300, 1.2], nanomia: [30, 700, 2.2], praya: [300, 600, 0.45],
   comb: [250, 1500, 2.0], vampire: [600, 900, 0.5], atolla: [500, 3300, 1.2], helmet: [350, 3300, 1.0],
 };
-export const LAMPFISH_LAYER = [700, 1000];      // the shoal's daytime layer, m
+export const LAMPFISH_LAYER = [700, 1000];      // the layer the shoal keeps to, m (the Aquarium's figure)
+export const SHOAL_HALF = 1.2;      // half the shoal's height, m: its middle stays this far inside the layer
 // Higher above the seabed than this, nothing that lives on it can be seen (the farthest any of it shows is 60 m,
 // and the lamps throw 45), so it is not drawn. Drawn all the way down, it was most of every frame of the descent:
 // several hundred animals of a thousand corners each, four times over once the lamps and their shadows are on.
@@ -464,20 +465,26 @@ export function rockShare(rockPerMetre, patch = 1, crowd = 1) {
 
 // ---- seafloor scatter ----------------------------------------------------------------------
 // count: expected number in one 32 m chunk given ctx { site, depth, near (m to the dive target) }.
+// deep: the depths the logbook prints for the kind (m). Each one is put only on ground inside them, whatever the
+// depth at the middle of its chunk (sea pigs stood at 991 m on the edge of the Clam Field dive, under 'from 1,000 m').
+// What holds on to rock is put only on the two dives the logbook sends a pilot to for it. It was on every rock:
+// feather stars stood at 2,880 m beside the whale, and the deepest any listed source puts one is 1,252 m.
+const ROCK_DIVES = new Set(['wall', 'clamfield']);
+const onRock = (c, n) => (ROCK_DIVES.has(c.site) ? n : 0);
 export const BENTHIC = [
   { id: 'brittle', see: 13, shadow: false, make: () => C.brittleStar(3), cap: 2500, scale: [0.8, 1.7], ground: 'mud', radius: 0.12, tint: [0xffffff, 0xf6e2d0, 0xdcc2b2], count: (c) => (c.depth > 300 ? 70 : 20) },
-  { id: 'seapig', see: 24, make: C.seaPig, cap: 2500, scale: [0.8, 1.35], ground: 'mud', radius: 0.1, count: (c) => (c.depth > 1000 ? 26 + (c.site === 'whalefall' ? 380 * Math.exp(-c.near / 26) : 0) : 0) },
-  { id: 'pompom', see: 28, make: () => C.pomPom(2), cap: 300, scale: [0.6, 1.6], ground: 'mud', radius: 0.18, tint: [0xffffff, 0xffe8e0, 0xffd8cc], count: (c) => 5 + (c.site === 'container' ? 16 * Math.exp(-c.near / 14) : 0) + (c.site === 'whalefall' ? 14 * Math.exp(-c.near / 22) : 0) },
-  { id: 'seapen', see: 30, make: C.seaPen, cap: 300, scale: [0.7, 1.5], ground: 'mud', radius: 0.5, sway: 0.11, sink: 0.02, upright: true, side: THREE.DoubleSide, count: (c) => (c.depth > 200 ? 11 * (c.site === 'container' ? 1 - 0.8 * Math.exp(-c.near / 12) : 1) : 0) },
+  { id: 'seapig', see: 24, make: C.seaPig, cap: 2500, scale: [0.8, 1.35], ground: 'mud', radius: 0.1, deep: [1000, 6000], count: (c) => (c.depth > 1000 ? 26 + (c.site === 'whalefall' ? 380 * Math.exp(-c.near / 26) : 0) : 0) },
+  { id: 'pompom', see: 28, make: () => C.pomPom(2), cap: 300, scale: [0.6, 1.6], ground: 'mud', radius: 0.18, tint: [0xffffff, 0xffe8e0, 0xffd8cc], deep: [100, 4100], count: (c) => 5 + (c.site === 'container' ? 16 * Math.exp(-c.near / 14) : 0) + (c.site === 'whalefall' ? 14 * Math.exp(-c.near / 22) : 0) },
+  { id: 'seapen', see: 30, make: C.seaPen, cap: 300, scale: [0.7, 1.5], ground: 'mud', radius: 0.5, sway: 0.11, sink: 0.02, upright: true, side: THREE.DoubleSide, deep: [200, 6300], count: (c) => (c.depth > 200 ? 11 * (c.site === 'container' ? 1 - 0.8 * Math.exp(-c.near / 12) : 1) : 0) },
   { id: 'crab', see: 28, make: C.crab, cap: 200, scale: [0.8, 1.3], ground: 'any', radius: 0.3, count: (c) => (c.depth < 1950 && c.depth > 300 ? 2.2 + (c.site === 'clamfield' ? 4 * Math.exp(-c.near / 30) : 0) : 0) },
-  { id: 'thorny', see: 28, make: C.thornyhead, cap: 200, scale: [0.7, 1.6], ground: 'any', radius: 0.25, side: THREE.DoubleSide, lift: 0.045, count: (c) => (c.depth < 1500 && c.depth > 200 ? 2.5 + (c.site === 'container' ? 9 * Math.exp(-c.near / 12) : 0) : 0) },
-  { id: 'sponge', see: 32, make: () => C.sponge(5, 0), crowd: 12, cap: 400, scale: [0.6, 1.9], ground: 'rock', radius: 0.25, rough: 0.95, pores: 120, tint: [0xffffff, 0xfff6dc, 0xffeccf], count: (c) => (c.depth < 1400 ? 24 : 5) },
-  { id: 'featherstar', see: 22, make: () => C.featherStar(6), crowd: 3, cap: 400, scale: [0.7, 1.4], ground: 'rock', radius: 0.2, sway: 0.5, sink: 0.003, side: THREE.DoubleSide, tint: [0xffffff, 0xfff0d6, 0xf4c2a2], count: (c) => (c.depth < 1400 ? 26 : 4) },
+  { id: 'thorny', see: 28, make: C.thornyhead, cap: 200, scale: [0.7, 1.6], ground: 'any', radius: 0.25, side: THREE.DoubleSide, lift: 0.045, deep: [0, 1500], count: (c) => (c.depth < 1500 && c.depth > 200 ? 2.5 + (c.site === 'container' ? 9 * Math.exp(-c.near / 12) : 0) : 0) },
+  { id: 'sponge', see: 32, make: () => C.sponge(5, 0), crowd: 12, cap: 400, scale: [0.6, 1.9], ground: 'rock', radius: 0.25, rough: 0.95, pores: 120, tint: [0xffffff, 0xfff6dc, 0xffeccf], count: (c) => onRock(c, c.depth < 1400 ? 24 : 5) },
+  { id: 'featherstar', see: 22, make: () => C.featherStar(6), crowd: 3, cap: 400, scale: [0.7, 1.4], ground: 'rock', radius: 0.2, sway: 0.5, sink: 0.003, side: THREE.DoubleSide, tint: [0xffffff, 0xfff0d6, 0xf4c2a2], deep: [10, 1252], count: (c) => onRock(c, c.depth < 1400 ? 26 : 4) },
   { id: 'boulder', see: 60, make: () => C.boulder(7), cap: 2500, scale: [0.1, 0.75], ground: 'rock', radius: 0, sink: 0.3, rough: 0.9, count: () => 90, extra: (c) => 5 },
   // The other two sponge shapes. They sit at the end of the list because each entry's place in it seeds
   // where its animals land: adding them here moves nothing that was already on the seabed.
-  { id: 'sponge', see: 32, make: () => C.sponge(21, 1), crowd: 1.5, cap: 320, scale: [0.7, 1.7], ground: 'rock', radius: 0.25, rough: 0.95, pores: 120, tint: [0xffffff, 0xeee4cc, 0xd9d2c4], count: (c) => (c.depth < 1400 ? 20 : 4) },
-  { id: 'sponge', see: 32, make: () => C.sponge(34, 2), crowd: 12, cap: 280, scale: [0.6, 1.6], ground: 'rock', radius: 0.28, rough: 0.95, pores: 120, tint: [0xffffff, 0xfff6dc, 0xfff0c8], count: (c) => (c.depth < 1400 ? 16 : 3) },
+  { id: 'sponge', see: 32, make: () => C.sponge(21, 1), crowd: 1.5, cap: 320, scale: [0.7, 1.7], ground: 'rock', radius: 0.25, rough: 0.95, pores: 120, tint: [0xffffff, 0xeee4cc, 0xd9d2c4], count: (c) => onRock(c, c.depth < 1400 ? 20 : 4) },
+  { id: 'sponge', see: 32, make: () => C.sponge(34, 2), crowd: 12, cap: 280, scale: [0.6, 1.6], ground: 'rock', radius: 0.28, rough: 0.95, pores: 120, tint: [0xffffff, 0xfff6dc, 0xfff0c8], count: (c) => onRock(c, c.depth < 1400 ? 16 : 3) },
 ];
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _n = new THREE.Vector3(), _q2 = new THREE.Quaternion(), _col = new THREE.Color();
@@ -552,6 +559,7 @@ export class Life {
         if (def.ground === 'rock' && s.rock < 0.5 && !(def.id === 'boulder' && i < 5)) continue;
         if (this.targets && this.targets.blocked(x, z)) continue;
         const h = s.h;
+        if (def.deep && (-h < def.deep[0] || -h > def.deep[1])) continue;
         const k = hash2(i, chunk.cx + chunk.cz * 57, seed + 3);
         const sc = def.scale[0] + (def.scale[1] - def.scale[0]) * k * k;
         sb.normal(x, z, _nrm);
@@ -681,11 +689,17 @@ export class Life {
     const floor = this.seabed.height(mesh.position.x, mesh.position.z) + 1.5 + (d.drop ? d.drop * sc : d.r);
     if (mesh.position.y < floor) mesh.position.y = floor + r() * 4;
     if (mesh.position.y > -1) mesh.position.y = -1 - r() * 3;
+    // And never outside the depths its source gives. The ring is thrown ahead of a falling sub, which carried a kind
+    // past the foot of its band (a giant larvacean at 309 m, where the logbook says 300).
+    const [lo, hi] = MIDWATER[id];
+    if (-lo < floor) { mesh.material.dispose(); return; }      // rising ground has left its band no water here
+    mesh.position.y = Math.min(-lo, Math.max(-hi, mesh.position.y));
+    if (mesh.position.distanceTo(cam) < 14) { mesh.material.dispose(); return; }      // (brought back level with the sub, it would appear in sight)
     mesh.rotation.set((r() - 0.5) * 0.9, r() * 6.28, (r() - 0.5) * 0.9);
     mesh.frustumCulled = false;
     this.postScene.add(mesh);
     const dir = new THREE.Vector3(0, 1, 0).applyEuler(mesh.rotation);
-    this.swimmers.push({ id, mesh, dir, speed: d.speed, r: d.r * sc, flash: 0, def: d });
+    this.swimmers.push({ id, mesh, dir, speed: d.speed, r: d.r * sc, flash: 0, def: d, band: [lo, hi] });
   }
 
   update(dt, cam, subVel, lampLevel) {
@@ -707,6 +721,7 @@ export class Life {
       const s = this.swimmers[i], m = s.mesh;
       const pulse = 0.5 + 0.5 * Math.sin(W.uTime.value * m.material.uniforms.uPulse.value + m.material.uniforms.uPhase.value);
       m.position.addScaledVector(s.dir, s.speed * pulse * dt);
+      if (s.band) m.position.y = Math.min(-s.band[0], Math.max(-s.band[1], m.position.y));      // it swims on, but not out of its band
       const d = m.position.distanceTo(cam);
       // startled animals flash when the sub comes close in the dark
       if (d < 4.5 && lampLevel < 0.05 && s.def.glow > 0 && s.flash <= 0 && !s.calm && this._r() < dt * 0.9) s.flash = 1;
@@ -764,16 +779,21 @@ export class Life {
     }
   }
 
-  // A shoal of lampfish in their daytime layer.
+  // A shoal of lampfish in the layer they keep to.
   updateSchool(dt, cam) {
     const depth = -cam.y;
     const inLayer = depth > LAMPFISH_LAYER[0] && depth < LAMPFISH_LAYER[1];
     if (!this.school && inLayer) {
-      const n = 46, mesh = new THREE.InstancedMesh(this.schoolGeo, this.schoolMat, n);
-      mesh.frustumCulled = false;
-      this.scene.add(mesh);
-      const r = this._r, a = r() * 6.28;
-      this.school = { mesh, n, c: new THREE.Vector3(cam.x + Math.cos(a) * 20, cam.y - 2 + r() * 4, cam.z + Math.sin(a) * 20), heading: a + Math.PI + (r() - 0.5), off: Array.from({ length: n }, () => [(r() - 0.5) * 5, (r() - 0.5) * 2, (r() - 0.5) * 5, r() * 6.28]), t: 0 };
+      const r = this._r, a = r() * 6.28, cx = cam.x + Math.cos(a) * 20, cz = cam.z + Math.sin(a) * 20;
+      // (none is made where the ground stands above the layer: it would only be lifted out of it)
+      if (this.seabed.height(cx, cz) + 3 <= -LAMPFISH_LAYER[0] - SHOAL_HALF) {
+        const n = 46, mesh = new THREE.InstancedMesh(this.schoolGeo, this.schoolMat, n);
+        mesh.frustumCulled = false;
+        this.scene.add(mesh);
+        // its middle is kept inside the layer, top and bottom: the sub's own depth can be a metre from the edge
+        const cy = Math.min(-LAMPFISH_LAYER[0] - SHOAL_HALF, Math.max(-LAMPFISH_LAYER[1] + SHOAL_HALF, cam.y - 2 + r() * 4));
+        this.school = { mesh, n, c: new THREE.Vector3(cx, cy, cz), heading: a + Math.PI + (r() - 0.5), off: Array.from({ length: n }, () => [(r() - 0.5) * 5, (r() - 0.5) * 2, (r() - 0.5) * 5, r() * 6.28]), t: 0 };
+      }
     }
     const s = this.school;
     if (!s) return;
@@ -791,7 +811,8 @@ export class Life {
       s.mesh.setMatrixAt(i, _m);
     }
     s.mesh.instanceMatrix.needsUpdate = true;
-    if (s.c.distanceTo(cam) > 60 || !inLayer) { this.scene.remove(s.mesh); s.mesh.dispose(); this.school = null; }
+    // (and a shoal that rising ground has lifted out of its layer is gone)
+    if (s.c.distanceTo(cam) > 60 || !inLayer || -s.c.y < LAMPFISH_LAYER[0] + SHOAL_HALF - 0.01) { this.scene.remove(s.mesh); s.mesh.dispose(); this.school = null; }
   }
 
   // Everything that could be the subject of a photograph: fn(id, x, y, z, radius).

@@ -1,6 +1,6 @@
 // The dive itself: what the surface says, what there is to do, photographs, the logbook.
 import * as THREE from '../vendor/three.module.js';
-import { SPECIES } from './species.js';
+import { SPECIES, depthToLog } from './species.js';
 import * as phys from './subphysics.js';
 import * as ocean from './ocean.js';
 import { metres, aimLine } from './hud.js';
@@ -18,25 +18,34 @@ const TARGET = {
   wall: { label: 'the canyon wall', special: ['sponge', 'featherstar'], specialText: 'Photograph a sponge or a feather star',
     found: 'Bare rock. On a seabed that is nearly all mud, anything that needs a hard place to hold on crowds onto it.' },
   clamfield: { label: 'the cold seep', special: ['clam'], specialText: 'Photograph the seep clams',
-    found: 'White mats of bacteria and beds of clams mark where sulphide leaks out of the mud. Nothing in this patch depends on the sun.' },
+    found: 'White mats of bacteria and beds of clams mark where sulphide leaks out of the mud. Both run on chemistry, not sunlight.' },
   container: { label: 'the container', special: ['tubeworm', 'scallop', 'whelk'], specialText: 'Photograph an animal living on the container',
-    found: 'Upside down, as it was found in June 2004. Seven years after it was lost it carried tube worms, scallops and snails that the mud around it could not house.' },
+    found: 'Upside down, as it was found in June 2004. Seven years after it was lost it carried tube worms and scallops that the mud around it could not house.' },
   whalefall: { label: 'the whale', special: ['osedax'], specialText: 'Photograph the bone-eating worms',
-    found: 'Found on 6 February 2002. The red fringe on the bones is Osedax: worms with no mouth and no gut, living on the skeleton.' },
+    found: 'Found on 6 February 2002. The red fringe on the bones is Osedax: worms with no mouth and no stomach, living on the skeleton.' },
 };
 
 // Things worth knowing on the way down. Each fires once, when the sub passes that depth.
 const NOTES = [
   [12, () => 'Red is the first colour the water takes. Everything outside is already turning blue-green.'],
-  [70, () => 'The specks drifting past are marine snow: dead plankton, mucus and dust sinking from the surface. Almost everything below lives on it.'],
+  [70, () => 'The specks drifting past are marine snow: dead plants and animals, droppings and dust sinking from the surface. Much of the life below feeds on it.'],
+  [150, () => 'Giant larvaceans live at these depths. Each one builds a house of mucus that can be a metre wide to strain the water for food.'],
   [200, () => '200 metres. The sunlight zone ends here and the twilight zone begins.'],
-  [330, () => 'Giant larvaceans live at these depths. Each one builds a mucus house more than a metre wide to strain the water for food.'],
   [600, () => 'Entering the oxygen minimum zone, 600 to 1,000 metres. The vampire squid lives right in it.'],
-  [780, () => 'Three out of four animals in the open water here can make their own light. Most only glow when something disturbs them.'],
+  [780, () => 'About three out of four animals in the open water can make their own light.'],
   [1000, () => '1,000 metres. The midnight zone. No sunlight reaches this deep.'],
   [1500, (d) => `Outside pressure is ${metres(ocean.absolutePressureBar(d))} bar: about ${metres(ocean.absolutePressureBar(d) * 1.02)} kilograms on every square centimetre of the hull.`],
   [2200, (d) => `Water temperature ${ocean.temperatureAt(d).toFixed(1)} °C. It barely changes from here to the bottom.`],
 ];
+export const NOTE_DEPTHS = NOTES.map((n) => n[0]);
+// A line about a depth is not said once the sub is this far past it (m). The lines are said one at a time, and with
+// the clock run fast they fell behind the fall: at 64 times, '200 metres' was said at 561 m.
+export const NOTE_LATE = 50;
+// The next line to say with the sub at this depth, taken off the queue; null if nothing is left worth saying.
+export function nextLine(queue, depth) {
+  while (queue.length && queue[0].by !== undefined && depth > queue[0].by) queue.shift();
+  return queue.shift() || null;
+}
 
 const _f = new THREE.Vector3();
 // What the camera is pointed at: the smallest photographable thing under the cross-hairs.
@@ -143,8 +152,8 @@ export class Mission {
   update(dt, ctx) {
     const s = this.sub, hud = this.hud, d = phys.depthOf(s);
     this.gap -= dt;
-    if (this.queue.length && this.gap <= 0) {
-      const l = this.queue.shift();
+    const l = this.queue.length && this.gap <= 0 ? nextLine(this.queue, d) : null;
+    if (l) {
       hud.say(l.who, l.text);
       if (this.audio) this.audio.radio(!!l.who);
       this.gap = l.who ? 3.2 : 4.2;
@@ -154,7 +163,7 @@ export class Mission {
     if (this.phase === 'surface' && d > 4) this.phase = 'descent';
     if (this.phase === 'descent') {
       while (this.noteIndex < NOTES.length && d >= NOTES[this.noteIndex][0]) {
-        if (NOTES[this.noteIndex][0] < this.site.targetDepth - 60) this.say(null, NOTES[this.noteIndex][1](d));
+        if (NOTES[this.noteIndex][0] < this.site.targetDepth - 60) this.queue.push({ who: null, text: NOTES[this.noteIndex][1](d), by: NOTES[this.noteIndex][0] + NOTE_LATE });
         this.noteIndex++;
       }
       if (s.altitude < 75 && s.descentWeights > 0 && !this.flags.dropCall) {
@@ -249,7 +258,7 @@ export class Mission {
     // a miss is not a photograph: it is not counted and does not push a real one out of the report
     if (!hit) { this.hud.say(null, this.sub.lights === 0 && d > FLASH.daylight ? 'Too dark for a photograph. Lamps are on L.' : 'Nothing in the frame. Get closer and put it in the middle of the window.'); return; }
     this.shots++;
-    this.photos.push({ id: hit.id, thumb, depth: d, t: this.sub.t });
+    this.photos.push({ id: hit.id, thumb, depth: d, seenAt: depthToLog(hit.id, d, hit.y), t: this.sub.t });
     if (this.photos.length > 24) {
       // keep one picture of every kind: let go of the oldest that has a later picture of the same thing
       const ph = this.photos;
@@ -261,7 +270,7 @@ export class Mission {
     const closeness = hit.d / Math.max(0.05, hit.r);
     const had = this.book.species[hit.id];
     if (!had || closeness < (had.closeness ?? 1e9)) {
-      this.book.species[hit.id] = { thumb, site: this.site.id, depth: Math.round(d), closeness, date: had ? had.date : new Date().toISOString().slice(0, 10) };
+      this.book.species[hit.id] = { thumb, site: this.site.id, depth: depthToLog(hit.id, d, hit.y), closeness, date: had ? had.date : new Date().toISOString().slice(0, 10) };
       saveLogbook(this.book);
     }
     if (fresh) this.newKinds.push(hit.id);

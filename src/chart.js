@@ -35,7 +35,7 @@ export class Chart {
     });
     const car = el('div', 'cartouche');
     car.append(el('h1', '', 'Marine Snow'));
-    car.append(el('p', 'sub', 'Four dives in a three-person submersible. The seabed is NOAA’s survey of Monterey Canyon, the water behaves like sea water, and the animals are ones scientists have recorded here.'));
+    car.append(el('p', 'sub', 'Four dives in a three-person submersible. The seabed is NOAA’s survey of Monterey Canyon, the water behaves like sea water, and the animals are ones scientists have recorded off this coast.'));
     this.brief = el('div', 'brief');
     car.append(this.brief);
     const foot = el('div', 'chart-foot');
