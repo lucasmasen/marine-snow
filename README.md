@@ -14,8 +14,10 @@ There are no enemies and no timer. The point is to be there.
 
 ## Two ways to dive
 
-**The quick dive** is about two minutes and needs one thumb. Swipe up and the sub falls to the next
-animal; tap and the camera takes its picture, which goes into your logbook. Once on every dive the lamps
+**The quick dive** is about two minutes and needs one thumb. It goes under by itself and stops at the
+first animal; tap and the camera takes its picture, which goes into your logbook. Swipe up and the sub
+falls to the next one. (If your device is set to reduce motion, it waits at the surface for a swipe or a
+tap instead.) Once on every dive the lamps
 go off for an animal that makes its own light: touch the dark and it flashes, and the camera takes it by
 that light. The dive ends on the seabed at the thing the site is named for, with a few close looks at
 what lives around it. On a computer: `Space` or the scroll wheel to fall, click to photograph.

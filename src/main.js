@@ -169,7 +169,8 @@ async function boot() {
   const id = params.get('site'), q = params.get('quick');
   if (id) await startDive(siteById(id), { atBottom: params.get('start') !== 'surface' });
   // A phone opens straight into the water: the quick dive is the one a thumb can fly. ?quick=<site> asks
-  // for it anywhere, ?chart for the chart.
+  // for it anywhere, ?chart for the chart. (&auto=0 has a quick dive wait at the surface to be swiped, as it
+  // does for a player who has asked for less motion: the automated checks use it.)
   else if (q !== null ? q !== '0' : coarse && !params.has('chart')) await startDive(quickSite(q), { quick: true });
   else toChart();
 }
@@ -261,7 +262,7 @@ async function startDive(site, opts = {}) {
   G.mission = new Mission({ site, hud, sub: s, targets: G.targets, life: G.life, seabed: G.seabed, atBottom: !!opts.atBottom, book, audio: quick ? null : audio });
   G.peekYaw = G.peekPitch = 0; G.fade = 0;
   camera.fov = baseFov; camera.updateProjectionMatrix();
-  G.quick = quick ? new Drop({ site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm }) : null;
+  G.quick = quick ? new Drop({ site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0' }) : null;
   // the animals this dive starts among are built behind the veil, and their program compiled with the rest below:
   // on the quick dive every one it will stop at, so no fall waits on a shape being made; on the long dive the
   // first kind that lives where it begins

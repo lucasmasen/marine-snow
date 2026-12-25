@@ -141,7 +141,9 @@ export class Audio {
   clunk() { this.tone(120, 0.5, 0.5, { to: 38, wet: 0.5 }); this.burst(900, 0.8, 0.09, 0.3, { wet: 0.4 }); this.burst(240, 2, 0.7, 0.12, { when: 0.12, wet: 0.7 }); }
   thud(strength = 1) { this.tone(70, 0.6, Math.min(0.8, 0.3 * strength), { to: 28, wet: 0.4 }); this.burst(180, 0.7, 0.3, Math.min(0.5, 0.2 * strength), { type: 'lowpass' }); }
   switch() { this.burst(3000, 2, 0.025, 0.12); }
-  vent() { if (!this.ready) return; const g = this.bubble.g.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0.3, t + 0.25); g.setTargetAtTime(0, t + 4.5, 2.2); }
+  // (not before the sound is running: the sub may go under before the page has been touched, and set going on a
+  // stopped clock the bubbles played at the first touch instead, seconds after the tanks were empty)
+  vent() { if (!this.live) return; const g = this.bubble.g.gain, t = this.ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0.3, t + 0.25); g.setTargetAtTime(0, t + 4.5, 2.2); }
   creak() {
     const f = 140 + Math.random() * 260, n = 2 + (Math.random() * 3 | 0);
     for (let i = 0; i < n; i++) this.tone(f * (1 + i * 0.07), 0.12 + Math.random() * 0.1, 0.05, { type: 'triangle', to: f * 0.82, wet: 0.5, when: i * (0.05 + Math.random() * 0.04) });

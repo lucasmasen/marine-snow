@@ -19,7 +19,7 @@ export const zoneAt = (d) => { let z = ZONES[0][1]; for (const [top, name] of ZO
 export const DROP = {
   lampsBelow: 80,        // m: the lamps come on by themselves below this (the still camera needs them from 90 m)
   clear: 45,             // m: the last meeting in open water is at least this far above the seabed
-  first: [10, 34],       // m: the first meeting is this shallow whenever something lives there
+  first: [10, 20],       // m: the first meeting is this shallow whenever something lives there
   hover: 1.8,            // m: skids above the mud once the sub is down
   back: 4,               // m: how far short of the target's edge the sub comes down
   fallMin: 0.9, fallMax: 2.6,      // s: the shortest and the longest fall
@@ -28,6 +28,7 @@ export const DROP = {
   closeStops: 4,         // the most things the sub noses up to on the seabed
   reach: 26,             // m: how far from where it came down it will go for one
   expose: 0.3,           // s: from a touch in the dark to the shutter, when the animal's light is at its height
+  lead: 0.35,            // s: a dive that opens by itself waits this long at the surface, about as long as the loading card takes to lift
   rest: 0.45,            // s: the dark between two flashes of an animal that has been touched
 };
 
@@ -129,8 +130,12 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 export class Drop {
   // ui: the quick dive's own readouts (dropui.js), or null. shake: (pattern) => a buzz in the hand. still: where
   // the still camera's lens is on the sub, in the sub's own frame (x to starboard, y up, z astern).
-  constructor({ site, sub, seabed, life, targets, mission, camera, audio, env, ui = null, book, rand = Math.random, shake = () => {}, onEnd = () => {}, still = new THREE.Vector3(0.7, -0.6, -2.2), calm = false }) {
+  // auto: the first fall is not waited for. The dive opens on the surface and goes under by itself, so that the
+  // first thing anyone is asked to do is touch an animal, not read how to start. (A page that opened on empty
+  // water and a line of instructions had nothing alive on it until its visitor had worked out what to do.)
+  constructor({ site, sub, seabed, life, targets, mission, camera, audio, env, ui = null, book, rand = Math.random, shake = () => {}, onEnd = () => {}, still = new THREE.Vector3(0.7, -0.6, -2.2), calm = false, auto = false }) {
     this.calm = calm;      // the player has asked their device for less motion: no streaked snow, no widening of the view in a fall
+    this.auto = auto; this.lead = auto ? DROP.lead : 0;
     Object.assign(this, { site, sub, seabed, life, targets, mission, camera, audio, env, ui, book, rand, shake, onEnd, still });
     this.floor = -seabed.height(sub.x, sub.z);
     this.stops = planDrop({ floor: this.floor, seen: book.species, rand });
@@ -146,21 +151,24 @@ export class Drop {
     this.taken = new Set(); this.fresh = []; this.shots = 0; this.photos = [];
     this.zone = zoneAt(0); this.lampsWere = false; this.ended = false;
     sub.lights = 0;
-    if (ui) { ui.begin(this); ui.caption({ title: site.name, sub: `${Math.round(this.floor).toLocaleString('en-US')} m down`, hint: 'swipe up to dive' }); }
+    if (ui) { ui.begin(this); ui.caption({ title: site.name, sub: `${Math.round(this.floor).toLocaleString('en-US')} m down`, hint: auto ? '' : 'swipe up to dive' }); }
   }
 
   get stop() { return this.i >= 0 ? this.stops[this.i] : null; }
   get depth() { return phys.depthOf(this.sub); }
 
-  // The next meeting. A swipe during a fall is kept for when it lands, so a fast thumb is not ignored.
+  // The next meeting. A swipe during a fall is kept for when it lands, so a fast thumb is not ignored. Not so in
+  // the fall a self-starting dive opens with: a swipe then was made before there was anything to swipe past (it is
+  // what a thumb does to any page that has just opened), and kept, it carried the sub straight by the first animal.
   next() {
     if (this.ended) return false;
-    if (this.mode !== 'hold') { this.queued = true; return false; }
+    if (this.mode !== 'hold') { if (!(this.move && this.move.opening)) this.queued = true; return false; }
     if (this.i >= this.stops.length - 1) { this.finish(); return true; }
     const s = this.sub, to = this.stops[this.i + 1];
     if (this.i < 0) phys.ventBallast(s);
     this.release();
-    const m = this.move = { x0: s.x, y0: s.y, z0: s.z, x1: s.x, y1: -to.depth, z1: s.z, yaw0: s.yaw, yaw1: s.yaw, t: 0, met: false, to };
+    const opening = this.auto && this.i < 0;      // whether it went under by itself or a thumb hurried it
+    const m = this.move = { x0: s.x, y0: s.y, z0: s.z, x1: s.x, y1: -to.depth, z1: s.z, yaw0: s.yaw, yaw1: s.yaw, t: 0, met: false, to, opening };
     // the open water is seen from the pilot's seat; the seabed, once the sub is down on it, from the camera outside
     const eyes = to.kind === 'close' ? 'still' : to.kind === 'floor' ? this.cam : 'pilot';
     if (eyes !== this.cam) this.cut = { to: eyes, t: 0 };
@@ -174,7 +182,8 @@ export class Drop {
       if (this.audio) this.audio.rush(m.T);
     }
     this.idle = 0;
-    if (this.ui) this.ui.leave();
+    // (the fall a dive opens with keeps the site's name on the glass: it is the only time it is shown)
+    if (this.ui && !opening) this.ui.leave();
     return true;
   }
 
@@ -183,6 +192,9 @@ export class Drop {
   tap() {
     if (this.ended || this.mode !== 'hold') return false;
     this.idle = 0;
+    // at the surface there is nothing to photograph: a touch there is taken to mean "go" (it used to fire the
+    // camera at empty water and answer "Nothing in the frame")
+    if (this.i < 0) { this.next(); return false; }
     const st = this.stop;
     if (st && st.kind === 'glow' && this.hero && this.hero.sw) {
       // touched, it lights up; and the camera, with nothing else to see by, opens on that light
@@ -246,6 +258,7 @@ export class Drop {
   step(dt) {
     const s = this.sub;
     this.t += dt; this.idle += dt;
+    if (this.lead > 0 && this.i < 0 && !this.move) { this.lead -= dt; if (this.lead <= 0) this.next(); }
     let x = s.x, y = s.y, z = s.z;
     if (this.move) {
       const m = this.move;

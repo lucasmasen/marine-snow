@@ -154,7 +154,7 @@ test('the depth gauge turns like a counter: a wheel stands still until the one b
 });
 
 // ---- one whole dive, with nothing drawn: a sub, a flat seabed, a sea that hands out animals ----
-function rig({ floor = 430, rand = dice(3), book = { species: {} }, calm = false, things = [['sponge', 3, 0.4], ['crab', -4, 0.15], ['sponge', 6, 0.4], ['featherstar', 9, 0.2], ['thorny', -8, 0.3], ['seapen', 12, 0.3]] } = {}) {
+function rig({ floor = 430, rand = dice(3), book = { species: {} }, calm = false, auto = false, things = [['sponge', 3, 0.4], ['crab', -4, 0.15], ['sponge', 6, 0.4], ['featherstar', 9, 0.2], ['thorny', -8, 0.3], ['seapen', 12, 0.3]] } = {}) {
   const sub = createSub(0, 0, 0);
   const camera = new THREE.PerspectiveCamera(60, 0.46, 0.05, 200);
   const env = { heightAt: () => -floor }, seabed = { height: () => -floor };
@@ -171,10 +171,10 @@ function rig({ floor = 430, rand = dice(3), book = { species: {} }, calm = false
   };
   const targets = { main: { id: 'wall', x: 9, y: -floor + 2, z: 0, r: 5 }, each() {} };
   const mission = { def: { special: ['featherstar'] }, cool: 0, shoot() { if (this.cool > 0) return undefined; this.cool = 1.1; return null; } };
-  const ended = [], buzz = [], said = [];
-  const ui = { begin() {}, caption(c) { said.push(c); }, mark() {}, frame() {}, leave() {}, banner(t) { said.push({ banner: t }); }, miss(t) { said.push({ miss: t }); }, card(c) { said.push({ card: c }); } };
+  const ended = [], buzz = [], said = [], counts = { left: 0 };
+  const ui = { begin() {}, caption(c) { said.push(c); }, mark() {}, frame() {}, leave() { counts.left++; }, banner(t) { said.push({ banner: t }); }, miss(t) { said.push({ miss: t }); }, card(c) { said.push({ card: c }); } };
   const site = SITES[0];
-  const run = new Drop({ site, sub, seabed, life, targets, mission, camera, audio: null, env, ui, book, rand, shake: (p) => buzz.push(p), onEnd: (sum) => ended.push(sum), calm });
+  const run = new Drop({ site, sub, seabed, life, targets, mission, camera, audio: null, env, ui, book, rand, shake: (p) => buzz.push(p), onEnd: (sum) => ended.push(sum), calm, auto });
   const tick = (dt = 1 / 30) => {
     // the pilot's eyes: at the sub, looking the way it points (forward is (sin yaw, -cos yaw))
     camera.position.set(sub.x, sub.y, sub.z); camera.rotation.set(0, -sub.yaw, 0); camera.updateMatrixWorld(true);
@@ -183,7 +183,7 @@ function rig({ floor = 430, rand = dice(3), book = { species: {} }, calm = false
     for (const s of swimmers) s.flash = Math.max(0, s.flash - dt * 0.7);
   };
   const settle = (max = 400) => { let n = 0; do tick(); while (run.mode !== 'hold' && run.mode !== 'end' && ++n < max); assert.ok(n < max, 'the move ends'); };
-  return { run, sub, camera, life, mission, ended, buzz, said, tick, settle, book };
+  return { run, sub, camera, life, mission, ended, buzz, said, counts, tick, settle, book };
 }
 
 test('a quick dive, start to seabed: each swipe is one fall to the next meeting, and the sub stops where the plan says', () => {
@@ -344,6 +344,80 @@ test('a photograph in the light is the animal the sub came to see; a miss says w
   near(depthOf(c.sub), c.run.stops[0].depth, 0.01);
 });
 
+test('a dive that opens by itself shows the surface for a moment and goes under unasked; one that does not waits to be swiped', () => {
+  // asked to wait (as a player who wants less motion is): nothing moves until the swipe
+  const w = rig();
+  assert.equal(w.said[0].hint, 'swipe up to dive');
+  for (let k = 0; k < 300; k++) w.tick();
+  assert.equal(w.run.i, -1); assert.equal(w.run.mode, 'hold'); assert.ok(depthOf(w.sub) < 2, 'still at the surface ten seconds on');
+
+  // opening by itself
+  const g = rig({ auto: true }), { run } = g;
+  assert.equal(g.said[0].title, SITES[0].name); assert.equal(g.said[0].hint, '', 'there is nothing to be told: it is about to go');
+  assert.ok(DROP.lead >= 0.3 && DROP.lead <= 1.5, 'long enough to see the surface, not long enough to wonder what to do');
+  let n = 0;
+  while (run.mode === 'hold' && n < 200) { g.tick(); n++; }
+  near(n / 30, DROP.lead, 0.07, 'it goes under when the moment is up:');
+  assert.ok(DROP.first[1] <= 20, 'and the first animal is not far down: the opening fall is a short one');
+  assert.equal(run.mode, 'fall'); assert.equal(run.i, -1);
+  assert.equal(g.counts.left, 0, 'the name of the place stays on the glass through this one fall');
+  g.settle();
+  assert.equal(run.mode, 'hold'); assert.equal(run.i, 0); near(depthOf(g.sub), run.stops[0].depth, 0.01);
+  assert.equal(g.said[g.said.length - 1].hint, run.stops[0].kind === 'glow' ? 'tap the dark' : 'tap to photograph', 'the first thing asked for is a touch');
+  for (let k = 0; k < 300; k++) g.tick();
+  assert.equal(run.i, 0, 'and only the first fall is its own: after that it waits');
+  run.next();
+  assert.equal(g.counts.left, 1, 'a swiped fall clears the glass as before');
+
+  // a thumb that is quicker than the moment hurries it, and that is all: one fall, the name still up
+  for (const how of ['next', 'tap']) {
+    const q = rig({ auto: true });
+    for (let k = 0; k < 3; k++) q.tick();
+    assert.equal(q.run.mode, 'hold');
+    assert.equal(q.run[how](), how === 'next', `${how}: a swipe says it went, a touch says there is no picture to take`);
+    assert.equal(q.run.mode, 'fall', `${how} at the surface is taken to mean go`); assert.equal(q.counts.left, 0);
+    q.settle();
+    assert.equal(q.run.i, 0);
+    for (let k = 0; k < 100; k++) q.tick();
+    assert.equal(q.run.i, 0, 'and the moment, cut short, does not then send it down again'); assert.equal(q.run.mode, 'hold');
+  }
+
+  // a swipe made while it is going under is not kept: it would carry the sub straight by the first animal
+  for (const start of ['itself', 'swipe']) {
+    const f = rig({ auto: true });
+    if (start === 'swipe') { f.tick(); f.run.next(); } else while (f.run.mode === 'hold') f.tick();
+    for (let k = 0; k < 6; k++) f.tick();
+    assert.equal(f.run.mode, 'fall');
+    assert.equal(f.run.next(), false); assert.equal(f.run.queued, false, `opened by ${start}: the early swipe is let go`);
+    f.settle();
+    assert.equal(f.run.i, 0, 'it stops at the first animal'); assert.equal(f.run.mode, 'hold');
+    // from there on a fast thumb is kept, as it always was
+    f.run.next(); f.tick(); f.tick();
+    assert.equal(f.run.next(), false); assert.equal(f.run.queued, true);
+    f.settle(); f.settle();
+    assert.equal(f.run.i, 2);
+  }
+
+  // a dive that waits: a touch at the surface starts it too (it used to photograph empty water), the name
+  // clears as for any swiped fall, and a swipe in that fall is a fast thumb's, kept
+  const t = rig();
+  assert.equal(t.run.tap(), false, 'no picture'); assert.equal(t.run.mode, 'fall'); assert.equal(t.counts.left, 1);
+  assert.equal(t.mission.cool, 0, 'the camera was not fired');
+  t.tick(); t.tick();
+  t.run.next(); assert.equal(t.run.queued, true);
+  t.settle(); t.settle();
+  assert.equal(t.run.i, 1);
+
+  // ended before the moment was up: it does not go under behind the end card
+  const e = rig({ auto: true });
+  e.tick(); e.run.finish();
+  for (let k = 0; k < 100; k++) e.tick();
+  assert.equal(e.run.mode, 'end'); assert.equal(e.run.move, null); assert.ok(depthOf(e.sub) < 2);
+
+  // the page opens a quick dive this way unless less motion is asked for (or a check asks it to wait)
+  assert.match(readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), /auto: !calm && params\.get\('auto'\) !== '0'/);
+});
+
 test('on a steep face the sub comes at a thing from open water, bows to the rock; on level ground it goes straight in', () => {
   const { run } = rig();
   const fwd = (yaw) => [Math.sin(yaw), -Math.cos(yaw)];
@@ -470,4 +544,8 @@ test('the noise the sounds are made of is worked out ahead: the right length, ne
     assert.ok(t.every(Number.isFinite) && h.every(Number.isFinite));
   }
   assert.notDeepEqual(Array.from(tail(8000).slice(0, 8)), Array.from(tail(8000).slice(0, 8)), 'left and right are not the same noise');
+  // nothing is set going on a clock that is not running: a phone keeps the sound stopped until it is touched, and
+  // the sub now goes under before that
+  const audio = readFileSync(new URL('../src/audio.js', import.meta.url), 'utf8');
+  for (const name of ['tone', 'burst', 'vent']) assert.match(audio, new RegExp(`\\n  ${name}\\([^)]*\\) \\{\\s*if \\(!this\\.live\\) return;`), `${name} waits for the sound to be running`);
 });
