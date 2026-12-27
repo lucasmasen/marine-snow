@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import * as THREE from '../vendor/three.module.js';
 import {
-  DROP, FRAME, GLOWS, OPEN_WATER, Drop, planDrop, lensFor, middleOf, outlineOf, easeLens, headRate, chanceOf, gapAt, fallTime, ease, zoneAt, dropPoint, nextSite,
+  DROP, FRAME, GLOWS, OPEN_WATER, Drop, planDrop, lensFor, middleOf, outlineOf, easeLens, headRate, headTurn, CUT, chanceOf, gapAt, fallTime, ease, zoneAt, dropPoint, nextSite,
 } from '../src/drop.js';
 import { wheels, shareLine } from '../src/dropui.js';
 import { SUB, createSub, carry, depthOf } from '../src/subphysics.js';
@@ -864,22 +864,214 @@ test('between two close looks the head turns with the lens: a long lens let go i
   near(headRate(6, false), 0.45, 1e-12, 'a 6 degree lens, moving on:'); near(headRate(20, false), 1.5, 1e-12, 'half open:');
   // in a dive: how much of the way to the next animal the head turns in one tick
   const dt = 1 / 30;
+  // (two shells a hand apart: a small turn of the head, so a swing and not a cut)
+  const shell = (id, x, z) => ({ id, x, y: -430 + 0.05, z, r: 0.15, size: 0.03, mid: [x, -430 + 0.06, z] });
   const share = (fov, when) => {
-    const g = rig(), { run } = g;
+    const g = rig({ things: [], wreck: [shell('scallop', 5, 5), shell('whelk', 5.25, 4.8)] }), { run } = g;
     toFloor(g); run.next(); g.settle(); for (let k = 0; k < 60; k++) g.tick();
     assert.equal(run.cam, 'still'); assert.equal(run.stop.kind, 'close');
     const first = run.hero.at(new THREE.Vector3()).clone();
     assert.ok(run.aim.distanceTo(first) < 1e-3, 'at rest the head is on the animal');
     g.camera.fov = fov;                                // main.js keeps the lens; here it is long, or open, all the way
     run.next();
+    assert.equal(run.cut, null, 'a swing');
     if (when === 'arrived') g.settle();
     const was = run.aim.clone(); g.tick(dt);
     const to = run.hero.at(new THREE.Vector3());
-    assert.ok(to.distanceTo(first) > 1, 'the next one is somewhere else');
+    assert.ok(to.distanceTo(first) > 0.2, 'the next one is somewhere else');
     assert.equal(run.mode, when === 'arrived' ? 'hold' : 'glide');
     return run.aim.distanceTo(was) / to.distanceTo(was);
   };
   near(share(6, 'leaving'), dt * 0.45, 1e-9, 'moving on, the lens still long:');
   near(share(74, 'leaving'), dt * 3, 1e-9, 'moving on, the lens open:');
   near(share(6, 'arrived'), dt * 3, 1e-9, 'at the next stop, whatever the lens:');
+});
+
+test('from one close look to the next a big turn of the head is a cut: out on the one, back on the other', () => {
+  assert.deepEqual(CUT, { out: 0.13, back: 0.3, turn: 45 });
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  // how far the head turns, seen from where the lens is
+  near(headTurn(V(0, 0, 0), V(0, 0, -1), V(1, 0, 0)), 90, 1e-9, 'a quarter turn:');
+  near(headTurn(V(2, -5, 1), V(2, -5, -3), V(2, -5, 9)), 180, 1e-9, 'right round:');
+  near(headTurn(V(0, 0, 0), V(0, 0, -2), V(0, 0, -7)), 0, 1e-9, 'further off along the same line:');
+  near(headTurn(V(1, 1, 1), V(1, 1, 0), V(2, 1, 0)), 45, 1e-9, 'half a quarter, from a lens that is not at the middle of the world:');
+  near(headTurn(V(0, 0, 0), V(0, 0, -3), V(0, 4, -4)), 45, 1e-9, 'and up as well as round:');
+  assert.equal(headTurn(V(1, 1, 1), V(1, 1, 1), V(2, 1, 0)), 0, 'nothing to turn from');
+  const floor = 430, dt = 1 / 30, base = 60;
+  const shell = (id, x, z, size = 0.03) => ({ id, x, y: -floor + 0.05, z, r: Math.max(0.15, size), size, mid: [x, -floor + 0.06, z] });
+  // at the first of two close looks, the head at rest on it: what the next one is, and how far round it lies
+  const move = (wreck, opts = {}) => {
+    const g = rig({ things: [], wreck, ...opts }), { run } = g;
+    toFloor(g); run.next(); g.settle(); for (let k = 0; k < 150; k++) g.tick();
+    assert.equal(run.cam, 'still'); assert.equal(run.stop.kind, 'close'); assert.equal(run.hero.id, 'scallop');
+    const to = run.stops[run.i + 1];
+    assert.equal(to.kind, 'close');
+    const next = middleOf(to.subject, new THREE.Vector3()), was = run.hero.at(new THREE.Vector3()).clone();
+    assert.ok(run.aim.distanceTo(was) < 1e-4, 'the head is on the animal');
+    return { g, run, sub: g.sub, to, next, was, held: run.view(base), turn: headTurn(g.camera.position, run.aim, next) };
+  };
+  const speed = (s) => Math.hypot(s.vx, s.vy, s.vz);
+
+  // two shells a hand apart: the head swings across, the lens opening on the way, as it always did
+  const a = move([shell('scallop', 5, 5), shell('whelk', 5.25, 4.8)]);
+  assert.ok(a.turn < 30, 'a small turn: ' + a.turn);
+  assert.ok(a.held < 40, 'closed down on the shell: ' + a.held);
+  a.run.next();
+  assert.equal(a.run.cut, null);
+  const aT = a.run.move.T;
+  a.g.tick(dt);
+  assert.equal(a.run.dip, 0, 'no black');
+  assert.equal(a.run.hero.id, 'whelk', 'the next one is looked at from the first');
+  assert.ok(a.run.aim.distanceTo(a.was) > 1e-6, 'and the head is on its way');
+  assert.equal(a.run.view(base), base, 'the lens opens on the way');
+  near(a.run.move.t, dt, 1e-12, 'the sub is on its way too:');
+  let aN = 1; while (a.run.mode !== 'hold') { a.g.tick(dt); aN++; assert.ok(aN < 200); }
+  assert.ok(aN * dt >= aT - 1e-9 && aN * dt >= 1.1, 'a swing takes its second and more: ' + aN * dt);
+
+  // two shells either side of the sub: a cut
+  const b = move([shell('scallop', 5, 5), shell('whelk', 6, -7, 0.25)]);
+  assert.ok(b.turn > 60, 'a big turn: ' + b.turn);
+  const x0 = b.sub.x, z0 = b.sub.z, yaw0 = b.sub.yaw, aim0 = b.run.aim.clone();
+  b.g.camera.fov = b.held;      // (as main.js has it by now)
+  b.run.next();
+  const m = b.run.move;
+  assert.equal(b.run.cut.to, 'still'); assert.equal(b.run.cut.t, 0); assert.equal(b.run.cut.move, m);
+  assert.equal(b.run.mode, 'glide');
+  // going to black nothing stirs: the sub, the head, the lens, and nothing new is looked at. Three ticks of a
+  // thirtieth are a tenth of a second, short of the dark
+  for (let k = 1; k <= 3; k++) {
+    b.g.tick(dt);
+    near(b.run.dip, (k * dt) / CUT.out, 1e-9, 'going dark:');
+    assert.equal(m.t, 0, 'the sub waits');
+    assert.deepEqual([b.sub.x, b.sub.z, b.sub.yaw, speed(b.sub)], [x0, z0, yaw0, 0], 'where it was');
+    assert.equal(b.run.hero, null, 'the next one is not looked at yet');
+    assert.equal(b.run.aim.distanceTo(aim0), 0, 'the head keeps where it was');
+    assert.equal(b.run.view(base), b.held, 'and the lens');
+    assert.equal(b.run.tap(), false, 'it is not photographed in passing');
+  }
+  // the dark: on one black frame the sub is put three tenths of a second from the end of its way, the camera with it
+  // (here a camera out on a post, to see that it is turned with the sub as well as carried), the next animal is the
+  // one looked at, and the lens is set for it
+  const S0 = V(b.sub.x, b.sub.y, b.sub.z), off = V(1.1, 0.4, -2.3);
+  b.g.camera.position.copy(S0).add(off);
+  b.run.step(dt);
+  assert.equal(b.run.dip, 1, 'a frame that is wholly black');
+  near(m.t, m.T - CUT.back, 1e-12, 'what is left of the way:');
+  const u = ((t) => t * t * t * (t * (6 * t - 15) + 10))((m.T - CUT.back) / m.T);
+  assert.ok(u > 0.8 && u < 1, 'most of the way there: ' + u);
+  near(b.sub.x, m.x0 + (m.x1 - m.x0) * u, 1e-9, 'east:'); near(b.sub.z, m.z0 + (m.z1 - m.z0) * u, 1e-9, 'south:');
+  const dyaw = b.sub.yaw - yaw0;
+  assert.ok(Math.abs(dyaw) > 0.3, 'it has turned: ' + dyaw);
+  near(Math.atan2(Math.sin(b.sub.yaw - m.yaw0), Math.cos(b.sub.yaw - m.yaw0)), Math.atan2(Math.sin(m.yaw1 - m.yaw0), Math.cos(m.yaw1 - m.yaw0)) * u, 1e-9, 'by as much of its turn:');
+  assert.equal(speed(b.sub), 0, 'put there, not flung there');
+  const want = V(b.sub.x, b.sub.y, b.sub.z).add(off.clone().applyAxisAngle(V(0, 1, 0), -dyaw));      // (the model is turned by -yaw: rig)
+  assert.ok(b.g.camera.position.distanceTo(want) < 1e-9, 'the camera rode with it: ' + b.g.camera.position.toArray() + ' for ' + want.toArray());
+  assert.equal(b.run.hero.id, 'whelk');
+  assert.equal(b.run.aim.distanceTo(b.next), 0, 'the head is on the next one');
+  assert.equal(b.run.cam, 'still');
+  const lens = b.run.view(base);
+  assert.ok(lens < 40, 'the lens is closed on it: ' + lens);
+  assert.ok(Math.abs(lens - b.held) > 1, 'for the next one, a bigger shell, not as it was for the last: ' + lens + ', ' + b.held);
+  near(b.g.camera.fov, lens, 1e-9, 'and set, not on its way:');
+  // the picture comes back on the close look, the sub settling the last of its way; it is there as the picture is whole
+  let n = 4, top = 0;
+  while (b.run.mode !== 'hold') {
+    b.g.tick(dt); n++; assert.ok(n < 30);
+    top = Math.max(top, speed(b.sub));
+    assert.equal(b.run.aim.distanceTo(b.next), 0, 'the head stays on it');
+    const now = b.run.view(base);
+    assert.ok(now < 40 && now / lens > 0.8 && now / lens < 1.5, 'and the lens keeps closed, opening a little as the sub comes near: ' + now + ' for ' + lens);
+  }
+  assert.ok(n * dt > CUT.out + CUT.back - 0.02 && n * dt < CUT.out + CUT.back + 0.08, 'how long the cut took: ' + n * dt);
+  assert.ok(n * dt < aT / 2, 'half a swing and less');
+  assert.ok(b.run.dip < 0.12, 'the picture is back: ' + b.run.dip);
+  assert.ok(top > 0 && top < 8, 'the last of the way is a settling, not a rush: ' + top);
+  assert.equal(b.run.stop.id, 'whelk');
+  near(b.sub.x, m.x1, 1e-9, 'it is where it was going:');
+  for (let k = 0; k < 3; k++) b.g.tick(dt);
+  assert.equal(b.run.cut, null); assert.equal(b.run.dip, 0);
+
+  // a slow frame at the wrong moment: what changes still changes on a black frame, not on one already coming back
+  const c = move([shell('scallop', 5, 5), shell('whelk', 6, -7, 0.25)]);
+  c.run.next(); c.g.tick(0.1);
+  assert.equal(c.run.hero, null); assert.equal(c.run.move.t, 0);
+  c.g.tick(0.1);
+  assert.equal(c.run.dip, 1, 'black on the frame it changes');
+  assert.equal(c.run.hero.id, 'whelk'); assert.equal(c.run.aim.distanceTo(c.next), 0);
+  c.g.tick(0.1);
+  near(c.run.dip, 1 - 0.1 / CUT.back, 1e-9, 'and coming back from there:');
+  near(c.run.move.t, c.run.move.T - CUT.back + 0.1, 1e-9, 'the sub with it:');
+
+  // the next one a long way up (a wall): it is not looked at before the dark, and it is in it; the camera rises with the sub
+  const d = move([shell('scallop', 5, 5), shell('whelk', 6, -7, 0.25)]);
+  d.to.pose.y += 30;
+  const y0 = d.sub.y;
+  d.run.next();
+  for (let k = 0; k < 3; k++) { d.g.tick(dt); assert.equal(d.run.hero, null); assert.equal(d.sub.y, y0); }
+  d.g.tick(dt);
+  assert.equal(d.run.hero.id, 'whelk', 'looked at in the dark, however far off its depth');
+  assert.ok(d.sub.y > y0 + 24 && d.sub.y < y0 + 30, 'up the wall: ' + (d.sub.y - y0));
+  near(d.g.camera.position.y, d.sub.y, 1e-9, 'and the camera with it:');
+
+  // moved on again before the last cut is over: the swipe waits, and is a cut of its own when the sub is there
+  const e = move([shell('scallop', 5, 5), shell('whelk', 6, -7, 0.25), shell('brittle', -7, 6)]);
+  e.run.next();
+  assert.equal(e.run.next(), false, 'a second swipe waits its turn');
+  let en = 0; while (e.run.stop.id !== 'whelk') { e.g.tick(dt); en++; assert.ok(en < 30); }
+  assert.equal(e.run.mode, 'glide', 'and is taken on arrival');
+  assert.ok(e.run.cut && e.run.cut.move === e.run.move, 'as a cut of its own');
+  assert.ok(e.run.dip > 0 && e.run.dip < 0.5, 'going dark again from that tick: ' + e.run.dip);
+
+  // for a player who asked for less motion it is a cut too, through the lens they have
+  const f = move([shell('scallop', 5, 5), shell('whelk', 6, -7, 0.25)], { calm: true });
+  near(f.held, FRAME.tight, 1e-9, 'their lens:');
+  f.run.next();
+  assert.ok(f.run.cut && f.run.cut.move === f.run.move);
+  for (let k = 0; k < 4; k++) f.g.tick(dt);
+  assert.equal(f.run.hero.id, 'whelk');
+  assert.ok(f.g.camera.fov >= FRAME.tight && f.g.camera.fov < 40, 'closed no further than their lens goes: ' + f.g.camera.fov);
+  near(f.g.camera.fov, f.run.view(base), 1e-9, 'and set in the dark:');
+
+  // where the line is drawn, asked of the lens where it stands and not of the sub: a degree short of it is a swing
+  for (const [deg, cuts] of [[CUT.turn - 1, false], [CUT.turn + 1, true]]) {
+    const h = move([shell('scallop', 5, 5), shell('whelk', 6, -7, 0.25)]), eye = h.g.camera.position;
+    eye.add(V(1.4, 0.6, -2.1));
+    const to = V(0, 0, 0).subVectors(h.run.aim, eye), side = V(0, 0, 0).crossVectors(to, V(0, 1, 0)).normalize();
+    const p = to.applyAxisAngle(V(0, 0, 0).crossVectors(side, to).normalize(), (deg * Math.PI) / 180).multiplyScalar(2).add(eye);
+    h.to.subject.mid = [p.x, p.y, p.z];
+    near(headTurn(eye, h.run.aim, p), deg, 1e-6, 'as far round as was meant:');
+    h.run.next();
+    assert.equal(!!(h.run.cut && h.run.cut.move), cuts, deg + ' degrees');
+  }
+
+  // the lens set in the dark is the lens the black frame is drawn with, not only a number
+  near(f.g.camera.projectionMatrix.elements[5], 1 / Math.tan((f.g.camera.fov * Math.PI) / 360), 1e-9, 'the projection is made afresh:');
+
+  // swiped on while an earlier fade is still coming back: it goes dark from there, and never flashes bright on the way
+  const j = move([shell('scallop', 5, 5), shell('whelk', 6, -7, 0.25)]);
+  j.run.cut = { to: 'still', t: CUT.out + CUT.back / 2, done: true }; j.run.dip = 0.5;
+  j.run.next();
+  near(j.run.cut.t, CUT.out / 2, 1e-9, 'begun half way to black:');
+  j.g.tick(dt);
+  assert.ok(j.run.dip > 0.5, 'darker from the first tick: ' + j.run.dip);
+
+  // main.js: a thumb's push on the picture does not outlast the dark
+  const main = readFileSync(path.join(SRC, 'main.js'), 'utf8');
+  assert.match(main, /G\.peekPitch -= G\.peekPitch \* ease;\n(?:\s*\/\/[^\n]*\n)*\s*if \(G\.quick\.dip >= 1\) G\.peekYaw = G\.peekPitch = 0;\n\s*G\.lookYaw = /);
+});
+
+test('the camera is ready at every new stop, however soon after the last picture it is come to; and no picture is taken through a fade', () => {
+  let cuts = 0;
+  for (const seed of [2, 5, 9]) {
+    const g = rig({ rand: dice(seed) });
+    while (!g.ended.length) {
+      g.mission.cool = 1.1; g.run.next();      // a picture, and on in the same breath
+      if (g.run.cut) cuts++;
+      g.settle();
+      if (!g.ended.length) assert.equal(g.mission.cool, 0, `stop ${g.run.i}: the first touch takes its picture`);
+    }
+  }
+  assert.ok(cuts > 0, 'some of them reached by a cut');
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.equal((main.match(/const [sp]v = \{ \.\.\.view,[^\n]*fade: 0/g) || []).length, 2, 'both of the still camera\'s views');
 });

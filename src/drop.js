@@ -63,6 +63,15 @@ export const easeLens = (now, want, dt) => now * Math.pow(want / now, 1 - Math.e
 // rate. On the move the lens may still be long (the player has just moved on from a close look, and it opens by
 // ratio), and a turn of the head through a long lens is a whip of seabed across the window: it turns in proportion.
 export const headRate = (fov, held) => 3 * (held ? 1 : Math.min(1, fov / FRAME.swing));
+// A cut through black. `out`: the time the picture takes to go (s), `back`: to come back. `turn`: moving on from one
+// close look to the next, the turn of the head (degrees) past which the move is a cut and not a swing.
+export const CUT = { out: 0.13, back: 0.3, turn: 45 };
+// How far the head has to turn (degrees) to look from `a` to `p`, both seen from `c`.
+export function headTurn(c, a, p) {
+  const ax = a.x - c.x, ay = a.y - c.y, az = a.z - c.z, px = p.x - c.x, py = p.y - c.y, pz = p.z - c.z;
+  const n = Math.hypot(ax, ay, az) * Math.hypot(px, py, pz);
+  return n > 0 ? (Math.acos(Math.min(1, Math.max(-1, (ax * px + ay * py + az * pz) / n))) * 180) / Math.PI : 0;
+}
 // One thing on the seabed, as the outside camera takes it. Where its middle is: a thing listed with its own size
 // (the wreck's animals, targets.js) has it where it is listed; one with a model of its own on the mud (life.js)
 // says where; for anything else the listed radius is taken for the thing's own, standing on the ground.
@@ -199,6 +208,17 @@ export class Drop {
     // the open water is seen from the pilot's seat; the seabed, once the sub is down on it, from the camera outside
     const eyes = to.kind === 'close' ? 'still' : to.kind === 'floor' ? this.cam : 'pilot';
     if (eyes !== this.cam) this.cut = { to: eyes, t: 0 };
+    // From one thing on the seabed to the next the eyes are the same eyes. A small turn of the head is a swing. A big
+    // one is a cut, as an editor would make it: swung that far, a second and more of seabed streaked across the
+    // window, and through a lens still long it was thrown clean off it (eight moves in eleven on the four sites
+    // turned 60 degrees or more). The picture goes out on the animal as it was looked at, and comes back on the
+    // next one: step() holds the sub till the dark, jump() is the dark. (met: the next one is not looked at before
+    // that; nothing is, and the head and the lens keep where they are)
+    else if (to.kind === 'close' && this.aimed && headTurn(this.camera.position, this.aim, middleOf(to.subject, _c)) > CUT.turn) {
+      // (swiped on while the landing's own change of eyes is still coming back, it goes dark again from there)
+      this.cut = { to: eyes, t: this.dip * CUT.out, move: m };
+      m.met = m.framed = true;
+    }
     if (to.kind === 'close') {
       Object.assign(m, { x1: to.pose.x, y1: to.pose.y, z1: to.pose.z, yaw1: to.pose.yaw });
       m.T = clamp(0.9 + Math.hypot(m.x1 - m.x0, m.z1 - m.z0) * 0.09, 1.1, 2.4);
@@ -299,7 +319,8 @@ export class Drop {
     let x = s.x, y = s.y, z = s.z;
     if (this.move) {
       const m = this.move;
-      m.t += dt;
+      // (a move that is a cut waits for the dark: nothing stirs while the picture goes)
+      if (!(this.cut && this.cut.move === m && !this.cut.done)) m.t += dt;
       const u = ease(m.t / m.T);
       x = m.x0 + (m.x1 - m.x0) * u; y = m.y0 + (m.y1 - m.y0) * u; z = m.z0 + (m.z1 - m.z0) * u;
       s.yaw = m.yaw0 + turn(m.yaw1 - m.yaw0) * u;
@@ -323,13 +344,14 @@ export class Drop {
     // each zone is called as the sub falls into it
     const zone = zoneAt(d);
     if (zone !== this.zone) { this.zone = zone; if (this.ui) this.ui.banner(zone); }
-    // a change of eyes is a cut through black, too quick to be a wait
+    // a change of eyes is a cut through black, too quick to be a wait; so is a big turn of the head (next()). What
+    // changes, changes all at once on a frame that is wholly black, however long the frame before it took
     if (this.cut) {
       const c = this.cut;
       c.t += dt;
-      if (c.t >= 0.13 && this.cam !== c.to) { this.cam = c.to; this.aimed = false; }
-      this.dip = c.t < 0.13 ? c.t / 0.13 : Math.max(0, 1 - (c.t - 0.13) / 0.3);
-      if (c.t > 0.43) { this.cut = null; this.dip = 0; }
+      if (c.t >= CUT.out && !c.done) { c.done = true; c.t = CUT.out; this.cam = c.to; this.aimed = false; if (c.move && c.move === this.move) this.jump(c.move); }
+      this.dip = c.t < CUT.out ? c.t / CUT.out : Math.max(0, 1 - (c.t - CUT.out) / CUT.back);
+      if (c.t > CUT.out + CUT.back) { this.cut = null; this.dip = 0; }
     }
     this.gaze(dt);
     // the camera's shutter, set going by a touch in the dark, opens when the light is at its height
@@ -402,9 +424,14 @@ export class Drop {
   // The angle of view wanted now, given the window's own (degrees): opened out in a fall, so the water goes
   // by faster; closed down on a small animal at a meeting, so a thing the size of a fist fills the glass.
   view(base) {
+    this.base = base;
     if (this.mode === 'fall') return this.calm ? base : base + FRAME.rush;
     const h = this.hero;
-    if (!h || !h.span || this.mode !== 'hold') return base;
+    // (a swing from one thing to the next opens the lens on the way. A cut keeps it closed: where it is while the
+    // picture goes, with nothing looked at, and on the one come to after)
+    const c = this.cut;
+    if (c && c.move && c.move === this.move && !c.done) return this.camera.fov;
+    if (!h || !h.span || (this.mode !== 'hold' && !(this.move && this.move.framed))) return base;
     const span = typeof h.span === 'function' ? h.span(this.camera.position) : h.span;
     // (the outside camera has the long lens; the pilot's own eyes, at the window, close no further than `tight`.
     // Nor does the lens for a player who has asked for less motion: no further for them than it ever did.)
@@ -414,10 +441,30 @@ export class Drop {
   // Let go of the animal of the last meeting: it is left behind in the water where it was.
   release() { if (this.hero && this.hero.sw) this.hero.sw.calm = false; this.hero = null; this.pokes = 0; this.expose = 0; this.fire = false; }
 
+  // The black frame of a cut between two close looks. The sub is put where it would be with CUT.back of its way
+  // left, and the camera with it; the next thing becomes the one looked at; and the lens is set for it. What the
+  // picture comes back on is the close look itself, the sub settling the last of its way, and it is there, to be
+  // photographed, as the picture is whole.
+  jump(m) {
+    const s = this.sub, c = this.camera.position, x0 = s.x, y0 = s.y, z0 = s.z, yaw0 = s.yaw;
+    m.t = Math.max(m.t, m.T - CUT.back);
+    const u = ease(m.t / m.T);
+    s.yaw = m.yaw0 + turn(m.yaw1 - m.yaw0) * u;
+    // (carried in no time: it is put there, not flung there, and its speed is the next tick's to give)
+    phys.carry(s, m.x0 + (m.x1 - m.x0) * u, m.y0 + (m.y1 - m.y0) * u, m.z0 + (m.z1 - m.z0) * u, 0, this.env);
+    // the camera rides the sub: carried and turned with it (main.js stands it on its post afresh after this tick;
+    // it is moved here so that the lens can be set now, for where it will be)
+    const a = s.yaw - yaw0, ca = Math.cos(a), sa = Math.sin(a), dx = c.x - x0, dz = c.z - z0;
+    c.set(s.x + dx * ca - dz * sa, c.y + s.y - y0, s.z + dz * ca + dx * sa);
+    this.meet(m);
+    if (this.base) { this.camera.fov = this.view(this.base); this.camera.updateProjectionMatrix(); }
+  }
+
   arrive() {
     if (this.ended) { this.move = null; return; }
     const to = this.move.to;
     this.move = null; this.mode = 'hold'; this.i++; this.idle = 0;
+    this.mission.cool = 0;      // a cut is quicker than the camera winds on: at a new stop the first touch takes its picture
     if (this.audio) { this.audio.settle(this.i); if (to.kind === 'floor') this.audio.ping(6); }
     this.shake(8);
     if (to.kind === 'floor') this.survey();

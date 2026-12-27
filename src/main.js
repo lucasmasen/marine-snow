@@ -532,7 +532,7 @@ function takeStill(hit, view) {
     stillCam.updateMatrixWorld(true);
     su.uPx.value = ph / (2 * t);
     const exposed = fire ? flashOn(tx, ty, tz, t, d, bias, day) : 0;
-    const sv = { ...view, port: 0, flash: 0, meter: fire ? 0.4 : 0 };
+    const sv = { ...view, port: 0, flash: 0, fade: 0, meter: fire ? 0.4 : 0 };
     renderer.render(scene, postScene, stillCam, sv, 0);
     if (fire) flashDone(exposed, sv);
     renderer.exposureBias = bias; W.uExpose.value = ue;
@@ -562,7 +562,7 @@ function takeStill(hit, view) {
     // picture: at the window's edge the picture is not centred on what the flash is aimed at.)
     const lit = small && day;
     const exposed = lit ? flashOn(tx, ty, tz, Math.tan((camera.fov * Math.PI) / 360) / k, hit.d, bias, day) : 0;
-    const pv = { ...view, port: k > wide * 1.01 || k < wide * 0.99 ? 0 : view.port, flash: 0, ...(lit ? { meter: 0.4 } : {}) };
+    const pv = { ...view, port: k > wide * 1.01 || k < wide * 0.99 ? 0 : view.port, flash: 0, fade: 0, ...(lit ? { meter: 0.4 } : {}) };
     renderer.render(scene, postScene, camera, pv, 0);
     if (lit) { flashDone(exposed, pv); renderer.exposureBias = bias; W.uExpose.value = ue; }
     camera.clearViewOffset();
@@ -684,6 +684,9 @@ function tick(dt) {
     // the eyes follow the animal; a drag of the thumb looks round it, and lets go
     const ease = drag ? 0 : Math.min(1, dt * 2.2);
     G.peekYaw -= G.peekYaw * ease; G.peekPitch -= G.peekPitch * ease;
+    // (a cut through black: the picture comes back on what is looked at, not on where the thumb that swiped had
+    // pushed it. A swing has a second and more to let that go; a cut has none)
+    if (G.quick.dip >= 1) G.peekYaw = G.peekPitch = 0;
     G.lookYaw = G.quick.look.yaw + G.peekYaw; G.lookPitch = G.quick.look.pitch + G.peekPitch;
     G.view = G.quick.cam; G.fade = G.quick.dip;
     // and the lens: wide in a fall, closed down on a small animal (it goes there by ratio: drop.js easeLens)
