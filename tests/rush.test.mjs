@@ -600,3 +600,10 @@ test('what makes its own light is not drawn till it lights, and does not follow 
   for (let n = 0; n < 60; n++) { g.s.y -= 0.3; rush.update(1 / 60, g.s.y, 18, SLOPE, 0.46); }
   for (const id of ['atolla', 'helmet', 'seadevil']) assert.equal(live(rush, id).length, 0, `${id} is left behind`);
 });
+
+test('no sound is given the name of another: a second method of the same name silently takes the place of the first', () => {
+  const src = readFileSync(new URL('../src/audio.js', import.meta.url), 'utf8');
+  const names = [...src.matchAll(/^ {2}(?:async |get |set )?([a-zA-Z_]+)\(.*\{/gm)].map((m) => m[1]);
+  assert.ok(names.length > 20);
+  assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), []);
+});

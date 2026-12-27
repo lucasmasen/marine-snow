@@ -307,7 +307,7 @@ export class Rush {
         if (!f.path && (f.y > -f.z * slope + past || f.x * Math.sin(f.h) > across || f.z > -0.6 || f.z < -40)) { f.on = false; k.mesh.setMatrixAt(i, _hid); continue; }
         k.live++;
         if (own) {
-          if (f.woke === null && (f.wake -= dt) <= 0 && f.y > f.at) { f.woke = 0; if (this.audio && f.z > -4) this.audio.chime(-f.z); }
+          if (f.woke === null && (f.wake -= dt) <= 0 && f.y > f.at) { f.woke = 0; if (this.audio && f.z > -4) this.audio.kindle(-f.z); }
           if (f.woke !== null) f.woke += dt;
           f.flare = Math.max(0, f.flare - dt * 0.9);
           const up = f.woke === null ? 0 : Math.min(1, f.woke / RUSH.swell); f.lit = up * up * (3 - 2 * up) * (1 - (f.ebb || 0));
