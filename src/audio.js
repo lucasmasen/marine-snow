@@ -150,6 +150,14 @@ export class Audio {
   chime() { this.tone(660, 0.5, 0.05, { wet: 0.5 }); this.tone(990, 0.7, 0.04, { wet: 0.6, when: 0.12 }); }
   shutter() { this.burst(3800, 1.2, 0.05, 0.16); this.burst(2400, 1, 0.06, 0.1, { when: 0.09 }); this.tone(2400, 1.0, 0.012, { to: 7800, when: 0.12 }); }
   clunk() { this.tone(120, 0.5, 0.5, { to: 38, wet: 0.5 }); this.burst(900, 0.8, 0.09, 0.3, { wet: 0.4 }); this.burst(240, 2, 0.7, 0.12, { when: 0.12, wet: 0.7 }); }
+  // A giant is heard as it comes up. The blue whale's call is a note of about 16 Hz, too low to hear, so what is played
+  // is its overtones; a sperm whale clicks, about twice a second.
+  giant(id) {
+    if (id === 'blue') for (const [f, v] of [[48, 0.3], [96, 0.2], [192, 0.1], [240, 0.06]]) this.tone(f * 1.04, 2.4, v, { to: f * 0.96, wet: 0.7 });
+    else if (id === 'sperm') for (let i = 0; i < 5; i++) this.burst(3200, 1.2, 0.03, 0.3, { when: i * 0.48, wet: 0.6 });
+    // (a jelly has no voice, and what a beaked whale says is too high for us)
+  }
+  swash() { this.burst(210, 0.6, 2.2, 0.3, { type: 'lowpass', to: 70, attack: 0.5, wet: 0.3 }); this.creak(); }      // water thrown by a tail, and the hull's answer
   thud(strength = 1) { this.tone(70, 0.6, Math.min(0.8, 0.3 * strength), { to: 28, wet: 0.4 }); this.burst(180, 0.7, 0.3, Math.min(0.5, 0.2 * strength), { type: 'lowpass' }); }
   switch() { this.burst(3000, 2, 0.025, 0.12); }
   // (not before the sound is running: the sub may go under before the page has been touched, and set going on a

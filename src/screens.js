@@ -14,7 +14,7 @@ const KEYS = [
 
 // the quick dive: one thumb, or a couple of keys
 const QUICK_KEYS = [
-  ['Swipe up', 'fall to the next animal (Space, or the scroll wheel)'], ['Tap', 'photograph what the sub has stopped at (a click, or P)'],
+  ['Swipe up', 'fall to the next animal (Space, or the scroll wheel)'], ['Tap', 'photograph the animal in front of you, or one going past (a click, or P at a stop)'],
   ['Drag', 'look around'], ['M', 'sound on and off'], ['Esc', 'pause'],
 ];
 
@@ -103,7 +103,7 @@ export class Screens {
   }
 
   // back: what the way out is called, when the logbook was opened from somewhere other than the chart. It is
-  // then also put at the top, where a thumb finds it without going down twenty-eight cards.
+  // then also put at the top, where a thumb finds it without going down every card.
   logbook(book, { onClose, back }) {
     const s = this.mount('logbook', true);
     const ids = Object.keys(SPECIES), have = ids.filter((id) => book.species[id]);

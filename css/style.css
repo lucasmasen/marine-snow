@@ -383,8 +383,6 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
 .q-mark.bed.shot { background: var(--amber); }
 .q-here { position: absolute; right: -4px; width: 22px; height: 2px; margin-top: -1px; background: var(--amber); box-shadow: 0 0 10px rgba(245, 184, 90, 0.8); }
 
-.q-banner { left: 0; right: 0; top: 31%; text-align: center; font: italic clamp(30px, 9vw, 54px)/1.05 var(--serif); color: #f4fffb; letter-spacing: 0.01em; text-shadow: 0 2px 26px rgba(1, 7, 9, 0.9); opacity: 0; transform: translateY(10px); transition: opacity 0.5s ease, transform 0.5s ease; }
-.q-banner.on { opacity: 1; transform: none; transition-duration: 0.22s; }
 
 /* what the sub has stopped at: its name where the thumb is not */
 .q-cap { left: var(--pad-l); right: calc(var(--pad-r) + 34px); bottom: calc(var(--pad-b) + 58px); max-width: 30em; opacity: 0; transform: translateY(14px); transition: opacity 0.28s ease, transform 0.28s ease; }
@@ -402,6 +400,9 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
 @keyframes q-tap { 0% { transform: scale(0.7); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
 
 /* the print out of the still camera: it lands, is read, and goes up to the logbook count */
+.q-zone.new { animation: q-zone 1.9s ease-out; transform-origin: 0 0; }
+@keyframes q-zone { 0% { transform: scale(1); } 12%, 62% { transform: scale(1.75); color: #f4fffb; } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .q-zone.new { animation: none; } }
 .q-card { right: calc(var(--pad-r) + 26px); top: calc(var(--pad-t) + 78px); width: min(46vw, 230px); padding: 7px 7px 10px; background: var(--paper); color: var(--chart-ink); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55); opacity: 0; transform: translate(0, 30px) scale(1.12) rotate(0deg); transform-origin: 100% 0; transition: opacity 0.22s ease, transform 0.34s cubic-bezier(0.2, 1.4, 0.4, 1); }
 .q-card.in { opacity: 1; transform: rotate(var(--tilt, -2deg)); }
 .q-card.in.gone { opacity: 0; transform: translate(8px, -80px) scale(0.18) rotate(8deg); transition: opacity 0.3s ease 0.1s, transform 0.42s cubic-bezier(0.5, 0, 0.9, 0.4); }
@@ -410,6 +411,9 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
 .q-card .q-latin { margin: 2px 2px 0; font: 10px/1.3 var(--mono); color: #4b5f67; }
 .q-stamp { margin: 8px 2px 0; font: 700 10px/1 var(--mono); color: #4b5f67; }
 .q-card.fresh .q-stamp { color: var(--magenta); }
+.q-card.passing { top: calc(var(--pad-t) + 58px); right: var(--pad-r); width: min(27vw, 128px); padding: 4px 4px 6px; }
+.q-card.passing .q-stamp, .q-card.passing .q-latin { display: none; }
+.q-card.passing h3 { font-size: 13px; }
 .q-card.miss { width: auto; right: 50%; top: 46%; transform: translate(50%, 10px); padding: 9px 13px; background: rgba(2, 8, 10, 0.72); color: var(--foam); border: 1px solid rgba(180, 236, 226, 0.3); box-shadow: none; }
 .q-card.miss.in { transform: translate(50%, 0); }
 .q-card.miss.in.gone { transform: translate(50%, 0); }
@@ -427,6 +431,7 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
 .q-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; padding: 12px 0; border-top: 1px solid #23323a; border-bottom: 1px solid #23323a; }
 .q-stat b { display: block; font: 700 clamp(20px, 6.2vw, 26px)/1 var(--mono); color: #152a35; white-space: nowrap; }
 .q-stat span { display: block; margin-top: 5px; font: 11px/1.2 var(--mono); color: #4b5f67; }
+.q-passed { margin: 10px 0 0; font: 12px/1.3 var(--mono); color: #4b5f67; }
 .q-strip-row { display: flex; gap: 10px; margin: 14px -20px 0; padding: 2px 20px 6px; overflow-x: auto; scrollbar-width: none; }
 .q-strip-row::-webkit-scrollbar { display: none; }
 .q-strip-row figure { flex: 0 0 132px; margin: 0; }

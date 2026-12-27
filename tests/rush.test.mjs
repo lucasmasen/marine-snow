@@ -1,0 +1,470 @@
+// What goes past in the falls of the quick dive (src/rush.js, src/passers.js): node --test tests/rush.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as THREE from '../vendor/three.module.js';
+import { PASSERS, RUSH, Rush, planRush, passerMaterial, whaleFall } from '../src/rush.js';
+import { Drop, DROP, FRAME, planDrop, fallsOf, fallTime, ease } from '../src/drop.js';
+import { SPECIES, whereToLook } from '../src/species.js';
+import { LAMPFISH_LAYER } from '../src/life.js';
+import { SITES } from '../src/sites.js';
+import { createSub, SUB } from '../src/subphysics.js';
+
+const dice = (seed) => { let s = seed * 48271 % 2147483647 || 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
+const giant = (id) => PASSERS[id].form === 'giant';
+const IDS = Object.keys(PASSERS);
+const SLOPE = Math.tan((75 * Math.PI) / 360);
+
+// the falls of a real dive: the stops the game itself would plan at that site
+function dive(site, seed) {
+  const rand = dice(seed), stops = planDrop({ floor: site.targetDepth, rand });
+  stops.push({ kind: 'floor', id: 'floor', depth: Math.round(site.targetDepth - SUB.skid - DROP.hover) });
+  return { falls: fallsOf(stops), rand };
+}
+const DIVES = SITES.flatMap((site) => Array.from({ length: 150 }, (_, k) => ({ site, ...dive(site, k * 31 + 7) })));
+
+test('everything that goes past is in the logbook, at the depths printed for it, and the logbook says it is met only there', () => {
+  for (const id of IDS) {
+    const sp = SPECIES[id], [lo, hi] = PASSERS[id].band;
+    assert.ok(sp, `${id} has a card`);
+    if (id === 'lampfish') { assert.ok(!sp.passes); assert.deepEqual([lo, hi], LAMPFISH_LAYER); continue; }
+    assert.ok(sp.passes); assert.deepEqual(sp.band, [lo, hi], `${id}: one band, in two places`);
+    assert.match(whereToLook(id), /It goes past the window as the sub falls, on /);
+    assert.ok(!/bottom|on the way down/i.test(whereToLook(id)), `${id}: nobody is sent to look for it on the full dive`);
+  }
+  assert.deepEqual(Object.keys(SPECIES).filter((id) => SPECIES[id].passes).sort(), IDS.filter((id) => id !== 'lampfish').sort());
+});
+
+test('nothing is ever sent past outside its own water: from the moment it comes over the sill until it is well up the window', () => {
+  let n = 0;
+  for (const { falls, rand } of DIVES) for (const calm of [false, true]) {
+    planRush({ falls, rand, calm }).forEach((list, k) => {
+      const { from, to, T } = falls[k], depth = (u) => from + (to - from) * ease(u);
+      for (const { id, u } of list) {
+        const [lo, hi] = PASSERS[id].band;
+        assert.ok(u > 0 && u <= 0.6, `${id} comes in time to be seen (${u})`);
+        for (let t = 0; t <= 1.2; t += 0.1) { const d = depth(Math.min(1, u + t / T)); assert.ok(d <= hi + 1e-6 && (d >= lo - 1e-6 || lo <= RUSH.top), `${id} at ${d.toFixed(0)} m, kept to ${lo}-${hi}`); n++; }
+      }
+    });
+  }
+  assert.ok(n > 50000);
+});
+
+test('no fall is empty, every dive opens on a whale and a school, and giants are often there and never two at once', () => {
+  const met = {};
+  let owned = 0;
+  for (const site of SITES) {
+    let giants = 0, falls = 0;
+    for (const d of DIVES.filter((x) => x.site === site)) {
+      const plan = planRush(d);
+      const climbs = whaleFall(1, d.falls[1].from, d.falls[1].to); owned += climbs;
+      assert.deepEqual(plan[0].map((e) => e.id).sort(), climbs ? ['anchovy', 'sealion'] : ['anchovy', 'blue'], 'the first fall');
+      if (climbs) assert.deepEqual(plan[1].map((e) => [e.id, e.climb]), [['blue', true]], 'and the second is the whale\'s alone');
+      if (climbs) assert.equal(plan.flat().filter((e) => e.id === 'blue').length, 1, 'and it is not met again');
+      let last = -9;
+      plan.forEach((list, k) => {
+        assert.ok(list.length >= 1, `${site.id}: something in fall ${k}`);
+        assert.equal(new Set(list.map((e) => e.id)).size, list.length, 'no kind twice in a fall');
+        assert.deepEqual(list.map((e) => e.u), list.map((e) => e.u).sort((a, b) => a - b), 'in the order they come');
+        const big = list.filter((e) => giant(e.id));
+        assert.ok(big.length <= 1);
+        if (big.length) { assert.ok(k - last >= 2, 'a fall between two giants'); last = k; giants++; }
+        for (const e of list) { const m = met[e.id] ||= {}; m[site.id] = (m[site.id] || 0) + 1; }
+        falls++;
+      });
+      assert.ok(plan.flat().filter((e) => e.id === 'phantom').length <= 1, 'the rarest of them once in a dive');
+    }
+    assert.ok(giants / 150 >= 1.5, `${site.id}: ${(giants / 150).toFixed(1)} giants to a dive`);
+  }
+  assert.ok(owned / DIVES.length === 1, `the whale has a fall of its own on ${(100 * owned / DIVES.length).toFixed(0)}% of dives`);
+  // and the dives the logbook names for each are the dives it really goes past on
+  const names = { wall: 'the canyon wall', clamfield: 'Clam Field', container: 'the lost container', whalefall: 'the whale fall' };
+  for (const id of IDS.filter((i) => i !== 'lampfish')) {
+    const text = whereToLook(id);
+    // (named: worth going there for. Not named: hardly ever there)
+    for (const s of SITES) { const share = (met[id][s.id] || 0) / 150; assert.ok(/any quick dive/.test(text) || text.includes(names[s.id]) ? share >= 0.08 : share < 0.08, `${id} at ${s.id}, on ${(100 * share).toFixed(0)}% of dives: ${text}`); }
+  }
+  const { falls } = DIVES[0];
+  for (const list of planRush({ falls, calm: true, rand: dice(5) })) assert.ok(list.filter((e) => !['giant', 'escort'].includes(PASSERS[e.id].form)).length <= 1, 'one crowd to a fall for a player who asked for less motion');
+});
+
+function sea({ calm = false, ids = IDS, seed = 3 } = {}) {
+  const scene = new THREE.Scene(), rush = new Rush(scene, { calm, rand: dice(seed) }), eye = new THREE.Vector3(5, -99, 8);
+  rush.ready(ids);
+  const s = { y: -100, vy: 0 };
+  const run = (T, vy, dt = 1 / 60) => { for (let n = Math.round(T / dt); n > 0; n--) { s.y += vy * dt; rush.update(dt, s.y, -vy, SLOPE); } };
+  return { scene, rush, eye, s, run };
+}
+const live = (rush, id) => Object.values(rush.kinds).filter((k) => k.id === id).flatMap((k) => k.items.filter((f) => f.on));
+
+test('each kind comes up from under the sill, goes past no faster than the eye can follow, and is gone; the sub at a hundred metres a second or not', () => {
+  for (const id of IDS.filter((i) => PASSERS[i].form !== 'escort')) for (const vy of [-9, -120]) {
+    const g = sea({ ids: [id] }), d = PASSERS[id];
+    g.rush.begin([{ id, u: 0 }], 3, 0.6, g.eye, g.s.y);
+    g.run(1 / 60, vy);
+    const all = live(g.rush, id);
+    assert.equal(all.length, d.n);
+    for (const f of all) assert.ok(f.y < f.z * SLOPE + 0.3 && f.z <= -d.near + 0.2, `${id} starts out of sight and clear of the hull (${f.y.toFixed(2)}, ${f.z.toFixed(2)})`);
+    const y0 = all.map((f) => f.y);
+    g.run(0.5, vy);
+    all.forEach((f, i) => { if (f.on) { const v = (f.y - y0[i]) / 0.5; assert.ok(v <= RUSH.seen + d.v * 1.6 && v > RUSH.seen - d.v * 1.6 - 0.2, `${id} rises at ${v.toFixed(1)} m/s`); } });
+    assert.ok(g.rush.sight, `${id} is in the window by then`);
+    g.run(6, vy);
+    assert.equal(live(g.rush, id).length, 0, `${id} has gone by`);
+    assert.ok(Object.values(g.rush.kinds).every((k) => !k.mesh.visible), 'and costs nothing to draw');
+    assert.equal(g.rush.sight, null);
+  }
+});
+
+test('the blue whale climbs nose up past the whole window, slowly, and its tail rolls the sub, which comes level again', () => {
+  for (const calm of [false, true]) for (const seed of [1, 2, 3, 4]) {
+    const g = sea({ ids: ['blue'], calm, seed });
+    g.rush.begin([{ id: 'blue', u: 0.02, climb: true }], DROP.whale, 0.6, g.eye, g.s.y);
+    g.run(0.1, -40);
+    const [f] = live(g.rush, 'blue'), half = PASSERS.blue.len / 2, nose = () => f.y + Math.sin(f.tilt) * half, tail = () => f.y - Math.sin(f.tilt) * half, edge = () => -f.z * SLOPE;
+    assert.ok(nose() < -edge() + 1.2, 'it starts under the sill');
+    assert.ok(f.tilt > 1 && f.tilt < 1.4 && Math.abs(f.v - 2.2) < 0.1, 'nose up, at the five miles an hour a blue whale travels at');
+    let filled = 0, most = 0, rolls = [], gone = 0;
+    for (let t = 0.1; t < 12; t += 1 / 60) {
+      g.run(1 / 60, t < DROP.whale ? -40 : 0);
+      if (f.on) { if (nose() > edge() * 0.6 && tail() < -edge() * 0.6) filled += 1 / 60; assert.ok(-f.z > 9, 'clear of the hull'); } else gone ||= t;
+      rolls.push(g.rush.rock); most = Math.max(most, Math.abs(g.rush.rock));
+    }
+    assert.ok(filled > 0.3, `from one end of the window to the other for ${filled.toFixed(2)} s`);
+    assert.ok(gone > 2.5 && gone < DROP.whale + 1.5, `out of sight at ${gone.toFixed(1)} s`);
+    if (calm) assert.equal(most, 0, 'nobody who asked for less motion is rolled');
+    else assert.ok(most > 0.05 && most <= RUSH.rock, `rolled ${most.toFixed(3)} rad`);
+    assert.ok(rolls.every((r, i) => !i || Math.abs(r - rolls[i - 1]) < 0.006), 'without a jolt');
+    assert.equal(g.rush.rock, 0, 'and level again');
+  }
+});
+
+test('a sea lion keeps pace: in from one side and off the other, close by the glass, slowly, while the water streams past; and it holds its line when the flash goes', () => {
+  for (const aspect of [390 / 844, 1280 / 720]) for (const seed of [1, 2, 3]) {
+    const g = sea({ ids: ['sealion'], seed }), run = (T, vy) => { for (let n = Math.round(T * 60); n > 0; n--) { g.s.y += vy / 60; g.rush.update(1 / 60, g.s.y, -vy, SLOPE, aspect); } };
+    g.rush.begin([{ id: 'sealion', u: 0 }], 3, 0.6, g.eye, g.s.y);
+    run(1 / 60, -20);
+    const all = live(g.rush, 'sealion'), seen = all.map(() => []);
+    assert.equal(all.length, PASSERS.sealion.n);
+    for (let t = 0; t < 3.4; t += 1 / 60) {
+      all.forEach((f, i) => { if (f.on && f.path.t > 0) { const e = -f.z * SLOPE; seen[i].push({ t, x: f.x / (e * aspect), y: f.y / e, z: -f.z }); } });
+      if (Math.abs(t - 1) < 0.01) { const a = all.map((f) => [f.x, f.y, f.z]); g.rush.scare({ f: all[0] }); assert.deepEqual(all.map((f) => [f.x, f.y, f.z]), a); }
+      run(1 / 60, -20);
+    }
+    assert.equal(live(g.rush, 'sealion').length, 0, 'gone');
+    seen.forEach((p) => {
+      assert.ok(Math.abs(p[0].x) > 1.1 && Math.abs(p.at(-1).x) > 1.1 && p[0].x * p.at(-1).x < 0, 'in from one side, off the other');
+      const inside = p.filter((q) => Math.abs(q.x) < 1 && Math.abs(q.y) < 1);
+      assert.ok(inside.length / 60 > 0.9, `there to be tapped for ${(inside.length / 60).toFixed(2)} s`);
+      assert.ok(Math.min(...p.map((q) => q.z)) > 2.6, 'never through the glass');
+      for (let i = 1; i < p.length; i++) assert.ok(Math.hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y) < 0.09, 'and never jumps');
+    });
+  }
+});
+
+test('what is passing stays in the water, not on the glass: when the sub stops, and when it moves off along the seabed', () => {
+  const g = sea({ ids: ['balloon'] }), p = new THREE.Vector3(), q = new THREE.Vector3();
+  g.rush.begin([{ id: 'balloon', u: 0 }], 3, 0.6, g.eye, g.s.y);
+  g.run(0.8, -50);
+  const f = live(g.rush, 'balloon').find((x) => x.y > -0.5);
+  g.rush.at(f, p); g.run(1, 0); g.rush.at(f, q);
+  assert.ok(p.distanceTo(q) < 0.1, 'the sub holds, and so does a drifting worm');
+  g.rush.at(f, p); g.run(0.5, 0.6); g.rush.at(f, q);
+  assert.ok(Math.abs(q.y - p.y) < 0.1, 'the sub rises a little, and it is left where it was');
+  // a new fall, the sub turned and moved: what is still in sight is where it was
+  g.rush.at(f, p); g.rush.begin([], 3, 1.9, new THREE.Vector3(9, g.eye.y, 2), g.s.y); g.rush.at(f, q);
+  assert.ok(p.distanceTo(q) < 1e-6);
+});
+
+test('a second lot of a kind does not whisk the first away', () => {
+  const g = sea({ ids: ['hake'] });
+  g.rush.begin([{ id: 'hake', u: 0 }], 3, 0, g.eye, g.s.y); g.run(0.9, -50);
+  const before = live(g.rush, 'hake').length;
+  g.rush.begin([{ id: 'hake', u: 0 }], 3, 0, new THREE.Vector3(5, g.s.y + 1, 8), g.s.y); g.run(1 / 60, -50);
+  assert.ok(live(g.rush, 'hake').length > before + PASSERS.hake.n * 0.9);
+  const [a, b] = Object.values(g.rush.kinds);
+  assert.ok(a.mesh.geometry === b.mesh.geometry && a.mesh.material === b.mesh.material, 'one shape, one program');
+});
+
+function look(g) {
+  const camera = new THREE.PerspectiveCamera(75, 0.46, 0.05, 200);
+  camera.position.copy(g.rush.o); camera.rotation.set(0, -g.rush.yaw, 0); camera.updateMatrixWorld(true);
+  return camera;
+}
+test('a tap catches what is under it: a thumb beside a small fish, anywhere along a whale, and nothing where there is nothing', () => {
+  for (const id of ['anchovy', 'armhook', 'blue', 'phantom', 'sperm']) {
+    const g = sea({ ids: [id] });
+    g.rush.begin([{ id, u: 0 }], 3, 0.6, g.eye, g.s.y); g.run(id === 'phantom' ? 1.3 : 1.5, -60);
+    const cam = look(g), p = new THREE.Vector3(), d = PASSERS[id];
+    let tried = 0;
+    for (const f of live(g.rush, id)) for (const a of giant(id) ? [-0.3, -0.1, 0.1, 0.3] : [0]) {
+      g.rush.at(f, p, a * d.len).project(cam);
+      if (Math.abs(p.x) > 0.95 || Math.abs(p.y) > 0.95 || p.z > 1) continue;
+      tried++;
+      const hit = g.rush.catchAt(p.x + 0.05, p.y - 0.05, cam);
+      assert.ok(hit && hit.id === id, `${id} under the thumb`);
+      assert.ok(hit.d > 0.8 && hit.d < 40 && hit.r > 0 && [hit.x, hit.y, hit.z].every(Number.isFinite));
+    }
+    assert.ok(tried >= 1, `${id} was in the window`);
+  }
+  const g = sea({ ids: ['armhook'] });
+  assert.equal(g.rush.catchAt(0, 0, look(g)), null, 'an empty sea');
+  g.rush.begin([{ id: 'armhook', u: 0 }], 3, 0, g.eye, g.s.y); g.run(0.02, -60);
+  assert.equal(g.rush.catchAt(0, 0, look(g)), null, 'nothing up there yet');
+  // one not caught yet is taken before one that has been, wherever both are under the thumb
+  const two = sea({ ids: ['hake', 'armhook'] });
+  two.rush.begin([{ id: 'hake', u: 0 }, { id: 'armhook', u: 0 }], 3, 0, two.eye, two.s.y); two.run(1.1, -60);
+  const cam = look(two); let both = 0;
+  for (let x = -0.8; x <= 0.8; x += 0.2) for (let y = -0.8; y <= 0.8; y += 0.2) {
+    const h = two.rush.catchAt(x, y, cam, (id) => id === 'hake'), j = two.rush.catchAt(x, y, cam, (id) => id === 'armhook');
+    if (h && j && h.id !== j.id) { both++; assert.deepEqual([h.id, j.id], ['hake', 'armhook']); }
+  }
+  assert.ok(both > 3);
+});
+
+test('the flash scatters a shoal away from it on every side, and a whale takes no notice', () => {
+  const g = sea({ ids: ['hake', 'blue'] });
+  g.rush.begin([{ id: 'hake', u: 0 }, { id: 'blue', u: 0 }], 3, 0.6, g.eye, g.s.y); g.run(1.1, -60);
+  const cam = look(g), hit = g.rush.catchAt(0, 0, cam, (id) => id === 'hake'), w = live(g.rush, 'blue')[0], was = { ...w };
+  assert.equal(hit.id, 'hake');
+  const near = live(g.rush, 'hake').filter((f) => f !== hit.f && Math.hypot(f.x - hit.f.x, f.y - hit.f.y, f.z - hit.f.z) < RUSH.burst * 0.8);
+  assert.ok(near.length > 5);
+  g.rush.scare(hit);
+  for (const f of near) assert.ok(f.bx * (f.x - hit.f.x) + f.by * (f.y - hit.f.y) > 0, 'away from it');
+  for (const f of near) assert.ok(f.bz <= 0, 'and never at the window');
+  assert.deepEqual([w.bx, w.by, w.bz, w.h], [was.bx, was.by, was.bz, was.h]);
+});
+
+test('light enough for a phone: few triangles to a fish, two programs for all of them, all built before the dive, and let go after it', () => {
+  const g = sea();
+  let most = 0;
+  for (const k of Object.values(g.rush.kinds)) {
+    const n = k.mesh.geometry.attributes.position.count;
+    assert.ok(k.items.length < 50 || n <= 560, `${k.id}: ${n} corners to a body, ${k.items.length} of them`);
+    most = Math.max(most, n * k.items.length);
+    const b = new THREE.Box3().setFromBufferAttribute(k.mesh.geometry.attributes.position), L = PASSERS[k.id].len;
+    assert.ok(Math.abs(b.max.z - b.min.z - L) < L * 0.08, `${k.id} is as long as it is said to be (${(b.max.z - b.min.z).toFixed(2)} of ${L} m)`);
+    assert.ok([...k.mesh.geometry.attributes.position.array].every(Number.isFinite));
+  }
+  assert.ok(most <= 160000, `${most} corners in the heaviest crowd`);
+  assert.equal(new Set(IDS.map((id) => passerMaterial(PASSERS[id]).customProgramCacheKey())).size, 2);
+  const made = g.rush.kind; let late = 0;
+  const before = g.scene.children.length;
+  g.rush.kind = function (...a) { return made.apply(this, a); };
+  for (const id of IDS) { g.rush.begin([{ id, u: 0 }], 3, 0, g.eye, g.s.y); g.run(0.1, -30); }
+  late = g.scene.children.length - before;
+  assert.equal(late, 0, 'nothing is made in a fall');
+  const calm = sea({ calm: true, ids: ['anchovy', 'armhook'] });
+  assert.equal(calm.rush.kinds.anchovy.items.length, Math.round(PASSERS.anchovy.n * RUSH.calmShare));
+  g.rush.dispose(); assert.equal(g.scene.children.length, 0);
+});
+
+// a dive with nothing drawn, and the passing water in it
+function rig({ book = { species: {} }, seed = 4, floor = 430, aspect = 0.46 } = {}) {
+  const sub = createSub(0, 0, 0), camera = new THREE.PerspectiveCamera(75, aspect, 0.05, 200), rand = dice(seed), said = [], cards = [], ended = [];
+  const life = { swimmers: [], school: null, jelly: () => ({ d: { scale: [1, 1], speed: 0.03, r: 0.3 }, geo: { boundingBox: new THREE.Box3(new THREE.Vector3(-0.2, -1, -0.2), new THREE.Vector3(0.2, 0.2, 0.2)) } }),
+    place(id, x, y, z, sc) { const mesh = { position: new THREE.Vector3(x, y, z), rotation: new THREE.Euler(), material: { uniforms: { uPhase: { value: 0 } } } }; life.swimmers.push({ id, mesh, dir: new THREE.Vector3(0, 1, 0), speed: 0, r: 0.3 * sc, flash: 0 }); return mesh; },
+    each() {}, outline: () => null };
+  const mission = { def: { special: [] }, cool: 0, shots: 0, shoot() { mission.shots++; return null; } };
+  const ui = { begin() {}, caption(c) { said.push(c); }, mark() {}, frame() {}, leave() {}, banner() {}, miss(t) { said.push({ miss: t }); }, card(c) { cards.push(c); } };
+  const rush = new Rush(new THREE.Scene(), { rand });
+  const run = new Drop({ rush, site: SITES[0], sub, seabed: { height: () => -floor }, life, targets: { main: { id: 'wall', x: 9, y: -floor + 2, z: 0, r: 5 }, each() {} }, mission, camera, audio: null, env: { heightAt: () => -floor }, ui, book, rand, shake() {}, onEnd: (s) => ended.push(s) });
+  rush.ready([...new Set(run.passing.flat().map((e) => e.id))]);
+  const tick = (dt = 1 / 60) => { camera.position.set(sub.x, sub.y + 0.5, sub.z); camera.rotation.set(0, -sub.yaw, 0); camera.updateMatrixWorld(true); const y = sub.y; run.step(dt); rush.update(dt, sub.y, (y - sub.y) / dt, Math.tan(((75 + FRAME.rush) * Math.PI) / 360), aspect); };
+  const until = (ok, max = 900) => { let n = 0; while (!ok() && ++n < max) tick(); assert.ok(n < max); };
+  tick();      // (the eyes are in the seat before the first fall, as they are on the page)
+  return { run, rush, sub, camera, mission, said, cards, ended, book, tick, until };
+}
+const spot = (g, id) => { const p = new THREE.Vector3(); for (const f of live(g.rush, id)) { g.rush.at(f, p).project(g.camera); if (Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.9 && p.z < 1) return p; } return null; };
+
+test('a tap in mid-fall takes the picture of what is passing: once for each kind on a dive, and the fall goes on', () => {
+  const g = rig(), { run } = g;
+  assert.equal(run.passing.length, run.stops.length);
+  run.next(); g.until(() => spot(g, 'anchovy'));
+  assert.equal(run.mode, 'fall');
+  assert.equal(run.lure, '', 'nothing lesser is named while a sea lion is on its way');
+  const v = run.move.t, p = spot(g, 'anchovy');
+  // (asked for the school: the whale behind it is a kind of its own)
+  run.taken.add('blue');
+  assert.equal(run.tap(p.x, p.y), true); assert.equal(run.move.t, v, 'nothing about the fall is touched');
+  const hit = run.shoot({ camera: g.camera });
+  assert.equal(hit.id, 'anchovy'); assert.equal(g.mission.shots, 0, 'the camera on the rail is not asked');
+  assert.ok(Math.abs(new THREE.Vector3(hit.x, hit.y, hit.z).distanceTo(g.camera.position) - hit.d) < 1e-6);
+  g.book.species.anchovy = {}; run.shot(hit, 'thumb', true);
+  assert.equal(g.cards[0].title, 'Northern anchovy'); assert.equal(g.cards[0].fact, SPECIES.anchovy.fact);
+  assert.ok(live(g.rush, 'anchovy').some((f) => Math.hypot(f.bx, f.by, f.bz) > 1), 'the flash scatters them');
+  assert.equal(run.lure, '', 'and it is not said again');
+  g.tick(); const again = spot(g, 'anchovy');
+  assert.equal(run.tap(again.x, again.y), false, 'a second picture of the same kind is not taken');
+  assert.ok(run.stops.every((st) => !st.shot), 'it is not taken for the animal at the stop');
+  g.until(() => run.mode === 'hold');
+  { const h = rig({ seed: 9 }); let said = 0; while (!h.ended.length) { h.run.next(); h.until(() => { if (h.run.lure) { said = Math.max(said, h.run.i); } return h.run.mode === 'hold' || h.ended.length; }); } assert.equal(said, 2, 'a pilot who never taps is told in the first falls, and then left in peace'); }
+  while (!g.ended.length) { run.next(); g.until(() => run.mode === 'hold' || g.ended.length); }
+  assert.equal(g.ended[0].passed, 1, 'what was photographed in a fall, and nothing else'); assert.equal(g.ended[0].caught, 0);
+});
+
+test('a tap on empty water in a fall costs nothing, and nothing is caught that cannot be seen', () => {
+  const g = rig(), { run } = g;
+  run.next(); g.tick();
+  assert.equal(run.tap(0, 0.9), false);
+  assert.ok(!g.said.some((c) => c.miss) && g.mission.cool === 0 && run.shots === 0);
+  g.until(() => run.mode === 'hold');
+  while (run.i < run.stops.length - 1) {
+    const dark = run.stops[run.i + 1].kind === 'glow'; run.next();
+    if (dark) {
+      g.until(() => run.move && run.move.t > run.move.T * 0.4); assert.equal(g.sub.lights, 2, 'the lamps are up for what passes on the way');
+      g.until(() => run.move && run.move.t > run.move.T * (DROP.lampsOut + 0.05)); assert.equal(g.sub.lights, 0);
+      for (let x = -0.8; x < 0.9; x += 0.2) for (let y = -0.8; y < 0.9; y += 0.2) assert.equal(run.tap(x, y), false);
+      return;
+    }
+    g.until(() => run.mode === 'hold');
+  }
+  assert.fail('a dive has a stop in the dark');
+});
+
+test('the page wires it up: the tap carries where the thumb was, the shapes are made behind the veil, and a new dive lets the old ones go', () => {
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(main, /G\.quick\.tap\(\(e\.clientX \/ window\.innerWidth\) \* 2 - 1, 1 - \(e\.clientY \/ window\.innerHeight\) \* 2\)/);
+  assert.match(main, /if \(rush\) rush\.dispose\(\);\s+rush = quick \? new Rush\(/);
+  assert.ok(main.indexOf('rush.ready(') > 0 && main.indexOf('rush.ready(') < main.indexOf('renderer.warm(scene'), 'before the programs are made');
+  assert.match(main, /rush\.update\(dt, s\.y, -s\.vy,/);
+});
+
+test('every sound the falls ask for is one the game can make: no sound shares its name with one of the audio\'s own parts', () => {
+  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'), src = read('audio.js');
+  const makes = new Set([...src.matchAll(/^  ([a-zA-Z]+)\(.*\) \{/gm)].map((m) => m[1])), parts = new Set([...src.matchAll(/this\.([a-zA-Z]+) = /g)].map((m) => m[1]));
+  assert.deepEqual([...makes].filter((n) => parts.has(n)), []);
+  const asks = new Set([...(read('rush.js') + read('drop.js')).matchAll(/this\.audio\.([a-zA-Z]+)\(/g)].map((m) => m[1]));
+  assert.ok(asks.has('swash') && asks.has('giant'));
+  assert.deepEqual([...asks].filter((n) => !makes.has(n)), []);
+});
+
+test('through whole dives: a kind is first seen in its own water, is never photographed well below it, and is soon out of sight; the way is clear when the sub stops', () => {
+  let seen = 0, over = 0, worst = 0, stops = 0, blocked = 0, who = '';
+  for (const floor of [430, 900, 1285, 2895]) for (const seed of [2, 5, 11]) {
+    const g = rig({ floor, seed }), { run, rush } = g, up = {}; let n = 0;
+    while (run.i < run.stops.findIndex((s) => s.kind === 'floor')) {
+      if (run.mode === 'hold') run.next();
+      g.until(() => {
+        const d = run.depth;
+        for (const [slot, k] of Object.entries(rush.kinds)) {
+          const [lo, hi] = PASSERS[k.id].band, vis = k.live && k.items.some((f) => f.on && rush.shows(f, k.d));
+          if (vis && !up[slot]) assert.ok(d <= hi + 8 && (d >= lo - 1 || lo <= RUSH.top), `${k.id} comes into the window at ${d.toFixed(0)} m, kept to ${lo}-${hi}`);
+          up[slot] = vis;
+          if (vis) { seen++; if (d > hi + 25) { over++; if (d - hi > worst) { worst = d - hi; who = k.id; } } }
+          if (d > hi + 25 && k.live && ++n % 4 === 0) for (const x of [-0.5, 0, 0.5]) { const h = rush.catchAt(x, 0, g.camera); assert.ok(!h || h.id !== k.id, `${k.id} is not photographed at ${d.toFixed(0)} m`); }
+        }
+        return run.mode !== 'fall';
+      });
+      stops++;
+      const near = Object.values(rush.kinds).flatMap((k) => (k.d.form === 'river' || k.d.form === 'pack') && k.live ? k.items.filter((f) => f.on && rush.shows(f, k.d) && f.z > -2.2 && Math.abs(f.x) < 0.5) : []);
+      if (near.length > 1) blocked++;
+    }
+  }
+  assert.ok(over / seen < 0.03, `${(100 * over / seen).toFixed(1)}% of the time anything is in sight it is out of its water by the gauge (worst ${who}, ${worst.toFixed(0)} m)`);
+  assert.ok(blocked / stops < 0.12, `${blocked} of ${stops} stops come to through a crowd`);
+});
+
+test('a picture taken in a fall belongs to the fall: not to the stop left behind, not to the one just come to; and the next picture is of the next animal', () => {
+  // a lampfish going past, just after a lampfish stop that was let go by
+  const g = rig({ floor: 1285, seed: 3 }), { run } = g, hit = { id: 'lampfish', d: 2, r: 0.5, x: 0, y: 0, z: 0 };
+  run.next(); g.until(() => run.mode === 'hold');
+  const st = run.stop, was = st.id; st.id = 'lampfish';
+  run.next(); g.tick();
+  run.fright = { id: 'lampfish', f: { x: 0, y: 0, z: -2, h: 0, tilt: 0, on: true, bx: 0, by: 0, bz: 0 } }; run.going.add('lampfish');
+  run.shot(hit, 'thumb', true);
+  assert.ok(!st.shot, 'the stop left behind was not photographed'); assert.equal(run.fright, null);
+  assert.equal(g.cards.at(-1).passing, true, 'and its print is the small one');
+  st.id = was;
+  // one tapped on the last frame, taken on the first of the stop
+  g.until(() => run.move && run.move.t > run.move.T * 0.55 && spot(g, 'hake') || run.mode === 'hold');
+  g.until(() => run.mode === 'hold');
+  const next = run.shoot({ camera: g.camera, lampLevel: 1 });
+  assert.ok(!next || !PASSERS[next.id] || next.id === run.stop.id, 'a fall leaves nothing behind it in the camera');
+  while (run.mode !== 'end') { run.next(); g.until(() => run.mode === 'hold' || run.mode === 'end'); }
+  assert.equal(g.ended[0].passed, 1, 'and it is counted among what went past, though it has a stop of its own');
+});
+
+test('after the flash every fish goes away from it, the one that was photographed too', () => {
+  for (const id of ['anchovy', 'hake', 'lampfish', 'armhook']) for (const seed of [1, 2, 3, 4]) {
+    const g = sea({ ids: [id], seed }); g.rush.begin([{ id, u: 0 }], 3, 0, g.eye, g.s.y); g.run(0.9, -12);
+    const all = live(g.rush, id).filter((f) => -f.z < 7), hit = all[Math.floor(all.length / 2)], z = hit.z;
+    g.rush.scare({ f: hit });
+    assert.ok(Math.cos(hit.h) > 0, `${id} does not turn on the window`);
+    g.run(0.3, 0); assert.ok(hit.z < z + 0.05, `${id} comes no nearer`);
+  }
+});
+
+test('a shoal in sight is never whisked away to be sent again', () => {
+  const g = sea({ ids: ['hake'] });
+  for (let n = 0; n < 4; n++) {
+    const at = (f) => g.rush.at(f, new THREE.Vector3()), before = live(g.rush, 'hake').filter((f) => g.rush.shows(f, PASSERS.hake)).map((f) => [f, at(f)]);
+    g.rush.begin([{ id: 'hake', u: 0 }], 3, 0, new THREE.Vector3(5, g.s.y + 1, 8), g.s.y); g.run(1 / 60, -12);
+    if (n) assert.ok(before.length > 5);
+    for (const [f, p] of before) assert.ok(f.on && at(f).distanceTo(p) < 1, 'still where it was');
+    g.run(0.55, -12);
+  }
+});
+
+test('the prompt names nothing that cannot be seen, and nothing at all when a tap would do nothing', () => {
+  let named = 0;
+  for (const floor of [430, 1285]) for (const seed of [1, 4, 6, 8]) {
+    const g = rig({ floor, seed }), { run, rush } = g;
+    for (let n = 0; n < 4 && run.i < run.stops.length - 2; n++) {
+      run.next();
+      g.until(() => {
+        const say = run.lure;
+        if (say) {
+          named++;
+          assert.ok(run.sub.lights > 0 || run.depth <= 90 || run.move.whale, `"${say}" on a black window at ${run.depth.toFixed(0)} m`);
+          const word = say.replace(/^tap (the )?/, '');
+          if (word !== 'them as they pass') assert.ok(Object.values(rush.kinds).some((k) => k.live && k.d.call === word && k.items.some((f) => f.on && rush.shows(f, k.d))), say);
+        }
+        return run.mode !== 'fall';
+      });
+    }
+  }
+  assert.ok(named > 200);
+});
+
+test('the blue whale can be photographed all the way through its fall, by daylight, whatever depth the fall ends at', () => {
+  let deep = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const g = rig({ floor: 1285, seed }), { run } = g;
+    run.next(); g.until(() => run.mode === 'hold'); run.next();
+    assert.ok(run.move.whale); assert.equal(run.move.T, DROP.whale);
+    let could = 0, seen = 0;
+    g.until(() => {
+      const f = live(g.rush, 'blue')[0], u = run.move ? run.move.t / run.move.T : 1;
+      if (f && u < DROP.whaleLamps && g.rush.shows(f, PASSERS.blue)) {
+        assert.equal(run.sub.lights, 0, 'the lamps are out while it passes');
+        const p = [-0.36, -0.2, 0, 0.2, 0.36].map((a) => g.rush.at(f, new THREE.Vector3(), a * PASSERS.blue.len).project(g.camera)).find((q) => Math.abs(q.x) < 0.9 && Math.abs(q.y) < 0.9 && q.z < 1);
+        if (p) { seen++; if (run.snatch(p.x, p.y)) could++; run.snapped = null; if (run.depth > 100) deep++; }
+      }
+      return run.mode !== 'fall';
+    });
+    assert.ok(seen > 90 && could === seen, `seed ${seed}: ${could} of ${seen} taps`);
+  }
+  assert.ok(deep > 100, 'below the flash\'s daylight as well as above it');
+});
+
+test('the window never flashes more than three times in a second, however fast it is tapped, and the stop has its flash', async () => {
+  const { flashDue } = await import('../src/camera.js');
+  const times = [], lit = [];
+  for (let ms = 0; ms < 6000; ms += 50) if (flashDue(times, ms, ms % 900 !== 0)) lit.push(ms);
+  for (const t of lit) assert.ok(lit.filter((x) => x >= t && x < t + 1000).length <= 3);
+  const two = []; flashDue(two, 0, true); flashDue(two, 100, true);
+  assert.equal(flashDue(two, 200, true), false); assert.equal(flashDue(two, 300), true); assert.equal(flashDue(two, 400), false);
+});
+
+test('a thumb takes the animal it came down on, though it lifts later, somewhere else', () => {
+  const g = rig(), { run } = g;
+  run.next(); g.until(() => spot(g, 'anchovy'));
+  const p = spot(g, 'anchovy'); run.taken.add('blue'); run.taken.add('sealion');
+  const on = run.under(p.x, p.y);
+  assert.ok(on); assert.equal(run.snapped, null, 'nothing is taken until it lifts');
+  for (let i = 0; i < 6; i++) g.tick();
+  assert.equal(run.catch(on), true); assert.equal(run.shoot({ camera: g.camera }).id, on.id);
+  g.until(() => run.mode === 'hold');
+  assert.equal(run.catch(on), false, 'not once the sub has stopped'); assert.equal(run.under(0, 0), null);
+});

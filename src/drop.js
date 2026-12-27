@@ -12,18 +12,24 @@ import * as phys from './subphysics.js';
 import { SPECIES } from './species.js';
 import { SITES } from './sites.js';
 import { MIDWATER, LAMPFISH_LAYER } from './life.js';
+import { ease } from './ease.js';
+import { planRush, whaleFall, PASSERS } from './rush.js';
 import { FLASH, flashFires } from './camera.js';
 
 export const ZONES = [[0, 'sunlight zone'], [200, 'twilight zone'], [1000, 'midnight zone']];
 export const zoneAt = (d) => { let z = ZONES[0][1]; for (const [top, name] of ZONES) if (d >= top) z = name; return z; };
 
 export const DROP = {
+  whale: 4.4,                      // s: the fall the whale climbs past in
+  whaleLamps: 0.9,                 // how far through it the lamps come up: till then it is seen by daylight
+  lampsOut: 0.62,                  // how far through a fall into the dark the lamps go out
   lampsBelow: 80,        // m: the lamps come on by themselves below this (the still camera needs them from 90 m)
   clear: 45,             // m: the last meeting in open water is at least this far above the seabed
   first: [10, 20],       // m: the first meeting is this shallow whenever something lives there
+  second: [90, 195],               // m: and where the second one is, at the deepest
   hover: 1.8,            // m: skids above the mud once the sub is down
   back: 4,               // m: how far short of the target's edge the sub comes down
-  fallMin: 0.9, fallMax: 2.6,      // s: the shortest and the longest fall
+  fallMin: 2.2, fallMax: 3.6,      // s: the shortest and the longest fall: long enough for what passes in it to be met and touched
   snow: 7,               // m/s: the fastest the snow is seen to pass the window, however fast the fall
   near: 24,              // m: an animal is put in the water when the sub is this close to its depth
   closeStops: 4,         // the most things the sub noses up to on the seabed
@@ -93,10 +99,8 @@ export const chanceOf = (w, seen) => Math.min(1, Math.max(seen ? 0.4 : 0.8, 0.3 
 // The least water between two meetings (m): they thin out with depth, as the sea does.
 export const gapAt = (d) => 16 + d * 0.14;
 // How long a fall of so many metres takes (s): long enough to feel, never long enough to wait for.
-export const fallTime = (m) => Math.min(DROP.fallMax, Math.max(DROP.fallMin, 0.7 + 0.28 * Math.log2(1 + Math.abs(m) / 12)));
-// How far through a fall the sub is, a fraction `u` of the way through its time: away gently, fast in
-// the middle, and settling at the end (its speed is nothing at both ends).
-export const ease = (u) => { const t = Math.min(1, Math.max(0, u)); return t * t * t * (t * (6 * t - 15) + 10); };
+export const fallTime = (m) => Math.min(DROP.fallMax, Math.max(DROP.fallMin, 1.9 + 0.32 * Math.log2(1 + Math.abs(m) / 12)));
+export { ease };
 
 // The meetings of one dive, shallowest first. floor = how deep the seabed is under the sub (m);
 // seen = the logbook's species; rand = a source of numbers from 0 to 1.
@@ -120,6 +124,14 @@ export function planDrop({ floor, seen = {}, rand = Math.random }) {
   // the first swipe always finds something, and finds it in daylight
   const top = picks.filter((p) => !p.dark && p.lo < DROP.first[1]).sort((a, b) => a.lo - b.lo)[0];
   if (top) top.depth = Math.max(top.lo, DROP.first[0]) + (Math.min(top.hi, DROP.first[1]) - Math.max(top.lo, DROP.first[0])) * rand();
+  // and the second is never far down either: the fall to it goes through the whale's water (whaleFall in rush.js)
+  const [near, far] = DROP.second, up = picks.filter((p) => !p.dark && p !== top);
+  if (top && !up.some((p) => p.depth <= far)) {
+    let p = up.filter((q) => q.lo < far && q.hi > near).sort((a, b) => a.depth - b.depth)[0];
+    if (!p) { const l = Object.entries(OPEN_WATER).filter(([id, b]) => id !== top.id && b.lo + 4 < far && b.hi - 4 > near), [id, b] = l[Math.min(l.length - 1, Math.floor(rand() * l.length))]; p = { id, lo: b.lo + 4, hi: b.hi - 4 }; picks.push(p); }
+    const a = Math.max(p.lo, near);
+    p.depth = a + (Math.min(p.hi, far) - a) * rand();
+  }
   picks.sort((a, b) => a.depth - b.depth);
   const stops = [], night = picks.find((p) => p.dark);
   let last = -Infinity, nightDone = !night;
@@ -133,6 +145,16 @@ export function planDrop({ floor, seen = {}, rand = Math.random }) {
     last = p.depth;
   }
   return stops;
+}
+
+// The falls between those stops, as what goes past is planned by them (rush.js): from, to, how long each lasts, and how
+// deep it is watched from the pilot's seat (the last one is left for the camera outside, near the bottom).
+export function fallsOf(stops) {
+  let from = 0;
+  return stops.filter((st) => st.kind !== 'close').map((st, k) => {
+    const whale = whaleFall(k, from, st.depth), f = { from, to: st.depth, whale, until: st.kind === 'floor' ? st.depth - DROP.near : st.depth, T: whale ? DROP.whale : fallTime(st.depth - from) };
+    from = st.depth; return f;
+  });
 }
 
 // Where the sub comes down: short of the target on the side the full dive comes at it from, facing it.
@@ -169,14 +191,19 @@ export class Drop {
   // auto: the first fall is not waited for. The dive opens on the surface and goes under by itself, so that the
   // first thing anyone is asked to do is touch an animal, not read how to start. (A page that opened on empty
   // water and a line of instructions had nothing alive on it until its visitor had worked out what to do.)
-  constructor({ site, sub, seabed, life, targets, mission, camera, audio, env, ui = null, book, rand = Math.random, shake = () => {}, onEnd = () => {}, still = new THREE.Vector3(0.7, -0.6, -2.2), calm = false, auto = false }) {
+  constructor({ site, sub, seabed, life, targets, mission, camera, audio, env, ui = null, book, rand = Math.random, shake = () => {}, onEnd = () => {}, still = new THREE.Vector3(0.7, -0.6, -2.2), calm = false, auto = false, rush = null }) {
+    this.rush = rush; this.snapped = null;      // what goes past in the falls (rush.js), and what of it was caught
     this.calm = calm;      // the player has asked their device for less motion: no streaked snow, no widening of the view in a fall
     this.auto = auto; this.lead = auto ? DROP.lead : 0;
     Object.assign(this, { site, sub, seabed, life, targets, mission, camera, audio, env, ui, book, rand, shake, onEnd, still });
     this.floor = -seabed.height(sub.x, sub.z);
     this.stops = planDrop({ floor: this.floor, seen: book.species, rand });
     this.stops.push({ kind: 'floor', id: targets.main.id, depth: Math.round(this.floor - phys.SUB.skid - DROP.hover) });
+    // what will pass in each fall is settled now, so that every shape of it can be built before the dive begins
+    this.falls = rush ? fallsOf(this.stops) : [];
+    this.passing = rush ? planRush({ calm, rand, falls: this.falls }) : [];
     this.i = -1; this.mode = 'hold'; this.move = null; this.queued = false;
+    this.going = new Set();      // the kinds photographed as they went past in a fall
     this.hero = null; this.look = { yaw: 0, pitch: 0 };
     // which eyes the picture is seen through: the pilot's, or on the seabed the still camera's own, out on
     // its post beside the basket, which can look down at the mud without the basket in the way
@@ -224,9 +251,11 @@ export class Drop {
       m.T = clamp(0.9 + Math.hypot(m.x1 - m.x0, m.z1 - m.z0) * 0.09, 1.1, 2.4);
       this.mode = 'glide';
     } else {
-      m.T = fallTime(m.y1 - m.y0);
+      const f = this.falls[this.i + 1];
+      m.T = f ? f.T : fallTime(m.y1 - m.y0); m.whale = !!f && f.whale;
       this.mode = 'fall';
       if (this.audio) this.audio.rush(m.T);
+      if (this.rush) this.rush.begin(this.passing[this.i + 1] || [], m.T, s.yaw, this.camera.position, s.y);
     }
     this.idle = 0;
     // (the fall a dive opens with keeps the site's name on the glass: it is the only time it is shown)
@@ -236,8 +265,10 @@ export class Drop {
 
   // A tap: a photograph, or with the lamps off a nudge that makes the animal light up. Returns true
   // when the still camera should fire.
-  tap() {
-    if (this.ended || this.mode !== 'hold') return false;
+  tap(nx = 0, ny = 0) {
+    if (this.ended) return false;
+    if (this.mode === 'fall') return this.snatch(nx, ny);
+    if (this.mode !== 'hold') return false;
     this.idle = 0;
     // at the surface there is nothing to photograph: a touch there is taken to mean "go" (it used to fire the
     // camera at empty water and answer "Nothing in the frame")
@@ -257,12 +288,41 @@ export class Drop {
     return true;
   }
 
+  // A tap in a fall: whatever is going past under the thumb. The flash scatters a shoal every time; the picture is
+  // taken the first time a kind is caught on this dive. Nothing there costs nothing.
+  snatch(nx, ny) { const hit = this.under(nx, ny); return !!hit && this.catch(hit); }
+
+  // what is going past under a thumb, if anything is
+  under(nx, ny) {
+    return this.mode !== 'fall' || this.blind || !this.rush ? null : this.rush.catchAt(nx, ny, this.camera, (id) => !this.taken.has(id));
+  }
+
+  catch(hit) {
+    if (this.mode !== 'fall' || !hit.f.on) return false;      // (the sub got there first)
+    this.shake(10);
+    if (this.taken.has(hit.id)) { this.rush.scare(hit); if (this.audio) this.audio.switch(); return false; }
+    this.snapped = hit;
+    return true;
+  }
+
+  // Nothing passing can be seen: the lamps are out, below the daylight. (The whale's own fall is by daylight all the way.)
+  get blind() { return this.sub.lights === 0 && this.depth > FLASH.daylight && !(this.move && this.move.whale); }
+
+  // The prompt in a fall, for a pilot who has never caught anything going past: only while there is something to catch,
+  // and not after the first few falls (it has been read by then).
+  get lure() {
+    if (!this.rush || this.mode !== 'fall' || this.i > 2 || !this.rush.call || this.blind || Object.keys(PASSERS).some((id) => SPECIES[id].passes && this.book.species[id])) return '';
+    return this.rush.call === 'them' ? 'tap them as they pass' : `tap the ${this.rush.call}`;
+  }
+
   // Is this a meeting in the dark, the animal seen by its own light and no other?
   get ownLight() { const st = this.stop; return !!st && st.kind === 'glow' && this.mode === 'hold'; }
 
   // What the still camera takes: the animal the sub came to see if it is in the window, else whatever is
   // under the cross-hairs. undefined while the flash is still charging; null for nothing at all.
   shoot(ctx) {
+    // (where it has got to by now, not where it was under the thumb; and they take fright at the flash, not before it)
+    if (this.snapped) { const h = this.snapped, p = this.rush.at(h.f, _b, h.along); this.snapped = null; this.fright = h; this.going.add(h.id); return { id: h.id, d: p.distanceTo(ctx.camera.position), r: h.r, x: p.x, y: p.y, z: p.z }; }
     const base = this.mission.shoot(ctx);
     if (base === undefined) return undefined;
     const hero = this.heroHit(ctx);
@@ -292,6 +352,8 @@ export class Drop {
 
   // The camera has fired. hit: what it took (null: nothing); fresh: new to the logbook.
   shot(hit, thumb, fresh) {
+    const passing = !!this.fright;
+    if (passing) { this.rush.scare(this.fright); this.fright = null; }
     // (a miss winds no film on: the next touch can take its picture as soon as its own light is up)
     if (!hit) { this.mission.cool = 0; if (this.ui) this.ui.miss(this.ownLight ? 'It went dark. Tap it again' : this.sub.lights === 0 && this.depth > FLASH.daylight ? 'Too dark for the camera' : 'Nothing in the frame'); return; }
     this.shots++;
@@ -299,14 +361,14 @@ export class Drop {
     this.taken.add(hit.id);
     if (thumb) this.photos.push({ id: hit.id, thumb });
     if (fresh) this.fresh.push(hit.id);
-    if (this.stop && this.stop.id === hit.id) this.stop.shot = true;
+    if (!passing && this.stop && this.stop.id === hit.id) this.stop.shot = true;      // (in a fall, the stop is the one left behind)
     // each new kind on this dive rings one step higher up a five-note scale
     const step = [0, 2, 4, 7, 9][(this.taken.size - 1) % 5] + 12 * Math.min(1, Math.floor((this.taken.size - 1) / 5));
     if (this.audio && first) this.audio.snap(step, fresh);
     this.shake(fresh ? [14, 40, 22] : 14);
     if (this.ui) {
       const sp = SPECIES[hit.id];
-      this.ui.card({ thumb, title: sp.name, latin: sp.latin, fact: sp.fact, fresh, note: this.ownLight ? 'Taken by its own light' : '', logged: Object.keys(this.book.species).length, of: Object.keys(SPECIES).length });
+      this.ui.card({ thumb, title: sp.name, latin: sp.latin, fact: sp.fact, fresh, passing, note: this.ownLight ? 'Taken by its own light' : '', logged: Object.keys(this.book.species).length, of: Object.keys(SPECIES).length });
       this.ui.mark(this);
     }
   }
@@ -334,16 +396,18 @@ export class Drop {
     // the weights go when the bottom is close, as the surface would call for on the long dive
     if (s.altitude < 38 && s.descentWeights > 0) { s.descentWeights = 0; if (this.audio) this.audio.clunk(); }
     // lamps: on in the dark, off for the animal that is to be seen by its own light
-    const dark = this.pending('glow') || (this.stop && this.stop.kind === 'glow' && this.mode === 'hold');
-    const want = d > DROP.lampsBelow && !dark;
-    if (want !== this.lampsWere) { this.lampsWere = want; s.lights = want ? 2 : 0; if (this.audio) this.audio.switch(); if (want && this.ui && !this.lampsSaid) { this.lampsSaid = true; this.ui.banner('lamps on'); } }
+    // (into the dark the lamps go out on the way down, with what was passing still in them)
+    const dark = (this.pending('glow') && !(this.rush && this.mode === 'fall' && this.move && this.move.t < this.move.T * DROP.lampsOut)) || (this.stop && this.stop.kind === 'glow' && this.mode === 'hold');
+    const dim = this.mode === 'fall' && this.move && this.move.whale && this.move.t < this.move.T * DROP.whaleLamps;
+    const want = d > DROP.lampsBelow && !dark && !dim;
+    if (want !== this.lampsWere) { this.lampsWere = want; s.lights = want ? 2 : 0; if (this.audio) this.audio.switch(); }
     // the snow: seen to pass at a speed the eye can follow, drawn out into streaks by the fall
     const vy = s.vy, fast = Math.abs(vy) > DROP.snow;
     this.drag = fast ? vy - Math.sign(vy) * DROP.snow : 0;
     this.streak += ((this.calm ? 0 : clamp((Math.abs(vy) - 1.2) / 5, 0, 1)) - this.streak) * Math.min(1, dt * 9);
     // each zone is called as the sub falls into it
     const zone = zoneAt(d);
-    if (zone !== this.zone) { this.zone = zone; if (this.ui) this.ui.banner(zone); }
+    this.zone = zone;
     // a change of eyes is a cut through black, too quick to be a wait; so is a big turn of the head (next()). What
     // changes, changes all at once on a frame that is wholly black, however long the frame before it took
     if (this.cut) {
@@ -559,6 +623,11 @@ export class Drop {
       if (flat > 0.3 && Math.abs(dy) < Math.max(6, flat * 1.2)) { yaw = clamp(Math.atan2(right, ahead), -0.7, 0.7); pitch = clamp(Math.atan2(dy, flat), -0.95, 0.12); }
       if (this.aimed) this.aim.lerp(p, Math.min(1, dt * headRate(this.camera.fov, this.mode === 'hold'))); else { this.aim.copy(p); this.aimed = true; }
     } else if (!this.aimed) this.aim.set(s.x + sy * 6, s.y - 1.5, s.z - cy * 6);
+    // (while things are going past, the pilot watches them: the eyes go down to the next meeting only as it comes up)
+    if (this.rush && this.mode === 'fall' && this.move) { const e = clamp((this.move.t / this.move.T - 0.74) / 0.26, 0, 1); yaw *= e;
+      // (the whale is looked down for as it comes, and up after as it goes)
+      const u = this.move.t / this.move.T, idle = this.move.whale ? -0.17 + 0.52 * ease(clamp((u - 0.3) / 0.5, 0, 1)) : 0.04;
+      pitch = idle + (pitch - idle) * e; }
     const k = Math.min(1, dt * 2.6);
     this.look.yaw += (yaw - this.look.yaw) * k;
     this.look.pitch += (pitch - this.look.pitch) * k;
@@ -576,7 +645,7 @@ export class Drop {
     const sum = {
       site: this.site, depth: Math.round(this.sub.maxDepth), shots: this.shots, kinds: [...this.taken], fresh: this.fresh.slice(), photos: this.photos.slice(),
       reached: came.some((st) => st.kind === 'floor'),
-      met: came.length, caught: came.filter((st) => st.shot).length, logged: Object.keys(this.book.species).length, of: Object.keys(SPECIES).length, next: nextSite(this.site),
+      passed: this.going.size, met: came.length, caught: came.filter((st) => st.shot).length, logged: Object.keys(this.book.species).length, of: Object.keys(SPECIES).length, next: nextSite(this.site),
     };
     this.onEnd(sum);
   }

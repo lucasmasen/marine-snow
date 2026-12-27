@@ -82,8 +82,6 @@ export class DropUi {
 
     this.rail = el('div', 'q-rail');
     this.here = el('i', 'q-here');
-    this.bannerEl = el('div', 'q-banner');
-    this.bannerEl.setAttribute('aria-live', 'polite');
     this.cardEl = el('div', 'q-card');
     this.cap = el('div', 'q-cap');
     this.cap.setAttribute('aria-live', 'polite');
@@ -94,8 +92,8 @@ export class DropUi {
     this.wakeEl = el('canvas', 'q-wake');
     this.wakeEl.setAttribute('aria-hidden', 'true');
     this.wakeEl.hidden = true;
-    root.append(this.wakeEl, top, side, this.rail, this.bannerEl, this.cardEl, this.cap, this.hint, this.endEl);
-    this.shown = -1; this.cardT = 0; this.bannerT = 0; this.hintText = ''; this.capHint = '';
+    root.append(this.wakeEl, top, side, this.rail, this.cardEl, this.cap, this.hint, this.endEl);
+    this.shown = -1; this.cardT = 0; this.hintText = ''; this.capHint = '';
     this.sparks = []; this.rings = []; this.wakeOn = false;
     const mq = (q) => typeof matchMedia === 'function' && matchMedia(q).matches;
     this.mouse = mq('(hover: hover) and (pointer: fine)');
@@ -174,7 +172,6 @@ export class DropUi {
     this.endEl.hidden = true; this.endEl.innerHTML = '';
     this.root.classList.remove('ended');
     this.cardEl.className = 'q-card'; this.cardEl.innerHTML = '';
-    this.bannerEl.className = 'q-banner'; this.bannerEl.textContent = '';
     this.sparks.length = 0; this.rings.length = 0;
     this.setCount(Object.keys(run.book.species).length, Object.keys(SPECIES).length, false);
     this.mark(run);
@@ -215,20 +212,21 @@ export class DropUi {
     this.comma.classList.toggle('lead', d < 999.5);
     if (Math.round(d) !== this.shown) { this.shown = Math.round(d); this.gauge.setAttribute('aria-label', `${num(d)} metres down`); }
     const zone = zoneAt(d);
-    if (this.zone.textContent !== zone) this.zone.textContent = zone;
+    // (a new one is called where it is written, by the gauge: the middle of the glass is for the animals)
+    if (this.zone.textContent !== zone) { this.zone.textContent = zone; this.zone.classList.remove('new'); void this.zone.offsetWidth; this.zone.classList.add('new'); }
     this.here.style.top = `${(Math.min(1, d / Math.max(1, run.floor)) * 100).toFixed(2)}%`;
     this.root.classList.toggle('falling', run.mode === 'fall');
     // the prompt comes back when the thumb has been still a while
     const now = run.i < 0 || (run.stop && run.stop.kind === 'glow' && !run.pokes) || (run.teach && run.i < 3);
-    const want = run.mode === 'hold' && !run.ended && (now ? run.idle > 0.5 : run.idle > 4.5) ? this.capHint : '';
+    const want = run.mode === 'hold' && !run.ended && (now ? run.idle > 0.5 : run.idle > 4.5) ? this.capHint : this.words(run.lure);
     if (want !== this.hintText) { this.hintText = want; this.hint.textContent = ''; if (want) { this.hint.append(el('i', /swipe|space/.test(want) ? 'q-up' : 'q-tap'), document.createTextNode(want)); } this.hint.classList.toggle('on', !!want); }
     if (this.cardT > 0) { this.cardT -= dt; if (this.cardT <= 0) this.cardEl.classList.add('gone'); }
-    if (this.bannerT > 0) { this.bannerT -= dt; if (this.bannerT <= 0) this.bannerEl.classList.remove('on'); }
     this.wake(dt);
   }
 
   // What the sub has stopped at. hint: what a thumb can do here, said in the words for this device.
   caption({ title, sub, text, hint, fresh }) {
+    if (this.passing) { this.passing = false; this.cardT = Math.min(this.cardT, 0.5); }
     this.cap.innerHTML = '';
     this.cap.classList.remove('in'); void this.cap.offsetWidth; this.cap.classList.add('in');
     if (fresh) this.cap.append(el('div', 'q-fresh', 'Not in your logbook yet'));
@@ -244,12 +242,6 @@ export class DropUi {
 
   leave() { this.cap.classList.remove('in'); this.cardEl.classList.add('gone'); this.cardT = 0; }
 
-  banner(text) {
-    this.bannerEl.textContent = text;
-    this.bannerEl.classList.remove('on'); void this.bannerEl.offsetWidth; this.bannerEl.classList.add('on');
-    this.bannerT = 1.7;
-  }
-
   miss(text) {
     this.cardEl.innerHTML = '';
     this.cardEl.className = 'q-card miss';
@@ -259,22 +251,26 @@ export class DropUi {
   }
 
   // The print from the still camera.
-  card({ thumb, title, latin, fact, fresh, note, logged, of }) {
+  // passing: taken as it went by in a fall. That one is small and up by the count, out of the way of what comes next,
+  // and there is no time to read about it: the logbook has the words.
+  card({ thumb, title, latin, fact, fresh, note, logged, of, passing }) {
     const c = this.cardEl;
     c.innerHTML = '';
-    c.className = `q-card${fresh ? ' fresh' : ''}`;
+    c.className = `q-card${fresh ? ' fresh' : ''}${passing ? ' passing' : ''}`;
+    this.passing = !!passing;
     c.style.setProperty('--tilt', `${(Math.random() * 5 - 2.5).toFixed(1)}deg`);
     if (thumb) { const img = el('img'); img.src = thumb; img.alt = `Photograph: ${title}`; c.append(img); }
     c.append(el('div', 'q-stamp', fresh ? 'New in your logbook' : note || 'Photographed'), el('h3', '', title), el('div', 'q-latin', latin));
     void c.offsetWidth; c.classList.add('in');
-    this.cardT = fresh ? 3.4 : 2.2;
+    this.cardT = passing ? 1.6 : fresh ? 3.4 : 2.2;
+    this.setCount(logged, of, fresh);
+    if (passing) return;
     // the fact is the reward for the picture: it goes under the name, where the thumb is not
     this.cap.innerHTML = '';
     this.cap.classList.remove('in'); void this.cap.offsetWidth; this.cap.classList.add('in');
     this.cap.append(el('h2', '', title), el('div', 'q-latin', latin));
     if (fact) this.cap.append(el('p', '', fact));
     this.capHint = this.words('swipe up to go on');
-    this.setCount(logged, of, fresh);
   }
 
   // The dive is over: what was seen, and the next one.
@@ -293,6 +289,7 @@ export class DropUi {
     stat(`${sum.caught}/${sum.met}`, 'photographed');
     stat(String(sum.fresh.length), sum.fresh.length === 1 ? 'new kind' : 'new kinds');
     sheet.append(stats);
+    if (sum.passed) sheet.append(el('p', 'q-passed', `And ${sum.passed} photographed going past in the falls`));
     if (sum.photos.length) {
       const strip = el('div', 'q-strip-row');
       const seen = new Set();
@@ -305,7 +302,7 @@ export class DropUi {
         strip.prepend(f);
       }
       sheet.append(strip);
-    } else sheet.append(el('p', 'q-none', 'No photographs this time. Tap an animal when the sub stops and the camera takes it.'));
+    } else sheet.append(el('p', 'q-none', 'No photographs this time. Tap an animal, at a stop or as it goes past, and the camera takes it.'));
     const bar = el('div', 'q-book');
     const fill = el('i'); fill.style.width = `${Math.round((sum.logged / sum.of) * 100)}%`;
     bar.append(fill);

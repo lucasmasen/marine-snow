@@ -17,7 +17,8 @@ There are no enemies and no timer. The point is to be there.
 
 **The quick dive** is about two minutes and needs one thumb. It goes under by itself and stops at the
 first animal; tap and the camera takes its picture, which goes into your logbook. Swipe up and the sub
-falls to the next one. (If your device is set to reduce motion, it waits at the surface for a swipe or a
+falls to the next one. Things go past on the way down, shoals, squid, whales: tap one as it goes and you
+have its picture too. (If your device is set to reduce motion, it waits at the surface for a swipe or a
 tap instead.) Once on every dive the lamps
 go off for an animal that makes its own light: touch the dark and it flashes, and the camera takes it by
 that light. The dive ends on the seabed at the thing the site is named for, with a few close looks at
@@ -27,7 +28,8 @@ what lives around it. On a computer: `Space` or the scroll wheel to fall, click 
 the real pace it takes from about 12 minutes (the canyon wall) to about 85 (the whale fall), or a couple
 with the clock run fast.
 
-Both are the same water, the same animals at the same depths, and the same seabed.
+Both are the same water and the same seabed, and an animal met on both is met at the same depths. Ten of
+the eleven kinds that go past in the falls are on the quick dive only.
 
 ## Controls (the full dive)
 
@@ -66,10 +68,10 @@ Drag the mouse to look around.
 - **The places.** The whale was found on 6 February 2002 at 2,891 m. The container fell from the
   *Med Taipei* in February 2004 and was found at 1,281 m. Clam Field is a seep at 875 to 920 m.
 - **The animals.** Every living thing in the logbook is one recorded in Monterey Bay or, for the
-  bloody-belly comb jelly, along this coast (MBARI gives its range as Canada to Baja California). More
-  than half the entries are a group (a genus, family or class), not one species; the second line of each
+  bloody-belly comb jelly, along this coast (MBARI gives its range as Canada to Baja California). Nearly
+  half the entries are a group (a genus, family or class), not one species; the second line of each
   card says which. Each open-water animal is put into the water only inside the depth range its source
-  gives (the sea nettle's sources give none: see below), and the tests hold it there. The facts in the
+  gives (the sources for the sea nettle, the northern anchovy and the blue whale give none: see below), and the tests hold it there. The facts in the
   logbook come from the sources listed below and were checked against them in December 2026. Two listed
   sources were not opened in that check: the Rouse paper and the canyon poster.
 - **The sonar.** Each beam is traced over the real terrain, so slopes that face you echo brightly and
@@ -97,9 +99,14 @@ Drag the mouse to look around.
 - The water-column strip on the left shows sunlight on a compressed (logarithmic) scale so it can be
   read. Real sunlight is gone much sooner than the strip suggests.
 - The clock can be run faster. A real descent to the whale takes about an hour and a half.
-- The quick dive carries the sub down in falls of a second or two, hundreds of metres at a time, and puts
+- The quick dive carries the sub down in falls of two to four seconds, hundreds of metres at a time, and puts
   each animal in front of the window. No sub moves like that and no dive is that lucky. The depths the
   animals are met at are depths they really keep to.
+- What goes past in those falls is real and is sent past only between the depths printed for it, but it is brought
+  close, slowed to a speed the eye can follow, and far more often than the sea would. Giants most of all: a real
+  sub can go years without meeting one. The northern anchovy and the blue whale are kept above 200 m; that line
+  is the game's choice. So is the whale's steep climb past the window, and the roll its wake gives the sub; the speed
+  it climbs at is the one NOAA gives for a blue whale travelling.
 - In the quick dive a thumb dragged across the dark leaves blue sparks. Small animals that flash when the
   water is disturbed are real, and animals that make their own light live at every depth the dive
   reaches, but nobody stirs the sea through a window: the sparks are there for the hand. They are not
@@ -148,6 +155,18 @@ Places and animals:
   [bloody-belly comb jelly](https://www.mbari.org/animal/bloody-belly-comb-jelly/),
   [deep-sea crown jelly](https://www.mbari.org/animal/deep-sea-crown-jelly/),
   [common siphonophore](https://www.mbari.org/animal/common-siphonophore/)
+- What goes past in the falls. MBARI: [giant phantom jelly](https://www.mbari.org/animal/giant-phantom-jelly/),
+  [balloon worm](https://www.mbari.org/animal/balloon-worm/), [gossamer worm](https://www.mbari.org/animal/gossamer-worm/),
+  [armhook squid](https://www.mbari.org/animal/armhook-squid/), [sperm whales heard off Monterey](https://www.mbari.org/?p=127855).
+  NOAA Fisheries: [blue whale](https://www.fisheries.noaa.gov/species/blue-whale),
+  [sperm whale](https://www.fisheries.noaa.gov/species/sperm-whale),
+  [Baird's beaked whale](https://www.fisheries.noaa.gov/species/bairds-beaked-whale) and
+  [the 81.7-minute dive](https://repository.library.noaa.gov/view/noaa/49130),
+  [northern anchovy](https://www.fisheries.noaa.gov/species/northern-anchovy),
+  [Pacific hake](https://www.fisheries.noaa.gov/species/pacific-whiting). California sea lion: that it lives in
+  Monterey Bay, [the Aquarium](https://www.montereybayaquarium.org/animals/animals-a-to-z/california-sea-lion); how it
+  swims and how deep, [SeaWorld](https://seaworld.org/animals/all-about/california-sea-lion/adaptations/). Wikipedia, for the depth of the
+  [sperm whale](https://en.wikipedia.org/wiki/Sperm_whale)
 - MBARI, "Meet the siphonophores" (the giant siphonophore's depth): https://artsandculture.google.com/story/IQVx-CzUeGW3Ig
 - MBARI on giant larvaceans: [where they live](https://www.mbari.org/news/midwater-ecology-expedition-2018-log-4/),
   [the house](https://www.mbari.org/news/sinkers-provide-missing-piece-in-deep-sea-puzzle/); Sherlock and

@@ -60,6 +60,26 @@ export const SPECIES = {
     fact: 'When attacked it lights up in blue pinwheel flashes. Up to 15 cm across, bright red, usually with one tentacle far longer than the rest.' },
   helmet: { name: 'Helmet jelly', latin: 'Periphylla periphylla', home: 'surface to 4,000 m', band: [350, 3300],
     fact: 'Red pigment, stiff tentacles, and a bright blue flash. It avoids sunlight.' },
+  anchovy: { name: 'Northern anchovy', latin: 'Engraulis mordax', home: 'near the surface', band: [2, 200], passes: true,
+    fact: 'If nobody fished, 45 to 55 percent of them would still die of natural causes each year.' },
+  sealion: { name: 'California sea lion', latin: 'Zalophus californianus', home: 'near the surface', band: [2, 74], passes: true,
+    fact: 'It swims by beating its front flippers like wings, and can dive to about 274 m.' },
+  hake: { name: 'Pacific hake', latin: 'Merluccius productus', home: '50 to 500 m', band: [50, 500], passes: true,
+    fact: 'The inside of its mouth is black. At night it rises from the deep to hunt.' },
+  armhook: { name: 'Armhook squid', latin: 'Gonatidae', home: 'surface to 2,000 m', band: [100, 2000], passes: true,
+    fact: 'A mother carries her eggs in her arms for about nine months, and does not eat while she does.' },
+  blue: { name: 'Blue whale', latin: 'Balaenoptera musculus', home: 'near the surface', band: [2, 200], passes: true,
+    fact: 'The largest animal on the planet. It lives mainly on krill, tiny animals like shrimps.' },
+  baird: { name: 'Baird\'s beaked whale', latin: 'Berardius bairdii', home: '760 to 1,220 m', band: [760, 1220], passes: ['clamfield', 'container', 'whalefall'],
+    fact: 'One tagged off southern California stayed down for 81.7 minutes on a single feeding dive.' },
+  phantom: { name: 'Giant phantom jelly', latin: 'Stygiomedusa gigantea', home: 'surface to 6,700 m', band: [1000, 3300], passes: ['container', 'whalefall'],
+    fact: 'Four ribbon arms that can grow to more than 10 m long. MBARI\'s robots have seen it only nine times.' },
+  sperm: { name: 'Sperm whale', latin: 'Physeter macrocephalus', home: '300 to 800 m', band: [300, 800], passes: true,
+    fact: 'The loudest animal on Earth. A microphone off Monterey can hear its clicks from as far as 160 km away.' },
+  balloon: { name: 'Balloon worm', latin: 'Poeobius meseres', home: '300 to 2,500 m', band: [500, 2500], passes: ['clamfield', 'container', 'whalefall'],
+    fact: 'A worm with no bristles that looks like a jelly: a drifting bag that eats marine snow.' },
+  gossamer: { name: 'Gossamer worm', latin: 'Tomopteris', home: 'surface to 3,700 m', band: [500, 3700], passes: ['clamfield', 'container', 'whalefall'],
+    fact: 'It rows through the water with soft paddles, and some kinds let go glowing fluid when threatened.' },
   container: { name: 'Shipping container', latin: 'lost February 2004', target: 'container',
     fact: 'One of 24 lost from the Med Taipei in a storm. It is 12.2 m long and holds 1,159 steel-belted tyres. MBARI found it in June 2004 and surveyed the life on it in 2011.' },
   whale: { name: 'Gray whale skeleton', latin: 'Eschrichtius robustus', target: 'whalefall',
@@ -98,6 +118,11 @@ export function whereToLook(id) {
   if (sp.target) { const s = site(sp.target); return `the target of the ${s.name.replace(/^The /, '')} dive, ${s.targetDepth.toLocaleString('en-US')} m down.`; }
   if (sp.at) return `${sp.on} at ${sp.at.length === SITES.length ? 'every dive site' : listed(sp.at.map((sid) => called(site(sid))))}.`;
   const [lo, hi] = sp.band;
+  // (an animal that is only ever met going past, in the falls of the quick dive, is not on the full dive at all)
+  if (sp.passes) {
+    const on = SITES.filter((s) => sp.passes === true || sp.passes.includes(s.id));
+    return `in open water, ${sp.home}${/^surface /.test(sp.home) && lo >= 100 ? ` (in this game, below ${lo.toLocaleString('en-US')} m)` : ''}. It goes past the window as the sub falls, on ${on.length === SITES.length ? 'any quick dive' : `the quick dive${on.length > 1 ? 's' : ''} to ${listed(on.map(called))}`}.`;
+  }
   const among = SITES.filter((s) => s.targetDepth >= lo && s.targetDepth <= hi), below = SITES.filter((s) => s.targetDepth > hi);
   let go;
   if (among.length === SITES.length) go = 'Near the bottom at every dive site.';

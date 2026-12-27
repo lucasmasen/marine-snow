@@ -123,6 +123,14 @@ export const inDaylight = (depth) => depth < FLASH.daylight;
 // the pilot has done that to see an animal by its own light, and a flash would be the end of that.
 export const flashFires = (lampLevel, depth) => lampLevel > 0.15 || inDaylight(depth);
 
+// May the window go white again? Never more than three times in any second, whatever is tapped: two winks for what
+// is going past, which leaves one for the animal at the stop. times: when the last ones were (ms), kept up here.
+export function flashDue(times, now, wink = false) {
+  while (times.length && now - times[0] >= 1000) times.shift();
+  if (times.length >= (wink ? 2 : 3)) return false;
+  times.push(now); return true;
+}
+
 // Can the outside camera take it? ahead, up: where the subject is from that camera, as cosines against the
 // sub's bow and against straight up. Within 60 degrees of dead ahead it is clear of the frame and the lamps;
 // steeply down it is clear of them further round, as long as it looks out past the front of the basket and

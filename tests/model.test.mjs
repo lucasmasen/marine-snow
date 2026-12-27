@@ -1173,11 +1173,11 @@ test('in daylight the flash fires without the lamps, behind a quick shutter; and
   // main.js does as these say (the pictures themselves are looked at in a browser)
   const main = readFileSync(path.join(DATA, '..', 'src', 'main.js'), 'utf8');
   assert.match(main, /flashFor\(renderer\.exposure \* bias, [^;]+, day \? W\.uAmbE\.value\.y \* 0\.3 : 0\);/, 'the camera is told how much daylight there is, and in the dark that there is none');
-  assert.match(main, /const day = inDaylight\(-camera\.position\.y\), fire = flashFires\(G\.model\._level, -camera\.position\.y\);/);
+  assert.match(main, /const day = inDaylight\(-camera\.position\.y\), fall = !!\(G\.quick && G\.quick\.fright\), fire = fall \|\| flashFires\(G\.model\._level, -camera\.position\.y\);/);
   assert.match(main, /if \(small && d > 0\.4 && stillSees\(ahead, up, !day\)\) \{/);
   assert.match(main, /const exposed = fire \? flashOn\(tx, ty, tz, t, d, bias, day\) : 0;/);
   assert.match(main, /frameStart\(ox \+ vw \/ 2, w, vw, small \? pw \/ w : 1\), frameStart\(oy \+ vh \/ 2, h, vh, small \? ph \/ h : 1\), vw, vh\)/, 'a small thing may be anywhere in a tall window; a large thing is framed as it always was');
-  assert.match(main, /const lit = small && day;/, 'through the window: the flash in daylight, the lamps in the dark');
+  assert.match(main, /const lit = small && \(day \|\| fall\);/, 'through the window: the flash in daylight and in a fall, the lamps in the dark');
   assert.match(main, /const exposed = lit \? flashOn\([^;]+, hit\.d, bias, day\) : 0;/);
   const [, lift, size] = main.match(/nettle: \[(-?[\d.]+), ([\d.]+)\]/).map(Number);
   assert.ok(lift > -0.5 && size < 0.7, 'a sea nettle is framed on its bell, not on two metres of tentacles');
@@ -1546,7 +1546,7 @@ test('the logbook says where to look: every hint names the dives the game really
   const { SITES } = await import('../src/sites.js');
   const { BENTHIC, MIDWATER, LAMPFISH_LAYER, RATTAIL } = await import('../src/life.js');
   const ids = Object.keys(SPECIES), sites = SITES.map((s) => s.id);
-  assert.equal(ids.length, 28);
+  assert.equal(ids.length, 38);
 
   // every entry is one of three kinds: on the seabed at named sites, adrift in a band of depths, or a dive's own target
   for (const id of ids) {
@@ -1574,7 +1574,7 @@ test('the logbook says where to look: every hint names the dives the game really
   // the drifters: the band in the logbook is the band the game keeps them to
   for (const [id, [lo, hi]] of Object.entries(MIDWATER)) assert.deepEqual(SPECIES[id].band, [lo, hi], `${id}'s band`);
   assert.deepEqual(SPECIES.lampfish.band, LAMPFISH_LAYER);
-  assert.deepEqual(ids.filter((id) => SPECIES[id].band).sort(), [...Object.keys(MIDWATER), 'lampfish'].sort(), 'and no drifter is left out');
+  assert.deepEqual(ids.filter((id) => SPECIES[id].band && !SPECIES[id].passes).sort(), [...Object.keys(MIDWATER), 'lampfish'].sort(), 'and no drifter is left out');
 
   // the sentences
   const names = { wall: 'the canyon wall', clamfield: 'Clam Field', container: 'the lost container', whalefall: 'the whale fall' };
@@ -1582,10 +1582,10 @@ test('the logbook says where to look: every hint names the dives the game really
     const text = whereToLook(id), sp = SPECIES[id];
     assert.match(text, /^[a-z].*\.$/, `${id}: carries on from 'Look for it: ' and ends as a sentence`);
     assert.ok(!/the the|undefined|NaN|\[object/.test(text), `${id}: ${text}`);
-    assert.ok(text.length < 175, `${id}: short enough for its card (${text.length})`);
-    assert.ok(/every dive|any dive/.test(text) || Object.values(names).some((n) => text.includes(n)) || /Clam Field|lost container|whale fall|canyon wall/.test(text), `${id} names a dive: ${text}`);
+    assert.ok(text.length < 190, `${id}: short enough for its card (${text.length})`);
+    assert.ok(/every dive|any dive|any quick dive/.test(text) || Object.values(names).some((n) => text.includes(n)) || /Clam Field|lost container|whale fall|canyon wall/.test(text), `${id} names a dive: ${text}`);
     if (sp.at && sp.at.length < sites.length) for (const s of sites) assert.equal(text.includes(names[s]), sp.at.includes(s), `${id}: ${names[s]} is named only if it is there`);
-    if (sp.band) {
+    if (sp.band && !sp.passes) {      // (what goes past in the falls has its own test: rush.test.mjs)
       // a dive is named as 'near the bottom' only when its seabed lies inside the band, and the sub near that seabed would be given one
       const [lo, hi] = sp.band, near = (text.split('Near the bottom at ')[1] || '').split(', and on the way')[0];
       for (const s of SITES) {
@@ -1628,11 +1628,22 @@ test('the logbook keeps to what its sources say: no animal is met outside the de
     vampire: '600 to 900 m',             // MBARI's page for the animal
     atolla: '500 to 5,000 m',            // MBARI's page for the animal
     helmet: 'surface to 4,000 m',        // Monterey Bay Aquarium
+    // what goes past in the falls of the quick dive, checked page by page on 27 December 2026
+    anchovy: 'near the surface',         // NOAA gives no figure
+    sealion: 'near the surface',         // SeaWorld: feeds at about 26 to 74 m
+    hake: '50 to 500 m',                 // NOAA: most common between 164 and 1,640 feet
+    armhook: 'surface to 2,000 m',       // MBARI's page for the animal
+    blue: 'near the surface',            // NOAA gives no figure
+    baird: '760 to 1,220 m',             // NOAA: feeds between 2,500 and 4,000 feet
+    phantom: 'surface to 6,700 m',       // MBARI's page for the animal
+    sperm: '300 to 800 m',               // Wikipedia
+    balloon: '300 to 2,500 m',           // MBARI's page for the animal
+    gossamer: 'surface to 3,700 m',      // MBARI's page for the animal
   };
   assert.deepEqual(Object.fromEntries(drifters.map((id) => [id, SPECIES[id].home])), PRINTED);
   for (const id of drifters) {
     const sp = SPECIES[id], range = printed(sp.home);
-    if (id === 'nettle') { assert.equal(sp.home, 'near the surface'); continue; }
+    if (['nettle', 'anchovy', 'blue', 'sealion'].includes(id)) { assert.equal(sp.home, 'near the surface'); assert.ok(sp.band[1] <= 200); continue; }
     assert.ok(range, `${id}: its range is printed as depths, with nothing added (${sp.home})`);
     assert.ok(sp.band[0] >= range[0] && sp.band[1] <= range[1], `${id}: kept to ${sp.band}, inside the ${sp.home} its source gives`);
   }
@@ -1681,9 +1692,9 @@ test('the logbook keeps to what its sources say: no animal is met outside the de
   assert.ok(!/really visited/.test(flat));
   assert.match(flat, /The canyon wall dive is a spot the game picked on the real chart/);
   assert.match(flat, /placed on the wall and at Clam Field by their depth range, not from a record at those two spots/);
-  assert.match(flat, /Each open-water animal is put into the water only inside the depth range its source gives \(the sea nettle's sources give none: see below\)/);
+  assert.match(flat, /Each open-water animal is put into the water only inside the depth range its source gives \(the sources for the sea nettle, the northern anchovy and the blue whale give none: see below\)/);
   assert.ok(!/line by line/.test(flat), 'the check read paraphrases of the pages, and two sources it never opened');
-  assert.match(flat, /More than half the entries are a group/);
+  assert.match(flat, /Nearly half the entries are a group/);
   assert.ok(Object.values(SPECIES).filter((sp) => !sp.target && !/^[A-Z][a-z]+ [a-z]+$/.test(sp.latin)).length > 12, 'which they are');
   for (const source of ['100167_manuscript1.pdf', 'TaylorEtAl2014.pdf', 'IQVx-CzUeGW3Ig', 'midwater-ecology-expedition-2018-log-4', 'noaa_50841_DS1.pdf', 'whoi.edu/ocean-learning-hub/ocean-facts/helmet-jellyfish']) assert.ok(readme.includes(source), source);
   // every entry with a page of its own on the list is still on it

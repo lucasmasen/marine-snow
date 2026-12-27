@@ -7,7 +7,7 @@ import { Terrain, terrainMaterial, setStains } from './terrain.js';
 import { createSnow } from './snow.js';
 import { createBubbles } from './bubbles.js';
 import { createSilt } from './silt.js';
-import { orbitElevation, flashFor, flashStop, flashFires, inDaylight, stillSees, frameStart, HAZE, eyeLimit, litReach, printAim, peekTurn } from './camera.js';
+import { orbitElevation, flashFor, flashStop, flashFires, flashDue, inDaylight, stillSees, frameStart, HAZE, eyeLimit, litReach, printAim, peekTurn } from './camera.js';
 import { buildSub } from './submodel.js';
 import { buildShip } from './ship.js';
 import { loadGrid, Seabed } from './bathy.js';
@@ -23,7 +23,8 @@ import { Mission, loadLogbook } from './mission.js';
 import { Chart } from './chart.js';
 import { Screens } from './screens.js';
 import { Audio } from './audio.js';
-import { Drop, dropPoint, loadQuick, saveQuick, easeLens } from './drop.js';
+import { Drop, dropPoint, loadQuick, saveQuick, easeLens, FRAME } from './drop.js';
+import { Rush } from './rush.js';
 import { DropUi } from './dropui.js';
 import { rng } from './noise.js';
 
@@ -88,6 +89,7 @@ if (coarse) renderer.maxPixelRatio = 1.25;
 const PERF_STEP = coarse ? 0.2 : 0.12;      // how much sharpness is given up at a time when frames run slow
 const scene = new THREE.Scene();
 const postScene = new THREE.Scene();
+let rush = null;      // what goes past in the quick dive's falls
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 3000);
 let baseFov = 62;      // the window's own angle of view, top to bottom: wider for a tall window (resize)
 // where the quick dive looks from on the seabed: just ahead of the still camera's housing and a little above it,
@@ -343,11 +345,14 @@ async function startDive(site, opts = {}) {
   G.mission = new Mission({ site, hud, sub: s, targets: G.targets, life: G.life, seabed: G.seabed, atBottom: !!opts.atBottom, book, audio: quick ? null : audio });
   G.peekYaw = G.peekPitch = 0; G.fade = 0;
   camera.fov = baseFov; camera.updateProjectionMatrix();
-  G.quick = quick ? new Drop({ site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0', rand: params.has('seed') ? rng(Number(params.get('seed')) || 1) : undefined }) : null;
+  if (rush) rush.dispose();
+  rush = quick ? new Rush(scene, { calm, audio }) : null;
+  G.quick = quick ? new Drop({ rush, site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0', rand: params.has('seed') ? rng(Number(params.get('seed')) || 1) : undefined }) : null;
   // the animals this dive starts among are built behind the veil, and their program compiled with the rest below:
   // on the quick dive every one it will stop at, so no fall waits on a shape being made; on the long dive the
   // first kind that lives where it begins
   G.life.ready(G.quick ? G.quick.stops.filter((st) => st.kind === 'swim' || st.kind === 'glow').map((st) => st.id) : G.life.mix(Math.max(3, phys.depthOf(s))).slice(0, 1).map((m) => m[0]));
+  if (rush) rush.ready([...new Set(G.quick.passing.flat().map((e) => e.id))]);
   if (chart) chart.hide();
   hud.show(!quick);
   quickUi.show(quick);
@@ -467,7 +472,7 @@ const thumbCanvas = document.createElement('canvas');
 thumbCanvas.width = 384; thumbCanvas.height = 216;
 const stillCam = new THREE.PerspectiveCamera(30, 1, 0.08, 3000);
 // per kind: how far above the point it is listed at its middle is, and how much of it to frame (both in radii)
-const STILL = {
+const STILL = { anchovy: [0, 0.22], hake: [0, 0.6], armhook: [0, 0.65],
   seapen: [0.85, 0.75], thorny: [0.1, 0.55], crab: [0, 0.9], pompom: [0.25, 0.85], seapig: [0.3, 0.95],
   nettle: [-0.2, 0.48], nanomia: [-0.35, 0.55], comb: [0.4, 0.55], helmet: [-0.15, 0.7], atolla: [-0.2, 0.8], vampire: [0, 0.75],
   rattail: [0, 0.62],
@@ -500,6 +505,7 @@ function flashDone(exposed, sv) {
 const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sf = new THREE.Vector3(), _sh = new THREE.Vector3();
 const _aim = [0, 0, 0, 0];
 const _sray = new THREE.Ray(), _sinv = new THREE.Matrix4();
+const flashes = [];      // when the last few went off
 function takeStill(hit, view) {
   const w = canvas.width, h = canvas.height;
   if (!w || !h || (camera.view && camera.view.enabled)) return null;
@@ -519,7 +525,7 @@ function takeStill(hit, view) {
   const small = hit.r < 1.5, margin = Math.max(0.3, hit.r * 1.5);
   let taken = false;
   // the flash fires by the lamps, and in daylight without them (camera.js)
-  const day = inDaylight(-camera.position.y), fire = flashFires(G.model._level, -camera.position.y);
+  const day = inDaylight(-camera.position.y), fall = !!(G.quick && G.quick.fright), fire = fall || flashFires(G.model._level, -camera.position.y);
   // the outside camera, when it has a clear line to the subject, and in daylight a level enough one (camera.js)
   if (small && d > 0.4 && stillSees(ahead, up, !day)) {
     // tan of half the picture's height, from widest (about what the eye takes in at a glance) to a long lens
@@ -560,7 +566,7 @@ function takeStill(hit, view) {
     // the flash lights what is drawn by the lamps' own numbers: the jellies, the snow, the glow in the water.
     // That is all there is to photograph in daylight. It is given the whole frame's angle, wider than the
     // picture: at the window's edge the picture is not centred on what the flash is aimed at.)
-    const lit = small && day;
+    const lit = small && (day || fall);      // (what is caught in a fall may be anywhere in the window, out of the lamps)
     const exposed = lit ? flashOn(tx, ty, tz, Math.tan((camera.fov * Math.PI) / 360) / k, hit.d, bias, day) : 0;
     const pv = { ...view, port: k > wide * 1.01 || k < wide * 0.99 ? 0 : view.port, flash: 0, fade: 0, ...(lit ? { meter: 0.4 } : {}) };
     renderer.render(scene, postScene, camera, pv, 0);
@@ -591,7 +597,7 @@ function takeStill(hit, view) {
 function placeCamera() {
   const m = G.model, s = G.sub;
   m.root.position.set(s.x, s.y, s.z);
-  m.root.rotation.set(s.pitch, -s.yaw, s.roll, 'YXZ');
+  m.root.rotation.set(s.pitch, -s.yaw, s.roll + (rush ? rush.rock : 0), 'YXZ');
   m.root.updateMatrixWorld(true);
   if (G.view === 'pilot') {
     camera.position.copy(m.eye).applyMatrix4(m.root.matrixWorld);
@@ -717,6 +723,7 @@ function tick(dt) {
   _vel.set(s.vx, s.vy, s.vz);
   if (!G.paused) {
     G.life.update(dt * Math.min(G.warp, 4), camera.position, _vel, G.model._level);
+    if (rush && G.quick) rush.update(dt, s.y, -s.vy, Math.tan(((baseFov + FRAME.rush) * Math.PI) / 360), camera.aspect);
     // the thing on the seabed, like its animals, is not drawn from far above it
     G.targets.group.visible = G.life.group.visible || camera.position.y - G.targetsTop < BED_IN_SIGHT;
   }
@@ -792,7 +799,7 @@ function tick(dt) {
   _sp.copy(G.model.ball).applyMatrix4(G.model.root.matrixWorld);
   su.uHull.value.set(_sp.x, _sp.y, _sp.z, G.model.ballR);
   su.uDensity.value = 0.45 + 0.55 * Math.max(Math.max(0, 1 - depth / 120), Math.max(0, 1 - alt / 25));
-  if (G.quick) su.uDensity.value = Math.max(su.uDensity.value, Math.min(1, 0.45 + G.quick.streak));      // a fall is seen by what goes past
+  if (G.quick) su.uDensity.value = Math.max(su.uDensity.value, Math.min(1, 0.45 + G.quick.streak * (1 - 0.8 * (rush ? rush.full : 0))));      // a fall is seen by what goes past: animals, and where there are none the snow, thicker
   // lamps off where the sun does not reach: the faster the sub moves, the more plankton it sets blinking
   const sparkAim = (G.model._level < 0.02 ? 1 : 0) * Math.min(1, Math.max(0, (depth - 120) / 150))
     * (0.15 + 0.85 * Math.min(1, Math.hypot(s.vx, s.vy, s.vz) / 0.5));
@@ -840,13 +847,14 @@ function tick(dt) {
       G.shot = false;
       const q = G.quick;
       perfSkip = 2;
-      const hit = q ? q.shoot(ctx) : G.mission.shoot(ctx);
+      const hit = q ? q.shoot(ctx) : G.mission.shoot(ctx), going = q && !!q.fright;      // going: taken of something passing in a fall
       if (hit !== undefined) {
         const thumb = hit ? takeStill(hit, frameView) : null;
         const fresh = !!hit && !book.species[hit.id];
         if (thumb === false) { if (q) q.shot(null); else G.mission.blocked(); }
         else { G.mission.record(hit, thumb); if (q) q.shot(hit, thumb, fresh); }
-        G.flash = q && q.ownLight ? 0 : 1;      // no strobe for a picture taken by the animal's own light
+        G.flash = q && q.ownLight ? 0 : flashDue(flashes, performance.now(), going) ? (going ? 0.28 : 1) : 0;      // (in a fall only a wink of it: the view is what is going past)
+             // no strobe for a picture taken by the animal's own light
         audio.shutter();
       }
     }
@@ -987,13 +995,16 @@ canvas.addEventListener('pointerdown', (e) => {
   if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
   audio.start();
   if (G.quick && G.state === 'dive' && !G.paused) quickUi.stir(e.clientX, e.clientY, 0, 0, stirred());
+  // (in a fall the animal is the one under the thumb as it came down: by the time it lifts, that one has gone on)
+  if (G.quick && G.state === 'dive' && !G.paused) drag.on = G.quick.under((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2);
 });
 canvas.addEventListener('pointerup', (e) => {
   audio.start();      // a finger lifting is the first thing a phone's browser will start sound for
   if (drag && e.pointerId !== drag.id) return;
   if (e.button === 0 && drag && !drag.multi && G.state === 'dive' && !G.paused) {
     // the quick dive: a short touch that went nowhere is the camera; one that travelled was a swipe or a look
-    if (G.quick) { if (!drag.swiped && drag.moved < 14 && performance.now() - drag.t0 < 700) { quickUi.ring(e.clientX, e.clientY); if (G.quick.tap()) G.shot = true; } }
+    if (G.quick) { const still = drag.on ? Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 44 : drag.moved < 14;      // (a thumb goes along with what it is following)
+      if (!drag.swiped && still && performance.now() - drag.t0 < 700) { quickUi.ring(e.clientX, e.clientY); if (drag.on && G.quick.mode === 'fall' ? G.quick.catch(drag.on) : G.quick.tap((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2)) G.shot = true; } }
     else if (drag.moved < 5) G.shot = true;
   }
   drag = null;
