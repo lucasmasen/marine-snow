@@ -1173,11 +1173,11 @@ test('in daylight the flash fires without the lamps, behind a quick shutter; and
   // main.js does as these say (the pictures themselves are looked at in a browser)
   const main = readFileSync(path.join(DATA, '..', 'src', 'main.js'), 'utf8');
   assert.match(main, /flashFor\(renderer\.exposure \* bias, [^;]+, day \? W\.uAmbE\.value\.y \* 0\.3 : 0\);/, 'the camera is told how much daylight there is, and in the dark that there is none');
-  assert.match(main, /const day = inDaylight\(-camera\.position\.y\), fall = !!\(G\.quick && G\.quick\.fright\), fire = fall \|\| flashFires\(G\.model\._level, -camera\.position\.y\), night = fall && G\.quick\.night && !hit\.own;/);
+  assert.match(main, /const day = inDaylight\(-camera\.position\.y\), fall = !!\(G\.quick && G\.quick\.fright\), fire = fall \|\| flashFires\(G\.model\._level, -camera\.position\.y\), night = fall && \(G\.quick\.night \|\| G\.quick\.stalked\) && !hit\.own;/);
   assert.match(main, /if \(small && d > 0\.4 && stillSees\(ahead, up, !day\)\) \{/);
   assert.match(main, /const exposed = fire \? flashOn\(tx, ty, tz, t, d, bias, day, night\) : 0;/);
   assert.match(main, /frameStart\(ox \+ vw \/ 2, w, vw, small \? pw \/ w : 1\), frameStart\(oy \+ vh \/ 2, h, vh, small \? ph \/ h : 1\), vw, vh\)/, 'a small thing may be anywhere in a tall window; a large thing is framed as it always was');
-  assert.match(main, /const lit = small && \(day \|\| fall\) && !hit\.own, streak = /, 'through the window: the flash in daylight and in a fall, the lamps in the dark');
+  assert.match(main, /const lit = \(small \|\| \(night && fall\)\) && \(day \|\| fall\) && !hit\.own, streak = /, 'through the window: the flash in daylight and in a fall, and at a giant when the lamps are out; the lamps in the dark');
   assert.match(main, /const exposed = lit \? flashOn\([^;]+, hit\.d, bias, day, night\) : 0;/);
   const [, lift, size] = main.match(/nettle: \[(-?[\d.]+), ([\d.]+)\]/).map(Number);
   assert.ok(lift > -0.5 && size < 0.7, 'a sea nettle is framed on its bell, not on two metres of tentacles');

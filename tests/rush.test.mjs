@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.js';
-import { PASSERS, RUSH, Rush, planRush, passerMaterial, whaleFall, stay } from '../src/rush.js';
+import { HUNT, along, PASSERS, RUSH, Rush, planRush, passerMaterial, whaleFall, stay } from '../src/rush.js';
 import { Drop, DROP, FRAME, planDrop, fallsOf, fallTime, ease } from '../src/drop.js';
 import { SPECIES, whereToLook } from '../src/species.js';
 import { LAMPFISH_LAYER } from '../src/life.js';
@@ -276,19 +276,19 @@ test('light enough for a phone: few triangles to a fish, three programs for all 
 
 // a dive with nothing drawn, and the passing water in it
 function rig({ book = { species: {} }, seed = 4, floor = 430, aspect = 0.46 } = {}) {
-  const sub = createSub(0, 0, 0), camera = new THREE.PerspectiveCamera(75, aspect, 0.05, 200), rand = dice(seed), said = [], cards = [], ended = [];
+  const sub = createSub(0, 0, 0), camera = new THREE.PerspectiveCamera(75, aspect, 0.05, 200), rand = dice(seed), said = [], cards = [], ended = [], heard = [], hushed = [];
   const life = { swimmers: [], school: null, jelly: () => ({ d: { scale: [1, 1], speed: 0.03, r: 0.3 }, geo: { boundingBox: new THREE.Box3(new THREE.Vector3(-0.2, -1, -0.2), new THREE.Vector3(0.2, 0.2, 0.2)) } }),
     place(id, x, y, z, sc) { const mesh = { position: new THREE.Vector3(x, y, z), rotation: new THREE.Euler(), material: { uniforms: { uPhase: { value: 0 } } } }; life.swimmers.push({ id, mesh, dir: new THREE.Vector3(0, 1, 0), speed: 0, r: 0.3 * sc, flash: 0 }); return mesh; },
     each() {}, outline: () => null };
   const mission = { def: { special: [] }, cool: 0, shots: 0, shoot() { mission.shots++; return null; } };
-  const ui = { begin() {}, caption(c) { said.push(c); }, mark() {}, frame() {}, leave() {}, banner() {}, miss(t) { said.push({ miss: t }); }, card(c) { cards.push(c); } };
+  const ui = { begin() {}, caption(c) { said.push(c); }, mark() {}, frame() {}, hush() { hushed.push(1); }, leave() {}, banner() {}, miss(t) { said.push({ miss: t }); }, card(c) { cards.push(c); }, heard(x, y, near) { heard.push({ x, y, near }); } };
   const rush = new Rush(new THREE.Scene(), { rand });
   const run = new Drop({ rush, site: SITES[0], sub, seabed: { height: () => -floor }, life, targets: { main: { id: 'wall', x: 9, y: -floor + 2, z: 0, r: 5 }, each() {} }, mission, camera, audio: null, env: { heightAt: () => -floor }, ui, book, rand, shake() {}, onEnd: (s) => ended.push(s) });
   rush.ready([...new Set(run.passing.flat().map((e) => e.as || e.id))]);
   const tick = (dt = 1 / 60) => { camera.position.set(sub.x, sub.y + 0.5, sub.z); camera.rotation.set(0, -sub.yaw, 0); camera.updateMatrixWorld(true); const y = sub.y; run.step(dt); rush.update(dt, sub.y, (y - sub.y) / dt, Math.tan(((75 + FRAME.rush) * Math.PI) / 360), aspect); };
   const until = (ok, max = 900) => { let n = 0; while (!ok() && ++n < max) tick(); assert.ok(n < max); };
   tick();      // (the eyes are in the seat before the first fall, as they are on the page)
-  return { run, rush, sub, camera, mission, said, cards, ended, book, tick, until };
+  return { run, rush, sub, camera, mission, said, cards, ended, heard, hushed, book, tick, until };
 }
 const spot = (g, id) => { const p = new THREE.Vector3(); for (const f of live(g.rush, id)) { g.rush.at(f, p).project(g.camera); if (Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.9 && p.z < 1) return p; } return null; };
 
@@ -436,6 +436,7 @@ test('the prompt names nothing that cannot be seen, and nothing at all when a ta
         if (say) {
           named++;
           if (say === 'tap the lights') { assert.ok(run.sub.lights === 0 && Object.values(rush.kinds).some((k) => k.d.spin && k.items.some((f) => f.on && rush.shows(f, k.d)))); return run.mode !== 'fall'; }
+          if (say === 'tap the dark') { assert.ok(run.stalked && rush.heard && run.under(0, 0), 'something is there'); return run.mode !== 'fall'; }
           assert.ok(run.sub.lights > 0 || run.depth <= 90 || run.move.whale, `"${say}" on a black window at ${run.depth.toFixed(0)} m`);
           const word = say.replace(/^tap (the )?/, '');
           if (word !== 'them as they pass') assert.ok(Object.values(rush.kinds).some((k) => k.live && k.d.call === word && k.items.some((f) => f.on && rush.shows(f, k.d))), say);
@@ -606,4 +607,70 @@ test('no sound is given the name of another: a second method of the same name si
   const names = [...src.matchAll(/^ {2}(?:async |get |set )?([a-zA-Z_]+)\(.*\{/gm)].map((m) => m[1]);
   assert.ok(names.length > 20);
   assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), []);
+});
+
+const hunts = (g) => g.run.falls.findIndex((f) => f.hunt);
+const toHunt = (g) => { while (g.run.i < hunts(g) - 1) { g.run.next(); g.until(() => g.run.mode === 'hold'); } g.run.next(); g.tick(); };
+
+test('something clicks in the dark on every deep dive that has room for it, till it is in the logbook: a sperm whale, in its own water, alone', () => {
+  let deep = 0, met = 0;
+  for (const floor of [430, 900, 1285, 2895]) for (let seed = 1; seed <= 30; seed++) {
+    const { run } = rig({ floor, seed }), k = run.falls.findIndex((f) => f.hunt), n = run.passing.flat().filter((e) => e.id === 'sperm').length;
+    if (floor === 430) { assert.equal(k, -1, 'the wall is not deep enough'); continue; }
+    deep++; if (k < 0) continue; met++;
+    const f = run.falls[k], [lo, hi] = PASSERS.sperm.band;
+    assert.ok(f.from >= lo && f.to <= hi && !f.dark && !f.whale && k < run.falls.length - 1);
+    assert.deepEqual(run.passing[k].map((e) => e.id), ['sperm']); assert.equal(n, 1, 'one to a dive'); assert.equal(f.T, DROP.hunt);
+  }
+  assert.ok(met / deep > 0.8, `${met} of ${deep}`);
+  let again = 0; for (let seed = 1; seed <= 60; seed++) if (hunts(rig({ floor: 1285, seed, book: { species: { sperm: 1 } } })) >= 0) again++;
+  assert.ok(again > 20 && again < 50, `and then on some: ${again} of 60`);
+});
+
+test('it is heard before it is seen, louder and louder, comes no nearer than the glass allows, and the lamps come up on it', () => {
+  for (const aspect of [0.46, 1.78]) for (const seed of [4, 6, 9]) {
+    const g = rig({ floor: 1285, seed, aspect }), { run, rush } = g; assert.ok(hunts(g) > 0); toHunt(g);
+    const p = new THREE.Vector3(); let near = 1e9, lit = 0, last = 0;
+    g.until(() => {
+      const f = live(rush, 'sperm')[0], u = run.move ? run.move.t / run.move.T : 1;
+      if (f) for (const a of [-0.48, -0.25, 0, 0.25, 0.48]) near = Math.min(near, rush.at(f, p, a * PASSERS.sperm.len).distanceTo(g.camera.position));
+      if (u > 0.05 && u < RUSH.up - 0.02) { assert.equal(run.sub.lights, 0); assert.ok(run.under(0, 0), `a tap finds it at ${u.toFixed(2)}`); }
+      if (f && run.sub.lights && rush.shows(f, PASSERS.sperm)) lit++;
+      return run.mode !== 'fall';
+    });
+    assert.ok(near > 3, `${near.toFixed(1)} m from the eye`);
+    assert.ok(g.heard.length >= 4 && g.heard.length < 8, `${g.heard.length} clicks in the dark`);
+    for (const h of g.heard) { assert.ok(h.near >= last && h.near <= 1); last = h.near; assert.ok(Math.abs(h.x) < 1 && Math.abs(h.y) < 1); }
+    assert.ok(last > 4 * g.heard[0].near, 'far off at first, and close at the last');
+    assert.ok(lit > 75, `in the lamps for ${(lit / 60).toFixed(1)} s, whoever taps or does not`);
+    assert.equal(live(rush, 'sperm').length, 0, 'and it has gone by when the sub stops');
+  }
+});
+
+test('in the dark every touch lights it up; it is a picture once it is near; and a better one takes the place of the first', () => {
+  const g = rig({ floor: 1285, seed: 4 }), { run } = g; toHunt(g);
+  g.until(() => run.move.t > run.move.T * 0.1); assert.equal(run.tap(0.6, -0.8), false); assert.ok(run.wink, 'the flash goes off at it'); run.wink = null; assert.equal(run.photos.length, 0);
+  g.until(() => run.under(0, 0).d < DROP.shot); assert.ok(run.stalked); assert.equal(run.tap(0, 0), true);
+  const shot = run.shoot({ camera: g.camera }); assert.equal(shot.id, 'sperm'); run.shot(shot, 'first', true);
+  assert.equal(run.tap(0, 0), false, 'not a second one from the same place'); assert.ok(run.wink); run.wink = null;
+  g.until(() => { const h = run.under(0, 0); return h.along > 4 && h.d < run.shotAt * DROP.again; }); assert.equal(run.tap(0, 0), true); run.shot(run.shoot({ camera: g.camera }), 'second', false);
+  assert.deepEqual(run.photos.filter((p) => p.id === 'sperm').map((p) => p.thumb), ['second']);
+  // and one with its head in it is never changed for one of its flank
+  g.until(() => !run.stalked); assert.equal(g.hushed.length, 1, 'the word is off the glass as the lamps come up');
+  let flank = 0; g.until(() => { if (run.mode !== 'fall') return true; const h = run.under(0, 0); if (h && h.along <= 4) { flank++; assert.equal(run.tap(0, 0), false); run.wink = null; } return false; });
+  assert.ok(flank > 30);
+});
+
+test('it goes down past the window tail last, with the flukes seen flat and not as an edge; and a dive that has been ended is quiet', () => {
+  for (const u of [0.8, 0.85, 0.9]) assert.ok(Math.abs(along(HUNT, u)[4]) < 0.5, `rolled ${along(HUNT, u)[4].toFixed(2)} at ${u}`);
+  assert.ok(along(HUNT, 0.56)[4] > 1.2, 'though it shows its side, its jaw and its eye when the lamps come up');
+  const g = rig({ floor: 1285, seed: 4 }), { run, rush } = g; toHunt(g); let clicks = 0; rush.audio = { click() { clicks++; } };
+  g.until(() => clicks > 1); run.finish(); const n = clicks; for (let k = 0; k < 120; k++) rush.update(1 / 60, g.sub.y, 0, 0.8, 0.46);
+  assert.equal(clicks, n);
+});
+
+test('the word is taken off the glass with it, and is there for whoever has motion turned down', () => {
+  const ui = readFileSync(new URL('../src/dropui.js', import.meta.url), 'utf8'), css = readFileSync(new URL('../css/style.css', import.meta.url), 'utf8');
+  assert.match(ui, /show\(on\) \{[^}]*this\.hush\(\)/); assert.match(ui, /end\(sum\) \{\s*this\.leave\(\); this\.hush\(\)/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{ \.q-heard \{ animation: q-heard-still [\d.]+s linear !important; \} \}/);
 });

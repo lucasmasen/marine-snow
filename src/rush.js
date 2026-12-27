@@ -26,6 +26,9 @@ export const RUSH = {
   round: [2.6, 1.7],      // s of fall the lights are spread over, in a narrow window and in a wide one: one gone by comes round again
   narrow: 0.6,            // the share of them that a tall, narrow window has room for
   latest: 0.7,            // how far through a dark fall the last of its lights may come in
+  up: 0.5,                // how far through the hunter's fall the lamps come up, on what it was
+  glints: 110,            // sparks of plankton that its skin sets off in the dark
+  click: 0.5,             // s: between two clicks of the sperm whale that is heard in the dark
   swell: 0.45,            // s: how long an animal's own light takes to come up. Slow, and one by one: a glow, never a strobe
 };
 
@@ -74,6 +77,7 @@ export const stay = (d) => (d.form === 'escort' ? 2 + (d.n - 1) * (d.gap || 0) :
 export function planRush({ falls, rand = Math.random, calm = false, seen = {}, table = PASSERS }) {
   const climbs = falls.some((f, k) => whaleFall(k, f.from, f.to));
   const used = {}, ids = Object.keys(table);
+  const heard = falls.some((f) => f.hunt);
   let since = 9;
   const pick = (list) => {
     // the one seen least so far on this dive; between equals, a throw
@@ -83,7 +87,8 @@ export function planRush({ falls, rand = Math.random, calm = false, seen = {}, t
     return id;
   };
   let before = [];
-  return falls.map(({ from, to, T, until = to, lit = 9, dark = false, darkAt = 0, meets = '' }, k) => {
+  return falls.map(({ from, to, T, until = to, lit = 9, dark = false, darkAt = 0, meets = '', hunt = false }, k) => {
+    if (hunt) { used.sperm = 1; since = 0; before = ['sperm']; return [{ id: 'sperm', u: 0.02, hunt: true }]; }      // (it has the fall to itself, as the blue whale has)
     const out = (dark && night(from, to, T, darkAt, meets)) || plan(from, to, T, until, k, lit); before = out.map((e) => e.id); return out;
   });
   // a fall with the lamps out: everything that makes its own light and lives anywhere in it
@@ -121,13 +126,22 @@ export function planRush({ falls, rand = Math.random, calm = false, seen = {}, t
     };
     if (k === 0 && climbs) { guest(0.2); return out.sort((a, b) => a.u - b.u); }
     // (the first of the dive is on its way up as the sub goes under; and so is one that would else be cut short by the landing)
-    const fits = (at) => ids.filter((id) => table[id].form === 'giant' && !((table[id].once || (climbs && id === 'blue')) && used[id]) && when(id, at) !== undefined && depth(Math.min(1, when(id, at) + 1.7 / T)) <= until);
+    const fits = (at) => ids.filter((id) => table[id].form === 'giant' && !((table[id].once || (climbs && id === 'blue')) && used[id]) && !(heard && id === 'sperm') && when(id, at) !== undefined && depth(Math.min(1, when(id, at) + 1.7 / T)) <= until);
     let at = k === 0 ? 0.05 : 0.2, l = fits(at);
     if (!l.length) l = fits(at = 0.03);
     if (l.length && (k === 0 || (since > RUSH.giantGap && rand() < RUSH.giantOdds))) { const id = pick(l); out.push({ id, u: when(id, at) }); since = 0; }
     else guest(0.03);
     return out.sort((a, b) => a.u - b.u);
   }
+}
+
+// How the hunter in the dark comes: at each share of its time, where its middle is (out, up and across, in metres) and how
+// its body lies (nose down, rolled over). Between them it goes smoothly.
+export const HUNT = [[0, -25, 6.6, 2.4, -0.2, 0], [0.24, -18.5, 5.2, 1.6, -0.3, 0.1], [0.42, -12.6, 3.9, 0.8, -0.5, 0.7], [0.56, -8.8, 1.8, 0.4, -0.85, 1.6], [0.68, -7.3, -1.2, 0.2, -1.15, 1.5], [0.8, -7.4, -4.6, 0.2, -1.2, 0.35], [0.9, -7.4, -9.5, 0.2, -1.25, 0.1], [1, -7.4, -15, 0.4, -1.3, 0]];
+export function along(keys, u) {
+  let i = 0; while (i < keys.length - 2 && u > keys[i + 1][0]) i++;
+  const a = keys[Math.max(0, i - 1)], b = keys[i], c = keys[i + 1], d = keys[Math.min(keys.length - 1, i + 2)], h = c[0] - b[0], t = Math.max(0, Math.min(1, (u - b[0]) / h)), t2 = t * t, t3 = t2 * t;
+  return b.slice(1).map((v, j) => { const q = j + 1, m0 = (c[q] - a[q]) / Math.max(1e-6, c[0] - a[0]) * h, m1 = (d[q] - b[q]) / Math.max(1e-6, d[0] - b[0]) * h; return v * (2 * t3 - 3 * t2 + 1) + m0 * (t3 - 2 * t2 + t) + c[q] * (3 * t2 - 2 * t3) + m1 * (t3 - t2); });
 }
 
 export function passerMaterial(d) {
@@ -192,7 +206,7 @@ export class Rush {
   // (what was shining in the fall before is left where it is, to go dark there: the lamps may be on by now)
   begin(list, T, yaw, eye, subY, dark = false) {
     this.T = T; this.dark = dark; this.few = list.filter((e) => e.as || PASSERS[e.id].form === 'light').length <= 2;
-    this.due = list.map((e) => ({ id: e.as || e.id, at: e.u * T, climb: e.climb })); this.t = 0;
+    this.due = list.map((e) => ({ id: e.as || e.id, at: e.u * T, climb: e.climb, hunt: e.hunt })); this.t = 0; this.heard = null;
     for (const k of Object.values(this.kinds)) if (k.d.spin) for (const f of k.items) if (f.on) f.left = true;
     this.settle(yaw, eye, subY);
   }
@@ -207,7 +221,7 @@ export class Rush {
   }
 
   // Sent up from just under the sill. slope: half the window's height at one metre out.
-  send(id, slope, climb = false) {
+  send(id, slope, climb = false, hunt = false) {
     // (with two lots of a kind still in the water a third is not sent: it would be one of those, whisked out of sight)
     const first = this.kind(id), k = (first.d.form === 'light' ? [first] : [first, this.kind(id, true)]).find((q) => !q.live || !q.items.some((f) => f.on && this.shows(f, q.d)));
     if (!k) return;
@@ -231,10 +245,11 @@ export class Rush {
       f.h = h0 + (r() - 0.5) * (d.form === 'giant' ? 0 : 0.3); f.tilt = d.hang ? Math.PI / 2 : d.form === 'giant' ? 0.1 : (r() - 0.35) * 0.4; f.roll = d.form === 'giant' ? side * -0.14 : 0;
       f.bx = f.by = f.bz = 0; f.on = true; f.path = null; unlit(f);
       if (climb) { const up = 1.17; f.tilt = up; f.v = 2.2; f.z = -11; f.x = -side * 2.2; f.y = -11 * slope - Math.sin(up) * d.len * 0.5; f.roll = -side * 0.5; }
+      if (hunt) { f.path = { hunt: true, t: 0, T: this.T * 0.98 - this.t, side, next: 0.12 }; f.s = 1; f.y = -99; }
       if (d.form === 'escort') { f.path = { t: -i * (d.gap || 0), side: d.cross && i % 2 ? -side : side, low: d.cross ? i * 0.2 : [0, 0.22, -0.12, 0.12][i % 4], out: i * (d.cross ? 1.5 : 0.9) }; f.y = -99; }      // (each further out than the last: they pass, and not through one another)
     });
     k.climb = climb; k.live = k.items.length; k.mesh.visible = true;
-    if (this.audio && d.form === 'giant') this.audio.giant(id);
+    if (this.audio && d.form === 'giant' && !hunt) this.audio.giant(id);
   }
 
   // The lamps are out. They are all through the water of this fall already, above the sill and far below it, and dark;
@@ -270,7 +285,7 @@ export class Rush {
     if (this.fresh > 0) { this.fresh--; for (const k of Object.values(this.kinds)) if (!k.live) { k.mesh.visible = this.fresh > 0; if (this.fresh > 0) { _m.makeTranslation(cam.x, cam.y + 3000, cam.z); k.mesh.setMatrixAt(0, _m); k.mesh.instanceMatrix.needsUpdate = true; } } }
     this.t += dt; this.sight = null; this.lights = 0;      // what is in the window, for the prompt: a giant by its name before a shoal
     if (this.halos) this.halos.begin();
-    while (this.due.length && this.t >= this.due[0].at) { const e = this.due.shift(); this.send(e.id, slope, e.climb); }
+    while (this.due.length && this.t >= this.due[0].at) { const e = this.due.shift(); this.send(e.id, slope, e.climb, e.hunt); }
     const up = Math.max(-RUSH.seen, Math.min(RUSH.seen, fall)) * dt, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), slow = Math.exp(-dt * 1.7);
     for (const k of Object.values(this.kinds)) {
       if (!k.live) continue;
@@ -320,6 +335,7 @@ export class Rush {
         _q.setFromEuler(_e.set(d.back ? -f.tilt : f.tilt, -(this.yaw + f.h) + (d.back ? Math.PI : 0), f.roll, 'YXZ'));
         // (one that has not lit yet is not there to be seen: with the lamps still going down it would be a black shape on the glass)
         _m.compose(_p, _q, _s.setScalar(f.s)); k.mesh.setMatrixAt(i, own && f.woke === null ? _hid : _m);
+        if (f.path && f.path.hunt && this.halos) this.glints(k, f, _m, dt);
         // (a rope's glow is a row of them along the part in the window, each as bright as the light in it there)
         if (own && this.halos && d.rope && f.lit > 0) {
           f.lies = { d, m: (f.lies ? f.lies.m : new THREE.Matrix4()).copy(_m), ph: _m.elements[0] * 41 + _m.elements[10] * 29 };
@@ -360,6 +376,7 @@ export class Rush {
   // One that keeps pace with the sub: swimming down as fast as the sub is seen to fall, it crosses the window slowly
   // while the water streams up, in from one side, close by the glass, and off the other.
   pace(f, dt, up, slope, d) {
+    if (f.path.hunt) return this.stalk(f, dt);
     const T = 2.3, p = f.path, k = d.near / 3.26; p.t += dt * (f.left ? 3 : this.t > this.T ? 1.7 : 1);      // (it leaves when the sub has stopped for something else)
     if (p.t > T) return false;
     const u = Math.max(0, p.t) / T, s = p.side, at = (u, o) => {
@@ -375,6 +392,36 @@ export class Rush {
     return true;
   }
 
+  // The sperm whale in the dark. It is heard before it is seen, and it comes from far off straight at the window, its
+  // clicks louder all the way; then its nose goes down and all of it goes by, brow, eye, flank and flukes, and under.
+  stalk(f, dt) {
+    const p = f.path; p.t += dt * (f.left ? 3 : 1); const u = p.t / p.T;
+    if (u >= 1) return false;
+    const [z, y, x, tilt, roll] = along(HUNT, u), s = p.side;
+    f.z = z; f.y = y; f.x = s * x; f.tilt = tilt; f.roll = s * roll; f.h = Math.PI + s * 0.22;
+    p.far = Math.hypot(f.x + Math.sin(f.h) * 6 * Math.cos(tilt), f.y + Math.sin(tilt) * 6, f.z - Math.cos(f.h) * 6 * Math.cos(tilt));      // (from its brow, where the sound comes out)
+    if ((p.next -= dt) <= 0 && u < 0.86) {
+      p.next = RUSH.click; const near = Math.min(1, (7 / p.far) ** 1.5); this.heard = { f, near, n: (this.heard ? this.heard.n : 0) + 1 };
+      if (this.audio && !this.quiet) this.audio.click(near);
+    }
+    return true;
+  }
+
+  // The dark is full of small life that flashes when it is touched, and a whale going through it touches a great deal: before
+  // the lamps are up it is there to be seen as sparks running back along its skin, thickest at the brow.
+  glints(k, f, m, dt) {
+    const p = f.path, seen = Math.min(1, p.t * 1.5) * Math.max(0, Math.min(1, (RUSH.up - p.t / p.T) * 12)), at = k.mesh.geometry.attributes.position;
+    if (!p.sparks) p.sparks = Array.from({ length: this.calm ? 40 : RUSH.glints }, () => ({ v: 0, t: 9, life: 0 }));
+    if (!seen) return;
+    for (const s of p.sparks) {
+      s.t += dt;
+      if (s.t > s.life) { for (let n = 0; n < 4; n++) { s.v = Math.floor(this.rand() * at.count); if (this.rand() < 0.35 + 0.65 * (at.getZ(s.v) < -k.d.len * 0.2)) break; } s.t = -this.rand() * 0.25; s.life = 0.35 + this.rand() * 0.6; s.k = 0.3 + this.rand() * 0.7; }
+      if (s.t < 0) continue;
+      const u = s.t / s.life, g = seen * s.k * Math.min(1, s.t * 12) * (1 - u) * (1 - u);
+      this.halos.put(_p.fromBufferAttribute(at, s.v).applyMatrix4(m), 0.5 * s.k, 0.1 * g, 1.1 * g, 2.6 * g);
+    }
+  }
+
   // Where in the world a thing in the passing water is.
   at(f, out, along) {
     const cam = this.o;
@@ -386,6 +433,15 @@ export class Rush {
     along = along || 0;
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), lv = along * Math.cos(f.tilt), x = f.x + Math.sin(f.h) * lv, z = f.z - Math.cos(f.h) * lv;
     return out.set(cam.x + x * cy - z * sy, cam.y + f.y + Math.sin(f.tilt) * along, cam.z + x * sy + z * cy);
+  }
+
+  // The one that is clicking in the dark, for the flash: aimed at its brow, and once that has gone by at its flank.
+  hunter(camera) {
+    for (const k of Object.values(this.kinds)) for (const f of k.items) if (f.on && f.path && f.path.hunt) for (const l of [5.2, 4, 2.8, 1.4, 0, -1.5]) {
+      this.at(f, _p, l); const dist = _p.distanceTo(camera.position); _v.copy(_p).project(camera);
+      if (_v.z < 1 && Math.abs(_v.x) < 1 && _v.y < 0.95 && _v.y > (l > 0 ? -0.3 : -0.95)) return { id: k.id, own: false, d: dist, r: k.d.r, x: _p.x, y: _p.y, z: _p.z, f, along: l };
+    }
+    return null;
   }
 
   // A tap at (nx, ny), in the window's own -1..1: what passes there, as the camera wants it told, or null. want: ids

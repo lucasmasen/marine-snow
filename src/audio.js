@@ -142,7 +142,7 @@ export class Audio {
   radio(voice) { if (voice) { this.burst(1900, 5, 0.07, 0.05); this.tone(1320, 0.07, 0.035, { type: 'square', when: 0.07 }); } else this.tone(880, 0.18, 0.018, { wet: 0.4 }); }
   // The quick dive. A fall: water rushing past the sphere, rising as the sub gathers way, pitched where a
   // phone's small speaker can still give it. A stop: one soft note. The seabed: a few notes going up.
-  rush(dur) { this.burst(320, 0.8, dur, 0.16, { to: 1500, attack: dur * 0.35 }); this.tone(150, dur, 0.05, { to: 70, attack: dur * 0.3 }); }
+  rush(dur, k = 1) { this.burst(320, 0.8, dur, 0.16 * k, { to: 1500, attack: dur * 0.35 }); this.tone(150, dur, 0.05 * k, { to: 70, attack: dur * 0.3 }); }
   settle(n = 0) { const f = 392 * Math.pow(2, -(n % 7) / 12); this.tone(f, 0.7, 0.045, { wet: 0.6 }); this.tone(f * 2, 0.5, 0.02, { wet: 0.7, when: 0.03 }); }
   snap(step = 0, bright = false) { const f = 523.25 * Math.pow(2, step / 12); this.tone(f, 0.5, 0.06, { wet: 0.5, when: 0.16 }); this.tone(f * 1.5, 0.8, 0.035, { wet: 0.7, when: 0.26 }); if (bright) this.tone(f * 2, 1.0, 0.03, { wet: 0.8, when: 0.38 }); }
   glow(n = 0) { this.tone(520 + 60 * (n % 5), 0.9, 0.05, { wet: 0.8 }); this.tone(1040 + 120 * (n % 5), 1.2, 0.02, { wet: 0.9, when: 0.05 }); }
@@ -156,6 +156,14 @@ export class Audio {
     if (id === 'blue') for (const [f, v] of [[48, 0.3], [96, 0.2], [192, 0.1], [240, 0.06]]) this.tone(f * 1.04, 2.4, v, { to: f * 0.96, wet: 0.7 });
     else if (id === 'sperm') for (let i = 0; i < 5; i++) this.burst(3200, 1.2, 0.03, 0.3, { when: i * 0.48, wet: 0.6 });
     // (a jelly has no voice, and what a beaked whale says is too high for us)
+  }
+  // (what is heard is the microphone on the outside of the hull)
+  // One click of a sperm whale in the dark, near: 0 far off .. 1 at the glass. Two knocks close together, as its great nose
+  // makes them; far off only the top of it is heard, and close by it is felt.
+  click(near) {
+    const g = 0.25 + 1.8 * near;
+    for (const [w, k] of [[0, 1], [0.007, 0.5]]) { this.burst(3400, 0.9, 0.022, g * k, { when: w, wet: 0.9 - 0.5 * near }); this.burst(1300, 1.4, 0.03, g * 0.7 * k, { when: w, wet: 0.5 }); }
+    if (near > 0.25) this.tone(130, 0.12, 0.6 * near, { to: 55, wet: 0.2 });
   }
   // an animal lights up close by: a small bell note, higher the nearer it is
   kindle(d = 3) { if (!this.live || this.ctx.currentTime < (this.nextChime || 0)) return; this.nextChime = this.ctx.currentTime + 0.14; const n = [0, 3, 5, 7, 10, 12, 15][Math.max(0, Math.min(6, Math.round(6 - d * 1.5)))]; this.tone(392 * Math.pow(2, n / 12), 1.1, 0.018, { wet: 0.9, attack: 0.04 }); }

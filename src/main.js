@@ -541,7 +541,7 @@ function takeStill(hit, view) {
   const small = hit.r < 1.5, margin = Math.max(0.3, hit.r * 1.5);
   let taken = false;
   // the flash fires by the lamps, and in daylight without them (camera.js)
-  const day = inDaylight(-camera.position.y), fall = !!(G.quick && G.quick.fright), fire = fall || flashFires(G.model._level, -camera.position.y), night = fall && G.quick.night && !hit.own;
+  const day = inDaylight(-camera.position.y), fall = !!(G.quick && G.quick.fright), fire = fall || flashFires(G.model._level, -camera.position.y), night = fall && (G.quick.night || G.quick.stalked) && !hit.own;
   // the outside camera, when it has a clear line to the subject, and in daylight a level enough one (camera.js)
   if (small && d > 0.4 && stillSees(ahead, up, !day)) {
     // tan of half the picture's height, from widest (about what the eye takes in at a glance) to a long lens
@@ -582,7 +582,7 @@ function takeStill(hit, view) {
     // the flash lights what is drawn by the lamps' own numbers: the jellies, the snow, the glow in the water.
     // That is all there is to photograph in daylight. It is given the whole frame's angle, wider than the
     // picture: at the window's edge the picture is not centred on what the flash is aimed at.)
-    const lit = small && (day || fall) && !hit.own, streak = su.uStreak.value; if (night) su.uStreak.value = 0;      // (the flash is too quick for the snow to smear)
+    const lit = (small || (night && fall)) && (day || fall) && !hit.own, streak = su.uStreak.value; if (night) su.uStreak.value = 0;      // (the flash is too quick for the snow to smear)
     // (what is caught in a fall may be anywhere in the window, out of the lamps)
     const exposed = lit ? flashOn(tx, ty, tz, Math.tan((camera.fov * Math.PI) / 360) / k, hit.d, bias, day, night) : 0;
     const pv = { ...view, port: k > wide * 1.01 || k < wide * 0.99 ? 0 : view.port, flash: 0, fade: 0, ...(lit ? { meter: 0.4 } : {}) };
@@ -846,6 +846,9 @@ function tick(dt) {
   // bone, and a yellow float eight metres off is yellow again. With the lamps off in the dark there
   // is nothing to settle toward and the picture is left alone.
   const lampD = (G.lampAdapt ?? ocean.LAMP_ADAPT) * lampOn * (1 - day) * (rush && rush.dark ? Math.min(1, G.model._level * 4) : 1);
+  // (the hunter is seen all at once and is gone in two seconds: the eye has no time to settle to lamplight that has come from
+  // so far off, and starts where it would have settled)
+  if (G.quick && G.quick.reveal) { G.quick.reveal = false; renderer.litRed = Math.min(renderer.litRed, 0.07); }
   ocean.lampWhite(renderer.litRed, opt.a, _lampWhite);
   const sunY = 0.2126 * _Ed[0] + 0.7152 * _Ed[1] + 0.0722 * _Ed[2];
   const lampY = 0.2126 * _lampWhite[0] * _wb[0] + 0.7152 * _lampWhite[1] * _wb[1] + 0.0722 * _lampWhite[2] * _wb[2];
@@ -863,13 +866,15 @@ function tick(dt) {
   renderer.render(scene, postScene, camera, frameView, shown ? 0 : dt);
   if (shown) G.model.flashOff();
 
+  // (a touch that takes no picture still sets the flash off at what is out there)
+  if (G.quick && G.quick.wink) { const h = G.quick.wink; G.quick.wink = null; if (!G.glimpse && flashDue(flashes, performance.now(), true)) { G.glimpse = { t: 0, f: h.f, along: h.along }; audio.shutter(); } }
   if (!G.paused) {
     const ctx = { camera, lampLevel: G.model._level, warp: G.warp, view: G.view };
     if (G.shot) {
       G.shot = false;
       const q = G.quick;
       perfSkip = 2;
-      const hit = q ? q.shoot(ctx) : G.mission.shoot(ctx), going = q && !!q.fright, near = going && q.night && !hit.own ? q.fright : null;      // going: taken of something passing in a fall
+      const hit = q ? q.shoot(ctx) : G.mission.shoot(ctx), going = q && !!q.fright, near = going && (q.night || q.stalked) && !hit.own ? q.fright : null;      // going: taken of something passing in a fall
       if (hit !== undefined) {
         const thumb = hit ? takeStill(hit, frameView) : null;
         const fresh = !!hit && !book.species[hit.id];

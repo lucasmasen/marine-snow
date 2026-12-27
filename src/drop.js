@@ -13,7 +13,7 @@ import { SPECIES } from './species.js';
 import { SITES } from './sites.js';
 import { MIDWATER, LAMPFISH_LAYER } from './life.js';
 import { ease } from './ease.js';
-import { planRush, whaleFall, PASSERS } from './rush.js';
+import { planRush, whaleFall, PASSERS, RUSH } from './rush.js';
 import { FLASH, flashFires } from './camera.js';
 
 export const ZONES = [[0, 'sunlight zone'], [200, 'twilight zone'], [1000, 'midnight zone']];
@@ -24,6 +24,10 @@ export const DROP = {
   darkBy: 245,                     // m: how deep the last of the daylight is gone: no fall has its lamps out above this
   dark: 4.2,                         // s: a fall with the lamps out all the way
   darkFrom: 700, darkFar: 600,     // m: a second one, on a long dive: where it starts, at the least, and how far down it goes
+  hunt: 4.8,                       // s: the fall in which something is heard clicking in the dark
+  shot: 12,                        // m: nearer than this it is a picture: further off, a touch only lights it up
+  huntAgain: 0.6,                  // the chance of it on a dive once the animal is in the logbook
+  again: 0.72,                     // a second picture of it is taken from this share of the distance of the last, or nearer
   whaleLamps: 0.9,                 // how far through it the lamps come up: till then it is seen by daylight
   lampsOut: 0.62,                  // how far through a fall into the dark the lamps go out
   lampsBelow: 80,        // m: the lamps come on by themselves below this (the still camera needs them from 90 m)
@@ -154,7 +158,7 @@ export function planDrop({ floor, seen = {}, rand = Math.random }) {
 // The falls between those stops, as what goes past is planned by them (rush.js): from, to, how long each lasts, and how
 // deep it is watched from the pilot's seat (the last one is left for the camera outside, near the bottom). lit: how far
 // through it the lamps stay on.
-export function fallsOf(stops) {
+export function fallsOf(stops, hunts = false) {
   let from = 0, last = -9;
   const list = stops.filter((st) => st.kind !== 'close').map((st, k) => {
     const whale = whaleFall(k, from, st.depth), f = { from, to: st.depth, whale, meets: st.id, lit: st.kind === 'glow' ? DROP.lampsOut : 9, until: st.kind === 'floor' ? st.depth - DROP.near : st.depth, T: whale ? DROP.whale : fallTime(st.depth - from) };
@@ -166,6 +170,14 @@ export function fallsOf(stops) {
   const free = (k) => list[k].from >= DROP.darkFrom && list[k].to - list[k].from >= DROP.darkFar && k < list.length - 1 && ![k - 1, k, k + 1].some((q) => list[q] && list[q].dark);
   const more = list.map((f, k) => k).filter(free).sort((a, b) => list[b].to - list[b].from - (list[a].to - list[a].from))[0];
   if (more !== undefined) list[more].dark = true;
+  // and in one that lies in the sperm whale's water all the way, on a dive that goes on well below it, that is what comes:
+  // not next to one lit by the animals if there is another, nor (if there is) ending at the giant siphonophore, which
+  // would come up across it
+  if (hunts && from > PASSERS.sperm.band[1]) {
+    const [lo, hi] = PASSERS.sperm.band, fit = list.map((f, k) => k).filter((k) => !list[k].dark && !list[k].whale && k < list.length - 1 && list[k].from >= lo && list[k].to <= hi);
+    const alone = fit.filter((k) => !(list[k - 1] || {}).dark && !(list[k + 1] || {}).dark), k = alone.find((k) => list[k].meets !== 'praya') ?? (alone.length ? alone : fit)[0];
+    if (k !== undefined) Object.assign(list[k], { hunt: true, T: DROP.hunt });
+  }
   // (how far through it the lamps go out: as it begins, or where it is dark enough)
   for (const f of list) if (f.dark) { f.T = DROP.dark; f.darkAt = 0; while (f.darkAt < 0.7 && f.from + (f.to - f.from) * ease(f.darkAt) < DROP.darkBy) f.darkAt += 0.01; }
   return list;
@@ -214,7 +226,7 @@ export class Drop {
     this.stops = planDrop({ floor: this.floor, seen: book.species, rand });
     this.stops.push({ kind: 'floor', id: targets.main.id, depth: Math.round(this.floor - phys.SUB.skid - DROP.hover) });
     // what will pass in each fall is settled now, so that every shape of it can be built before the dive begins
-    this.falls = rush ? fallsOf(this.stops) : [];
+    this.falls = rush ? fallsOf(this.stops, !book.species.sperm || rand() < DROP.huntAgain) : [];
     this.passing = rush ? planRush({ calm, rand, seen: book.species, falls: this.falls }) : [];
     // (with nothing down there to see by its own light, the lamps go out only near the end of the fall)
     this.falls.forEach((f, k) => { if (f.dark && !this.passing[k].some((e) => e.as || PASSERS[e.id].spin)) f.darkAt = DROP.lampsOut; });
@@ -268,9 +280,9 @@ export class Drop {
       this.mode = 'glide';
     } else {
       const f = this.falls[this.i + 1];
-      m.T = f ? f.T : fallTime(m.y1 - m.y0); m.whale = !!f && f.whale;
+      m.T = f ? f.T : fallTime(m.y1 - m.y0); m.whale = !!f && f.whale; m.hunt = !!f && !!f.hunt;
       this.mode = 'fall';
-      if (this.audio) this.audio.rush(m.T);
+      if (this.audio) this.audio.rush(m.T, m.hunt ? 0.35 : 1);
       if (this.rush) { const f = this.falls[this.i + 1] || {}; m.dark = !!f.dark; m.darkAt = f.darkAt || 0; this.rush.begin(this.passing[this.i + 1] || [], m.T, s.yaw, this.camera.position, s.y, m.dark); }
     }
     this.idle = 0;
@@ -310,6 +322,8 @@ export class Drop {
 
   // what is going past under a thumb, if anything is
   under(nx, ny) {
+    // (the hunter's fall: wherever the thumb comes down, there is nothing else out there)
+    if (this.rush && this.mode === 'fall' && this.move && this.move.hunt) return this.rush.hunter(this.camera);
     return this.mode !== 'fall' || this.blind || !this.rush ? null : this.rush.catchAt(nx, ny, this.camera, (id) => !this.taken.has(id), this.night);
   }
 
@@ -318,13 +332,18 @@ export class Drop {
     this.shake(10);
     // (one that fishes with a light brightens it like the rest, but there is an animal behind it that only the flash will show)
     if (hit.own || PASSERS[hit.id].lure) { this.rush.touch(hit); if (this.audio) this.audio.glow(this.sung = (this.sung || 0) + 1); if (this.taken.has(hit.id)) return false; }
+    // every touch lights the hunter up; and a picture from much nearer takes the place of the one before
+    if (hit.f.path && hit.f.path.hunt) { if (hit.d > DROP.shot || (this.taken.has(hit.id) && !(hit.along > 4 && (hit.d < this.shotAt * DROP.again || (this.shotDark && !this.stalked))))) { this.wink = hit; return false; } this.snapped = hit; this.shotAt = hit.d; this.shotDark = this.move.t < this.move.T * RUSH.up + 0.08; return true; }
     if (this.taken.has(hit.id)) { this.rush.scare(hit); if (this.audio) this.audio.switch(); return false; }
     this.snapped = hit;
     return true;
   }
 
   // Nothing passing can be seen: the lamps are out, below the daylight. (The whale's own fall is by daylight all the way.)
-  get blind() { return this.sub.lights === 0 && this.depth > FLASH.daylight && !(this.move && (this.move.whale || this.move.dark)); }
+  get blind() { return this.sub.lights === 0 && this.depth > FLASH.daylight && !(this.move && (this.move.whale || this.move.dark || this.move.hunt)); }
+
+  // The part of the hunter's fall before the lamps come up: nothing to see by but the flash.
+  get stalked() { const m = this.move; return !!m && m.hunt && this.mode === 'fall' && m.t < m.T * RUSH.up; }
 
   // The part of a fall that is in the dark: only what makes its own light can be seen, or caught.
   get night() { const m = this.move; return !!m && m.dark && this.mode === 'fall' && m.t >= m.T * m.darkAt; }
@@ -332,6 +351,7 @@ export class Drop {
   // The prompt in a fall, for a pilot who has never caught anything going past: only while there is something to catch,
   // and not after the first few falls (it has been read by then).
   get lure() {
+    if (this.stalked) return this.rush.heard && this.rush.heard.n > 2 && !this.taken.has('sperm') ? 'tap the dark' : '';
     if (this.rush && this.mode === 'fall' && this.move && this.night) return this.rush.lights && !this.sung ? 'tap the lights' : '';
     if (!this.rush || this.mode !== 'fall' || this.i > 2 || !this.rush.call || this.blind || Object.keys(PASSERS).some((id) => SPECIES[id].passes && this.book.species[id])) return '';
     return this.rush.call === 'them' ? 'tap them as they pass' : `tap the ${this.rush.call}`;
@@ -382,7 +402,8 @@ export class Drop {
     if (passing) this.going.add(hit.id);      // (counted when there is a picture of it)
     const first = !this.taken.has(hit.id);
     this.taken.add(hit.id);
-    if (thumb) this.photos.push({ id: hit.id, thumb });
+    const old = passing && !first ? this.photos.find((p) => p.id === hit.id) : null;
+    if (thumb) { if (old) old.thumb = thumb; else this.photos.push({ id: hit.id, thumb }); }
     if (fresh) this.fresh.push(hit.id);
     if (!passing && this.stop && this.stop.id === hit.id) this.stop.shot = true;      // (in a fall, the stop is the one left behind)
     // each new kind on this dive rings one step higher up a five-note scale
@@ -421,9 +442,11 @@ export class Drop {
     // lamps: on in the dark, off for the animal that is to be seen by its own light
     // (into the dark the lamps go out on the way down, with what was passing still in them)
     const dark = (this.pending('glow') && !(this.rush && this.mode === 'fall' && this.move && !this.night)) || (this.stop && this.stop.kind === 'glow' && this.mode === 'hold');
-    const dim = this.mode === 'fall' && this.move && (this.move.whale || this.night) && this.move.t < this.move.T * DROP.whaleLamps;
+    const dim = this.stalked || (this.mode === 'fall' && this.move && (this.move.whale || this.night) && this.move.t < this.move.T * DROP.whaleLamps);
+    // (each click is shown where it comes from as well as heard: most phones are played with the sound off)
+    const h = this.rush && this.rush.heard; if (h && h !== this.told && this.mode === 'fall') { this.told = h; this.shake(Math.round(4 + 14 * h.near)); if (this.ui && this.stalked) { this.rush.at(h.f, _b, 6).project(this.camera); this.ui.heard(_b.x, _b.y, h.near); } }
     const want = d > DROP.lampsBelow && !dark && !dim;
-    if (want !== this.lampsWere) { this.lampsWere = want; s.lights = want ? 2 : 0; if (this.audio) this.audio.switch(); }
+    if (want !== this.lampsWere) { this.lampsWere = want; s.lights = want ? 2 : 0; this.reveal = want && !!this.move && !!this.move.hunt; if (this.reveal && this.ui) this.ui.hush(); if (this.audio) this.audio.switch(); }
     // the snow: seen to pass at a speed the eye can follow, drawn out into streaks by the fall
     const vy = s.vy, fast = Math.abs(vy) > DROP.snow;
     this.drag = fast ? vy - Math.sign(vy) * DROP.snow : 0;
@@ -661,7 +684,7 @@ export class Drop {
   // only what it had come to by then is counted. reached: did it get to the seabed?
   finish() {
     if (this.ended) return;
-    this.ended = true; this.mode = 'end';
+    this.ended = true; this.mode = 'end'; if (this.rush) this.rush.quiet = true;
     this.move = null; this.queued = false; this.cut = null; this.dip = 0;
     this.release();
     const came = this.stops.slice(0, this.i + 1);

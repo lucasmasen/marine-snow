@@ -85,7 +85,7 @@ export const SPECIES = {
   phantom: { name: 'Giant phantom jelly', latin: 'Stygiomedusa gigantea', home: 'surface to 6,700 m', band: [1000, 3300], passes: ['container', 'whalefall'],
     fact: 'Four ribbon arms that can grow to more than 10 m long. MBARI\'s robots have seen it only nine times.' },
   sperm: { name: 'Sperm whale', latin: 'Physeter macrocephalus', home: '300 to 800 m', band: [300, 800], passes: ['clamfield', 'container', 'whalefall'],
-    fact: 'The loudest animal on Earth. A microphone off Monterey can hear its clicks from as far as 160 km away.' },
+    fact: 'The loudest animal on Earth. It clicks and listens for the echo to find squid in the dark. In 2015, in the Gulf of Mexico, one circled a robot sub 598 m down.' },
   gossamer: { name: 'Gossamer worm', latin: 'Tomopteris', home: 'surface to 3,700 m', band: [500, 3700], passes: ['clamfield', 'container', 'whalefall'],
     fact: 'Most glowing sea animals make blue light. Most of those tested from Monterey Bay glow yellow, from the tips of their paddles.' },
   container: { name: 'Shipping container', latin: 'lost February 2004', target: 'container',

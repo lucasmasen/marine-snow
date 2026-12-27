@@ -174,7 +174,7 @@ function rig({ floor = 430, rand = dice(3), book = { species: {} }, calm = false
   const targets = { main: { id: 'wall', x: 9, y: -floor + 2, z: 0, r: 5 }, each(see) { for (const s of wreck) see(s.id, s.x, s.y, s.z, s.r, s); } };
   const mission = { def: { special: ['featherstar'] }, cool: 0, shoot() { if (this.cool > 0) return undefined; this.cool = 1.1; return null; } };
   const ended = [], buzz = [], said = [], counts = { left: 0 };
-  const ui = { begin() {}, caption(c) { said.push(c); }, mark() {}, frame() {}, leave() { counts.left++; }, banner(t) { said.push({ banner: t }); }, miss(t) { said.push({ miss: t }); }, card(c) { said.push({ card: c }); } };
+  const ui = { begin() {}, caption(c) { said.push(c); }, mark() {}, frame() {}, hush() {}, leave() { counts.left++; }, banner(t) { said.push({ banner: t }); }, miss(t) { said.push({ miss: t }); }, card(c) { said.push({ card: c }); } };
   const site = SITES[0];
   const run = new Drop({ site, sub, seabed, life, targets, mission, camera, audio: null, env, ui, book, rand, shake: (p) => buzz.push(p), onEnd: (sum) => ended.push(sum), calm, auto });
   const tick = (dt = 1 / 30) => {

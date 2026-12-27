@@ -22,7 +22,8 @@ have its picture too. (If your device is set to reduce motion, it waits at the s
 tap instead.) Part of the way down
 the lamps go out. With them out, almost nothing shines until something moves: then the animals the sub
 disturbs light up, one after another, and go past by their own light. Tap one and it flares, and that is
-your picture of it. The dive stops in the dark once, for an animal that makes its own light. The dive ends on the seabed at the thing the site is named for, with a few close looks at
+your picture of it. And on the three deeper dives something may start to click out there, louder each time: tap the dark,
+and the camera's flash shows what is coming. The dive stops in the dark once, for an animal that makes its own light. The dive ends on the seabed at the thing the site is named for, with a few close looks at
 what lives around it. On a computer: `Space` or the scroll wheel to fall, click to photograph.
 
 **The full dive** is the whole descent, flown from a keyboard: ballast, trim, weights, sonar, lamps. At
@@ -110,6 +111,13 @@ Drag the mouse to look around.
   it climbs at is the one NOAA gives for a blue whale travelling.
 - With the lamps out there are far more animals, and far closer, than a sub would meet, and they light one after another
   for the eye. In the dives this is drawn from, most of the light was glowing clouds let go by animals nobody could name.
+- The sperm whale that comes clicking out of the dark is staged. Sperm whales are heard off Monterey in every month
+  and seldom seen, and no record was found of one coming up to a crewed sub. It comes faster than a sperm whale
+  cruises (about 1.5 m/s), its clicks come every half second, the quick end of what is measured (half a second to
+  two) and the pace of a smaller whale; a big male's are nearly a second apart or more. The sparks along its skin
+  are drawn for the eye: small life does flash where the water is stirred, but no source here describes it on a
+  whale at this depth. The clicks are what a microphone on the hull would pick up. Lights worn by tagged whales had
+  no clear effect on how they dive; what they make of a sub's lamps or a camera's flash is not known.
 - In the quick dive a thumb dragged across the dark leaves blue sparks. Small animals that flash when the
   water is disturbed are real, and animals that make their own light live at every depth the dive
   reaches, but nobody stirs the sea through a window: the sparks are there for the hand. They are not
@@ -169,6 +177,8 @@ Places and animals:
   [armhook squid](https://www.mbari.org/animal/armhook-squid/),
   [black seadevil](https://www.mbari.org/news/amazing-black-sea-devil-anglerfish-observed-in-monterey-bay/) (its range and
   its light: [Fishes of Australia](https://fishesofaustralia.net.au/Home/species/3586)), [sperm whales heard off Monterey](https://www.mbari.org/?p=127855),
+  [in every month of the year](https://par.nsf.gov/servlets/purl/10586197), [how long between their clicks](https://pmc.ncbi.nlm.nih.gov/articles/PMC1691849/),
+  [how they dive](https://doi.org/10.3389/fmars.2022.914397), [one that circled a robot sub at 598 m](https://nautiluslive.org/video/2015/04/15/rare-sperm-whale-encounter-rov),
   [Pacific viperfish](https://www.mbari.org/animal/pacific-viperfish/) (records of it from the bay:
   [GBIF](https://api.gbif.org/v1/occurrence/search?scientificName=Chauliodus%20macouni&decimalLatitude=36.5,37&decimalLongitude=-122.6,-121.8&occurrenceStatus=PRESENT&limit=20)).
   Pacific white-sided dolphin: [NOAA](https://www.fisheries.noaa.gov/species/pacific-white-sided-dolphin),

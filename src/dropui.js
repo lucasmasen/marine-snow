@@ -114,6 +114,17 @@ export class DropUi {
       });
     }
   }
+  // Something is heard clicking out in the dark at (nx, ny), in the window's -1..1: the word, where it comes from, and
+  // larger the nearer it is (0..1).
+  heard(nx, ny, near) {
+    const e = el('span', 'q-heard', 'click');
+    e.setAttribute('aria-hidden', 'true');
+    e.style.left = `${(50 + Math.max(-0.5, Math.min(0.5, nx)) * 50).toFixed(1)}%`; e.style.top = `${(50 - Math.max(-0.45, Math.min(0.5, ny)) * 50).toFixed(1)}%`;
+    e.style.setProperty('--near', near.toFixed(2)); e.addEventListener('animationend', () => e.remove());
+    this.root.append(e);
+  }
+  // The word off the glass at once: when the lamps show what it was, and when the glass is put away.
+  hush() { for (const e of this.root.querySelectorAll('.q-heard')) e.remove(); }
   // A tap at (x, y): the shutter's ring.
   ring(x, y) { if (this.rings.length < 4) this.rings.push({ x, y, t: 0 }); }
 
@@ -165,7 +176,7 @@ export class DropUi {
 
   // (the end card is left as it is: hidden with everything else while the dive is paused, it has to be there
   // again when the pause is over. begin() clears it for the next dive.)
-  show(on) { this.root.hidden = !on; }
+  show(on) { this.root.hidden = !on; this.hush(); }
 
   // A dive begins: lay the meetings out down the rail.
   begin(run) {
@@ -275,7 +286,7 @@ export class DropUi {
 
   // The dive is over: what was seen, and the next one.
   end(sum) {
-    this.leave();
+    this.leave(); this.hush();
     this.root.classList.add('ended');
     const e = this.endEl;
     e.innerHTML = '';
