@@ -31,8 +31,8 @@ it. On a computer: `Space` or the scroll wheel to fall, click to photograph, hol
 the real pace it takes from about 12 minutes (the canyon wall) to about 85 (the whale fall), or a couple
 with the clock run fast.
 
-Both are the same water and the same seabed, and an animal met on both is met at the same depths. Fourteen of
-the nineteen kinds that go past in the falls are on the quick dive only.
+Both are the same water and the same seabed, and an animal met on both is met at the same depths. Sixteen of
+the twenty-one kinds that go past in the falls are on the quick dive only.
 
 ## Controls (the full dive)
 
@@ -110,6 +110,9 @@ Drag the mouse to look around.
   sub can go years without meeting one. The northern anchovy and the blue whale are kept above 200 m; that line
   is the game's choice. So is the whale's steep climb past the window, and the roll its wake gives the sub; the speed
   it climbs at is the one NOAA gives for a blue whale travelling.
+- The elephant seal and the Cuvier's beaked whales that dive alongside the sub do dive that deep, but not with a sub, and
+  not that fast: both go down at about 1.5 m a second. The dive the whale's depth comes from was off southern California;
+  in Monterey Bay the whale is a rare sight.
 - With the lamps out there are far more animals, and far closer, than a sub would meet, and they light one after another
   for the eye. In the dives this is drawn from, most of the light was glowing clouds let go by animals nobody could name.
 - The sperm whale that comes clicking out of the dark is staged. Sperm whales are heard off Monterey in every month
@@ -184,6 +187,13 @@ Places and animals:
   [how they dive](https://doi.org/10.3389/fmars.2022.914397), [one that circled a robot sub at 598 m](https://nautiluslive.org/video/2015/04/15/rare-sperm-whale-encounter-rov),
   [Pacific viperfish](https://www.mbari.org/animal/pacific-viperfish/) (records of it from the bay:
   [GBIF](https://api.gbif.org/v1/occurrence/search?scientificName=Chauliodus%20macouni&decimalLatitude=36.5,37&decimalLongitude=-122.6,-121.8&occurrenceStatus=PRESENT&limit=20)).
+  Northern elephant seal: [NOAA](https://www.fisheries.noaa.gov/species/northern-elephant-seal),
+  [how deep](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0036728), and
+  [how it sleeps](https://news.ucsc.edu/2023/04/sleeping-seals/). Cuvier's beaked whale:
+  [NOAA](https://www.fisheries.noaa.gov/species/cuviers-beaked-whale),
+  [the 2,992 m dive](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0092633),
+  [the dive of 3 hours 42 minutes](https://nicholas.duke.edu/news/new-study-documents-record-breaking-whale-dive-3-hours-42-minutes), and
+  [seen in Monterey Bay](https://www.foxweather.com/earth-space/cuviers-beaked-whales-monterey-california).
   Pacific white-sided dolphin: [NOAA](https://www.fisheries.noaa.gov/species/pacific-white-sided-dolphin),
   [how deep](https://oceana.ca/en/marine-life/pacific-white-sided-dolphin/),
   with killer whales ([the university](https://news.ubc.ca/2025/12/orcas-and-dolphins-seen-hunting-together-for-the-first-time/),

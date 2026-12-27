@@ -51,6 +51,8 @@ export const PASSERS = {
   whitesided: { form: 'escort', band: [2, 100], len: 2.3, n: 4, near: 3.26, far: 6, v: 7, gap: 0.24, make: P.whiteSided, bend: 'y', amp: 0.075, rate: 13, waves: 0.7, rough: 0.35, metal: 0, r: 1.2, call: 'dolphins' },
   blueshark: { form: 'escort', band: [2, 350], len: 2.5, n: 1, near: 3.26, far: 6, v: 7, make: P.blueShark, bend: 'x', amp: 0.06, rate: 5, waves: 0.75, rough: 0.6, metal: 0.18, r: 1.3, call: 'shark' },
   risso: { form: 'escort', band: [200, 500], len: 3.3, n: 3, near: 3.26, far: 6, v: 7, gap: 0.26, make: P.risso, bend: 'y', amp: 0.075, rate: 8.5, waves: 0.7, rough: 0.6, metal: 0, r: 1.45, call: 'dolphins' },
+  seal: { form: 'escort', band: [450, 1500], len: 3, n: 1, near: 3.5, far: 6, v: 7, make: P.elephantSeal, bend: 'x', amp: 0.09, rate: 7, waves: 0.7, rough: 0.75, metal: 0.8, r: 1.4, call: 'seal' },
+  cuvier: { form: 'escort', band: [900, 2990], len: 6, n: 2, near: 5.6, far: 9, v: 7, gap: 0.5, make: P.cuviersWhale, bend: 'y', amp: 0.06, rate: 5, waves: 0.6, rough: 0.6, metal: 0, r: 2.4, call: 'whales' },
   viperfish: { form: 'escort', band: [200, 1500], len: 0.3, n: 1, near: 1.5, far: 2.8, v: 3, level: true, make: P.viperfish, bend: 'x', amp: 0.05, rate: 7, waves: 0.9, rough: 0.7, metal: 0, r: 0.15, call: 'viperfish' },
   hake: { form: 'river', band: [50, 500], len: 0.5, n: 110, near: 2.4, far: 8.5, v: 1.1, long: 11, wide: 4, make: P.hake, bend: 'x', amp: 0.09, rate: 9, waves: 0.9, rough: 1, metal: 0, r: 0.6 },
   armhook: { form: 'pack', band: [100, 2000], len: 0.55, n: 12, near: 1.5, far: 5, v: 1.5, long: 10, wide: 2.2, make: P.armhookSquid, bend: 'y', amp: 0.04, rate: 8, waves: 0.8, rough: 0.35, metal: 0, r: 0.45, back: true },
@@ -204,6 +206,9 @@ export class Rush {
 
   // A fall begins: what will pass in it.
   // (what was shining in the fall before is left where it is, to go dark there: the lamps may be on by now)
+  // The picture goes to the camera outside: whatever was still passing the pilot's window is not in that one.
+  leave() { for (const k of Object.values(this.kinds)) for (const f of k.items) if (f.on && f.path && k.d.form === 'escort') f.path.t = 99; }
+
   begin(list, T, yaw, eye, subY, dark = false) {
     this.T = T; this.dark = dark; this.few = list.filter((e) => e.as || PASSERS[e.id].form === 'light').length <= 2;
     this.due = list.map((e) => ({ id: e.as || e.id, at: e.u * T, climb: e.climb, hunt: e.hunt })); this.t = 0; this.heard = null;
@@ -375,7 +380,8 @@ export class Rush {
   }
 
   // One that keeps pace with the sub: swimming down as fast as the sub is seen to fall, it crosses the window slowly
-  // while the water streams up, in from one side, close by the glass, and off the other.
+  // while the water streams up, in from one side, close by the glass, and off the other. (When the sub slows, it does not:
+  // it goes on down at the angle it came at.)
   pace(f, dt, up, slope, d) {
     if (f.path.hunt) return this.stalk(f, dt);
     const T = 2.3, p = f.path, k = d.near / 3.26; p.t += dt * (f.left ? 3 : this.t > this.T ? 1.7 : 1);      // (it leaves when the sub has stopped for something else)
@@ -386,7 +392,7 @@ export class Rush {
     };
     at(Math.min(1, u + 0.02), _v); at(u, _p);
     f.x = _p.x; f.y = _p.y; f.z = _p.z;
-    const vx = (_v.x - _p.x) / (0.02 * T), vy = (_v.y - _p.y) / (0.02 * T) - up, vz = (_v.z - _p.z) / (0.02 * T), v = Math.hypot(vx, vy, vz) + 1e-6;
+    const vx = (_v.x - _p.x) / (0.02 * T), vy = (_v.y - _p.y) / (0.02 * T) - Math.max(up, 5), vz = (_v.z - _p.z) / (0.02 * T), v = Math.hypot(vx, vy, vz) + 1e-6;
     f.h = Math.atan2(vx, -vz); f.tilt = Math.asin(vy / v); f.roll = s * (0.9 - 2.2 * u);
     // (small, and upright it would be one more white streak among the falling snow: it lies across them)
     if (d.level) { f.tilt = -0.3; f.roll = 0; f.h = (Math.sin(f.h) < 0 ? -1 : 1) * (d.lure ? 1.9 : 1.35); if (d.lure) f.y += 0.014 * Math.sin(p.t * 5.2) + 0.006 * Math.sin(p.t * 11); }      // (what fishes with a light is turned a little to the window: the face is what there is to see. And the rod nods)

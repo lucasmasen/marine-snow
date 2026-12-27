@@ -1546,7 +1546,7 @@ test('the logbook says where to look: every hint names the dives the game really
   const { SITES } = await import('../src/sites.js');
   const { BENTHIC, MIDWATER, LAMPFISH_LAYER, RATTAIL } = await import('../src/life.js');
   const ids = Object.keys(SPECIES), sites = SITES.map((s) => s.id);
-  assert.equal(ids.length, 42);
+  assert.equal(ids.length, 44);
 
   // every entry is one of three kinds: on the seabed at named sites, adrift in a band of depths, or a dive's own target
   for (const id of ids) {
@@ -1634,6 +1634,8 @@ test('the logbook keeps to what its sources say: no animal is met outside the de
     whitesided: 'surface to more than 100 m',      // Oceana: deeper than 100 metres
     blueshark: 'surface to 350 m',       // Florida Museum
     risso: 'surface to 656 m',           // the deepest dive of any tagged
+    seal: 'surface to 1,735 m',          // Robinson and others, 2012: the deepest dive in their study
+    cuvier: 'surface to 2,992 m',        // Schorr and others, 2014: the deepest dive of those tagged
     viperfish: '200 to 1,500 m',         // MBARI's page for the animal
     hake: '50 to 500 m',                 // NOAA: most common between 164 and 1,640 feet
     armhook: 'surface to 2,000 m',       // MBARI's page for the animal

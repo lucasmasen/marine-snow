@@ -7,6 +7,7 @@ export { hull, fin } from './hull.js';
 export { anchovy, lanternfish, hake, gossamerWorm } from './pass-fish.js';
 export { phantomJelly } from './pass-jelly.js';
 export { blueWhale, spermWhale, bairdsWhale, seaLion } from './pass-whales.js';
+export { cuviersWhale, elephantSeal } from './pass-divers.js';
 export { whiteSided, risso } from './pass-dolphins.js';
 export { blueShark, viperfish } from './pass-hunters.js';
 

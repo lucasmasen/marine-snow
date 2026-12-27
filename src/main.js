@@ -493,7 +493,7 @@ function flashOn(tx, ty, tz, t, back, bias, day, night = false) {
   // daylight to speak of, and the camera is not told of the trace there is: those pictures are as they were)
   const { expose, power } = flashFor(renderer.exposure * bias, _flashAt.distanceTo(_flashTo), back, W.uExt.value.y, day ? W.uAmbE.value.y * 0.3 : 0);
   // wide enough to light the whole picture from where the flash sits, corner to corner and a little over
-  G.model.flashOn(_flashTo, Math.min(0.95, Math.max(0.14, Math.atan(t * 2.04) * 1.25 + 0.04)), power * (night ? GLIMPSE.black : 1), night);
+  G.model.flashOn(_flashTo, Math.min(0.95, Math.max(0.14, Math.atan(t * 2.04) * 1.25 + 0.04)), power * (night ? GLIMPSE.black : coat), night);
   renderer.exposureBias = expose / renderer.exposure; W.uExpose.value = expose * (night ? GLIMPSE.over : 1);
   return expose;
 }
@@ -522,7 +522,10 @@ function glimpse(dt) {
   G.model.flashOn(_flashTo, 0.5, (power * expose / eye) * GLIMPSE.black * GLIMPSE.light * fade, true);
   return true;
 }
+// (a coat as dark and as dull as a wet seal's gives little of the flash back)
+let coat = 1; const DARK_COAT = { seal: 3 };
 function takeStill(hit, view) {
+  coat = DARK_COAT[hit.id] || 1;
   const w = canvas.width, h = canvas.height;
   if (!w || !h || (camera.view && camera.view.enabled)) return null;
   // the picture is cut from the middle of the frame to its own shape, so nothing is squeezed in a tall window

@@ -503,7 +503,7 @@ test('one not in the logbook yet is sent before one that is, and in time a dive 
 });
 
 test('a pod goes by together, on one side, never through one another; the viperfish lies across the falling snow', () => {
-  for (const id of ['whitesided', 'risso', 'sealion']) for (const seed of [1, 2, 3, 4, 5, 6]) {
+  for (const id of ['whitesided', 'risso', 'sealion', 'cuvier', 'seal']) for (const seed of [1, 2, 3, 4, 5, 6]) {
     const g = sea({ ids: [id], seed }), d = PASSERS[id]; g.rush.begin([{ id, u: 0 }], 3, 0, g.eye, g.s.y);
     let least = 9, all = 0;
     for (let n = 0; n < 240; n++) {
@@ -739,4 +739,36 @@ test('beside a giant the sub keeps level with it, however late the thumb came do
     run.press(); g.until(() => run.beside); for (let n = 0; n < 110; n++) g.tick();
     assert.ok(run.beside && eye() > -0.1 && eye() < 0.4, `its eye is at ${eye().toFixed(2)} of the window`);
   }
+});
+
+test('below 900 m something big still keeps pace with the sub: two whales nose down, or a seal that swims with its tail from side to side', () => {
+  let deep = 0, big = 0; const met = { seal: 0, cuvier: 0 };
+  for (const d of DIVES.filter((x) => x.site.id === 'whalefall')) planRush(d).forEach((list, k) => {
+    for (const e of list) if (e.id in met) met[e.id]++;
+    if (d.falls[k].from < 900 || d.falls[k].dark || list.some((e) => PASSERS[e.id].spin)) return;      // (the dark falls have their own lights)
+    deep++; big += list.some((e) => giant(e.id) || (PASSERS[e.id].form === 'escort' && !PASSERS[e.id].lure));
+  });
+  assert.ok(deep > 100 && big / deep > 0.75, `${big} of ${deep} lit falls down there`);      // (it was under half without them)
+  assert.ok(met.seal > 60 && met.cuvier > 60, JSON.stringify(met));
+  // each is as long as its source says a grown one is, and light enough for a phone
+  for (const [id, lo, hi] of [['cuvier', 4.6, 7], ['seal', 3, 3.7]]) {
+    const d = PASSERS[id], g = d.make(d.len); g.computeBoundingBox(); const b = g.boundingBox, l = b.max.z - b.min.z;
+    assert.ok(l > lo * 0.99 && l <= hi, `${id}: ${l.toFixed(2)} m`); assert.ok(g.attributes.position.count < 6000); assert.ok(g.attributes.position.array.every(Number.isFinite));
+    assert.equal(d.bend, id === 'seal' ? 'x' : 'y', 'a seal\'s tail goes side to side, a whale\'s up and down');
+  }
+  const w = alone('cuvier'); let down = 0, both = 0; for (let i = 0; i < 200; i++) { w.step(); both += w.on().filter((f) => f.y > -50 && w.r.shows(f, PASSERS.cuvier)).length === 2; for (const f of w.on()) if (f.y > -50 && w.r.shows(f, PASSERS.cuvier)) { down++; assert.ok(f.tilt < -0.4, `nose down (${f.tilt.toFixed(2)})`); } } assert.ok(down > 60); assert.ok(both > 30, `the two of them together for ${both} frames`);
+  // the sub slows for what it came to see: the whale goes on down, it does not level off
+  const slow = alone('cuvier'); for (let i = 0; i < 60; i++) slow.step(); for (let i = 0; i < 30; i++) { slow.r.update(1 / 60, 0, 0, Math.tan(41 * Math.PI / 180), 0.46); for (const f of slow.on()) if (f.y > -50) assert.ok(f.tilt < -0.4, `still nose down (${f.tilt.toFixed(2)})`); }
+});
+test('when the picture goes to the camera outside, whatever was passing the window is gone from it', () => {
+  let cuts = 0, was = 0;
+  for (let seed = 1; seed <= 16; seed++) {
+    const { run, rush, tick } = rig({ seed }), on = () => Object.values(rush.kinds).filter((k) => k.d.form === 'escort').flatMap((k) => k.items).filter((f) => f.on).length;
+    for (let i = 0; i < 60 * 90; i++) {
+      if (run.mode === 'hold') run.next();
+      const cam = run.cam, before = on(); tick();
+      if (cam === 'pilot' && run.cam !== 'pilot') { cuts++; was += before > 0; tick(); assert.equal(on(), 0, `seed ${seed}`); break; }
+    }
+  }
+  assert.ok(cuts === 16 && was > 2, `${cuts} cuts, ${was} with something passing`);
 });

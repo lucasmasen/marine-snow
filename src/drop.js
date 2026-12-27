@@ -503,7 +503,7 @@ export class Drop {
     if (this.cut) {
       const c = this.cut;
       c.t += dt;
-      if (c.t >= CUT.out && !c.done) { c.done = true; c.t = CUT.out; this.cam = c.to; this.aimed = false; if (c.move && c.move === this.move) this.jump(c.move); }
+      if (c.t >= CUT.out && !c.done) { c.done = true; c.t = CUT.out; this.cam = c.to; this.aimed = false; if (c.to !== 'pilot' && this.rush) this.rush.leave(); if (c.move && c.move === this.move) this.jump(c.move); }
       this.dip = c.t < CUT.out ? c.t / CUT.out : Math.max(0, 1 - (c.t - CUT.out) / CUT.back);
       if (c.t > CUT.out + CUT.back) { this.cut = null; this.dip = 0; }
     }

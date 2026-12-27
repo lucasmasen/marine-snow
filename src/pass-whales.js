@@ -80,6 +80,8 @@ function join(L, parts) {
   g.setIndex(idx); return g.scale(L, L, L);
 }
 
+export { line, step, oval, trunk, foil, thread, nth, bead, join };      // (pass-divers.js is built of the same pieces)
+
 // Blue whale. Seen from above its head is a broad flat U with one ridge down the middle to the blowholes; the lower jaw
 // bows out past the upper, so that the mouth is one long line that turns down before the eye; pleats from chin to navel.
 export function blueWhale(L) {
