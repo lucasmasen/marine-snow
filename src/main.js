@@ -25,6 +25,7 @@ import { Screens } from './screens.js';
 import { Audio } from './audio.js';
 import { DROP, Drop, dropPoint, loadQuick, saveQuick, easeLens, FRAME } from './drop.js';
 import { Rush } from './rush.js';
+import { Parade, paradeAt } from './parade.js';
 import { DropUi } from './dropui.js';
 import { rng } from './noise.js';
 
@@ -90,6 +91,7 @@ const PERF_STEP = coarse ? 0.2 : 0.12;      // how much sharpness is given up at
 const scene = new THREE.Scene();
 const postScene = new THREE.Scene();
 let rush = null;      // what goes past in the quick dive's falls
+let parade = null;    // and what swims past while it is down on the seabed
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 3000);
 let baseFov = 62;      // the window's own angle of view, top to bottom: wider for a tall window (resize)
 // where the quick dive looks from on the seabed: just ahead of the still camera's housing and a little above it,
@@ -345,9 +347,11 @@ async function startDive(site, opts = {}) {
   G.mission = new Mission({ site, hud, sub: s, targets: G.targets, life: G.life, seabed: G.seabed, atBottom: !!opts.atBottom, book, audio: quick ? null : audio });
   G.peekYaw = G.peekPitch = 0; G.fade = 0;
   camera.fov = baseFov; camera.updateProjectionMatrix();
+  if (parade) parade.dispose();
   if (rush) rush.dispose();
   rush = quick ? new Rush(scene, { calm, audio, post: postScene }) : null;
-  G.quick = quick ? new Drop({ silt, groundAt, rush, site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0', rand: params.has('seed') ? rng(Number(params.get('seed')) || 1) : undefined }) : null;
+  parade = quick && paradeAt(site.id) ? new Parade(scene, paradeAt(site.id), { solid: env.heightAt, calm, audio, shake }) : null;
+  G.quick = quick ? new Drop({ silt, groundAt, rush, parade, site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0', rand: params.has('seed') ? rng(Number(params.get('seed')) || 1) : undefined }) : null;
   // the animals this dive starts among are built behind the veil, and their program compiled with the rest below:
   // on the quick dive every one it will stop at, so no fall waits on a shape being made; on the long dive the
   // first kind that lives where it begins
@@ -524,10 +528,11 @@ function glimpse(dt) {
 }
 // (a coat as dark and as dull as a wet seal's gives little of the flash back)
 let coat = 1; const DARK_COAT = { seal: 3 };
-function takeStill(hit, view) {
+// undo: what is to be put back before the pilot's own view is drawn again.
+function takeStill(hit, view, undo = null) {
   coat = DARK_COAT[hit.id] || 1;
   const w = canvas.width, h = canvas.height;
-  if (!w || !h || (camera.view && camera.view.enabled)) return null;
+  if (!w || !h || (camera.view && camera.view.enabled)) { if (undo) undo(); return null; }
   // the picture is cut from the middle of the frame to its own shape, so nothing is squeezed in a tall window
   const pw = Math.min(w, (h * 16) / 9), ph = (pw * 9) / 16;
   const [lift, size] = (!hit.own && STILL[hit.id]) || [0, 1];
@@ -609,6 +614,7 @@ function takeStill(hit, view) {
     } catch (err) { thumb = null; }
   }
   // and the pilot's own view goes back on the glass
+  if (undo) undo();
   su.uPx.value = px;
   renderer.render(scene, postScene, camera, view, 0);
   return thumb;
@@ -745,6 +751,7 @@ function tick(dt) {
   if (!G.paused) {
     G.life.update(dt * Math.min(G.warp, 4), camera.position, _vel, G.model._level);
     if (rush && G.quick) rush.update(dt * G.quick.slow, s.y, -s.vy / G.quick.slow, Math.tan(((baseFov + FRAME.rush) * Math.PI) / 360), camera.aspect);
+    if (parade && rush) parade.wake(rush);
     // the thing on the seabed, like its animals, is not drawn from far above it
     G.targets.group.visible = G.life.group.visible || camera.position.y - G.targetsTop < BED_IN_SIGHT;
   }
@@ -882,7 +889,8 @@ function tick(dt) {
       perfSkip = 2;
       const hit = q ? q.shoot(ctx) : G.mission.shoot(ctx), going = q && !!q.fright, near = going && (q.night || q.stalked) && !hit.own ? q.fright : null;      // going: taken of something passing in a fall
       if (hit !== undefined) {
-        const thumb = hit ? takeStill(hit, frameView) : null;
+        const front = parade && parade.live && hit ? parade.part(q.crossing || null) : null;      // (nothing swims into a picture of something else)
+        const thumb = hit ? takeStill(hit, frameView, front) : null;
         const fresh = !!hit && !book.species[hit.id];
         if (thumb === false) { if (q) q.shot(null); else G.mission.blocked(); }
         else { G.mission.record(hit, thumb); if (q) q.shot(hit, thumb, fresh); }
@@ -1039,7 +1047,7 @@ canvas.addEventListener('pointerup', (e) => {
   if (G.quick && (G.paused || (drag && drag.multi))) G.quick.leave();
   if (e.button === 0 && drag && !drag.multi && G.state === 'dive' && !G.paused) {
     // the quick dive: a short touch that went nowhere is the camera; one that travelled was a swipe or a look
-    if (G.quick) { const quick = performance.now() - drag.t0 < DROP.tap * 1000, missed = G.quick.canStay && !G.quick.kept.size, still = drag.on ? Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 44 : drag.moved < 14;      // (a thumb goes along with what it is following)
+    if (G.quick) { const quick = performance.now() - drag.t0 < DROP.tap * 1000, missed = G.quick.canStay && !G.quick.kept.size, still = drag.on || (G.quick.down && G.quick.down.f) ? Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 44 : drag.moved < 14;      // (a thumb goes along with what it is following)
       if (G.quick.lift() || drag.swiped) { /* it was beside a giant, or on its way down */ }
       // (held for a giant, and let go before the sub was beside it: its picture as it is)
       else if (!quick) { const hit = missed && rush && rush.great ? rush.face(rush.great, camera) : null; if (hit && G.quick.catch(hit)) G.shot = true; }

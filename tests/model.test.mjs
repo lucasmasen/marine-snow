@@ -1546,7 +1546,7 @@ test('the logbook says where to look: every hint names the dives the game really
   const { SITES } = await import('../src/sites.js');
   const { BENTHIC, MIDWATER, LAMPFISH_LAYER, RATTAIL } = await import('../src/life.js');
   const ids = Object.keys(SPECIES), sites = SITES.map((s) => s.id);
-  assert.equal(ids.length, 46);
+  assert.equal(ids.length, 47);
   assert.equal(whereToLook('sleeper'), 'in open water, surface to 2,000 m (in this game, below 800 m). It comes by as the sub leaves the seabed, on the quick dives to Clam Field and the lost container.');
   assert.ok(whereToLook('sixgill').endsWith('It comes by as the sub leaves the seabed, on the quick dive to the canyon wall.'));
 
@@ -1630,6 +1630,7 @@ test('the logbook keeps to what its sources say: no animal is met outside the de
     vampire: '600 to 900 m',             // MBARI's page for the animal
     atolla: '500 to 5,000 m',            // MBARI's page for the animal
     helmet: 'surface to 4,000 m',        // Monterey Bay Aquarium
+    grenadier: '140 to 2,189 m',          // MBARI's Deep-Sea Guide: the published range
     // what goes past in the falls of the quick dive, checked page by page on 27 December 2026
     anchovy: 'near the surface',         // NOAA gives no figure
     sealion: 'near the surface',         // SeaWorld: feeds at about 26 to 74 m

@@ -32,8 +32,8 @@ or on the deepest dive a pair of whales. On a computer: `Space` or the scroll wh
 the real pace it takes from about 12 minutes (the canyon wall) to about 85 (the whale fall), or a couple
 with the clock run fast.
 
-Both are the same water and the same seabed, and an animal met on both is met at the same depths. Eighteen of
-the twenty-three kinds that go past the window are on the quick dive only.
+Both are the same water and the same seabed, and an animal met on both is met at the same depths. Nineteen of
+the twenty-five kinds that go past the window are on the quick dive only.
 
 ## Controls (the full dive)
 
@@ -137,6 +137,13 @@ Drag the mouse to look around.
   along with their arms. The rest is the game's own: that a flash sets them off, that it runs from one worm to the next,
   and how far and how fast each animal goes. A real thornyhead would most likely have stayed where it was: off central
   California none of 70 moved for a crewed sub, and 10 of 246 did for a robot one. No study of Tanner crabs was found.
+- The rattails that sweep past as the sub comes down on the quick dive are staged: that they come in a string of nine or
+  more, that others follow a few seconds later, how near they pass, and that the flash sends them off. They swim at about
+  3.4 m a second, and faster still after the flash; no speed for this fish was found, and rattails are generally filmed
+  drifting along slowly. (Asked for less motion, three to six of them come, at under half that speed.) The giant grenadier
+  is drawn at 1.2 to 2 m, the big end of its kind (FishBase gives 2.1 m at the most, MBARI's guide 2.2 m; 85 cm is common).
+  It is sent only to the three dives inside the range MBARI's guide prints for it, 140 to 2,189 m. FishBase prints down to
+  3,500 m, so it may well live at the whale fall too; the game keeps to the narrower range, and ordinary rattails come there.
 - Holding a thumb down beside a giant slows the fall to a tenth of itself for about two seconds, and the giant with it,
   though its tail beats as before. No sub can do that with a whale; it is there so that you can look.
 - In the quick dive a thumb dragged across the dark leaves blue sparks. Small animals that flash when the
@@ -271,6 +278,9 @@ Places and animals:
   [MBARI, fingered goblet sponge](https://www.mbari.org/animal/fingered-goblet-sponge/)
 - Feather star (how it holds on, how deep): Walla Walla University, https://inverts.wallawalla.edu/Echinodermata/Class_Crinoidea/Florometra_serratissima.html
 - Brittle stars: University of California Museum of Paleontology, https://ucmp.berkeley.edu/echinodermata/ophiuroidea.html
+- Giant grenadier: MBARI Deep-Sea Guide (depths), https://dsg.mbari.org/dsg/view/concept/Albatrossia%20pectoralis
+  (not answering in December 2026; a copy: http://web.archive.org/web/20230924173222/http://dsg.mbari.org/dsg/view/concept/Albatrossia%20pectoralis );
+  FishBase (length, food, age), https://www.fishbase.se/summary/8435
 - Rattails (the family's shape): Museums Victoria, https://fishesofaustralia.net.au/Home/family/264
 - Northern lampfish (a lanternfish): FishBase, https://www.fishbase.se/summary/Stenobrachius-leucopsarus
 - Why deep-sea animals are red: NOAA Ocean Exploration, https://oceanexplorer.noaa.gov/facts/red-color.html

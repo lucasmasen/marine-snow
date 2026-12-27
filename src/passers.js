@@ -4,7 +4,7 @@ import * as THREE from '../vendor/three.module.js';
 import { merge, paint } from './geo.js';
 import { col, hull, fin, key } from './hull.js';
 export { hull, fin } from './hull.js';
-export { anchovy, lanternfish, hake, gossamerWorm } from './pass-fish.js';
+export { anchovy, lanternfish, hake, gossamerWorm, rattailFish, giantGrenadier } from './pass-fish.js';
 export { phantomJelly } from './pass-jelly.js';
 export { blueWhale, spermWhale, bairdsWhale, seaLion } from './pass-whales.js';
 export { cuviersWhale, elephantSeal } from './pass-divers.js';

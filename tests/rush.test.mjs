@@ -33,7 +33,7 @@ test('everything that goes past is in the logbook, at the depths printed for it,
     assert.match(whereToLook(id), PASSERS[id].last ? /It comes by as the sub leaves the seabed, on / : /It goes past the window as the sub falls, on /);
     assert.ok(!/bottom|on the way down/i.test(whereToLook(id)), `${id}: nobody is sent to look for it on the full dive`);
   }
-  assert.deepEqual(Object.keys(SPECIES).filter((id) => SPECIES[id].passes).sort(), IDS.filter((id) => id !== 'lampfish' && PASSERS[id].form !== 'light').sort());
+  assert.deepEqual(Object.keys(SPECIES).filter((id) => SPECIES[id].passes && !SPECIES[id].landing).sort(), IDS.filter((id) => id !== 'lampfish' && PASSERS[id].form !== 'light').sort());
 });
 
 test('nothing is ever sent past outside its own water: from the moment it comes over the sill until it is well up the window', () => {

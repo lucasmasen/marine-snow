@@ -31,6 +31,7 @@ export const DROP = {
   again: 0.72,                     // a second picture of it is taken from this share of the distance of the last, or nearer
   stay: 0.1,                       // held beside a giant the fall goes on at this share of its speed
   stayFor: 2.2,                    // s: for this long at the most, once to each giant
+  twice: 0.6,                      // s: a tap this soon after a fish of the seabed was taken takes nothing else
   tap: 0.7,                        // s: a touch longer than this is not a tap
   stayAfter: 0.2,                  // s: a thumb down longer than this is holding, not tapping
   stayLens: 13,                    // degrees: how far the lens closes in on it
@@ -236,7 +237,8 @@ export class Drop {
   // auto: the first fall is not waited for. The dive opens on the surface and goes under by itself, so that the
   // first thing anyone is asked to do is touch an animal, not read how to start. (A page that opened on empty
   // water and a line of instructions had nothing alive on it until its visitor had worked out what to do.)
-  constructor({ site, sub, seabed, life, targets, mission, camera, audio, env, ui = null, book, rand = Math.random, silt = null, groundAt = null, shake = () => {}, onEnd = () => {}, still = new THREE.Vector3(0.7, -0.6, -2.2), calm = false, auto = false, rush = null }) {
+  constructor({ site, sub, seabed, life, targets, mission, camera, audio, env, ui = null, book, rand = Math.random, silt = null, groundAt = null, shake = () => {}, onEnd = () => {}, still = new THREE.Vector3(0.7, -0.6, -2.2), calm = false, auto = false, rush = null, parade = null }) {
+    this.parade = parade; this.caught = -9; this.crossed = null;      // what swims past on the seabed (parade.js), and which of them the camera is to take
     this.rush = rush; this.snapped = null;      // what goes past in the falls (rush.js), and what of it was caught
     this.calm = calm;      // the player has asked their device for less motion: no streaked snow, no widening of the view in a fall
     this.auto = auto; this.lead = auto ? DROP.lead : 0;
@@ -341,7 +343,7 @@ export class Drop {
   }
   // The black frame of that cut: the sub is turned, the lens opened out, and next tick, from the pilot's own seat, the
   // water is told what is in it.
-  turnOut(m) { this.rush.clear(); this.sub.yaw = m.yaw0 = m.yaw1; this.look.yaw = 0; this.look.pitch = -0.3; this.mode = 'fall'; m.due = true; if (this.base) { this.camera.fov = this.view(this.base); this.camera.updateProjectionMatrix(); } }
+  turnOut(m) { this.rush.clear(); if (this.parade) this.parade.clear(); this.sub.yaw = m.yaw0 = m.yaw1; this.look.yaw = 0; this.look.pitch = -0.3; this.mode = 'fall'; m.due = true; if (this.base) { this.camera.fov = this.view(this.base); this.camera.updateProjectionMatrix(); } }
 
   // While it is there: the lens stops down as it comes near (left to itself the camera makes anything that fills the middle
   // of the picture as bright as mud, and a dark animal white); and when it has gone, the dive is over.
@@ -359,9 +361,17 @@ export class Drop {
   // when the still camera should fire.
   tap(nx = 0, ny = 0) {
     if (this.ended) return false;
-    if (this.mode === 'fall') return this.snatch(nx, ny);
+    const by = this.touching(nx, ny);
+    if (this.mode === 'hold') this.idle = 0;
+    // (a second tap straight after one was taken is the same thumb, not a picture of what is behind them)
+    if ((this.wide || this.landing) && this.t - this.caught < DROP.twice) { this.parade.scare(this.camera.position); return false; }
+    if (by) {
+      if (!this.taken.has(this.parade.d.id)) { this.crossed = by; return true; }
+      this.parade.scare(this.camera.position); if (this.audio) this.audio.switch();
+      if (this.landing || this.stop.shot) return false;      // (one is in the album: the rest only bolt, and what they were in front of can be taken)
+    }
+    if (this.mode === 'fall') return this.landing ? false : this.snatch(nx, ny);
     if (this.mode !== 'hold') return false;
-    this.idle = 0;
     // at the surface there is nothing to photograph: a touch there is taken to mean "go" (it used to fire the
     // camera at empty water and answer "Nothing in the frame")
     if (this.i < 0) { this.next(); return false; }
@@ -386,10 +396,28 @@ export class Drop {
 
   // what is going past under a thumb, if anything is
   under(nx, ny) {
+    this.down = this.parade && (this.wide || this.landing) && !this.ended ? { f: this.reach(nx, ny), t: this.t } : null;
+    if (this.landing) return null;      // (seen from outside by now: what was going past the window is behind it)
     // (the hunter's fall: wherever the thumb comes down, there is nothing else out there)
     if (this.rush && this.mode === 'fall' && this.move && this.move.hunt) return this.rush.hunter(this.camera);
     return this.mode !== 'fall' || this.blind || !this.rush ? null : this.rush.catchAt(nx, ny, this.camera, (id) => !this.taken.has(id), this.night);
   }
+
+  // Is this the wide look at the seabed, before the sub noses up to anything?
+  get wide() { return this.mode === 'hold' && !!this.stop && this.stop.kind === 'floor'; }
+  // And the last of the way down to it, already seen by the camera outside: they are coming by.
+  get landing() { return this.mode === 'fall' && this.cam === 'still' && !!this.move && this.move.to.kind === 'floor'; }
+  // Is the first of them asked for on the glass? (That is said before what else there is to do here.)
+  get calling() { return !!this.parade && this.wide && this.parade.sent < 2 && !!this.lure; }
+  // The one of those swimming past that was under the thumb as it came down, or is now.
+  touching(nx, ny) {
+    if (!this.parade || !(this.wide || this.landing)) return null;
+    const d = this.down; this.down = null;
+    if (d && d.f && d.f.on && this.t - d.t < DROP.tap && this.parade.inView(d.f, this.camera)) return d.f;
+    return this.reach(nx, ny) || (d && d.f ? this.parade.nearest(this.camera) : null);      // (a slow thumb: that one has gone, but another is here)
+  }
+  // (not while the picture is still black from the cut)
+  reach(nx, ny) { return this.dip > 0.3 ? null : this.parade.catchAt(nx, ny, this.camera); }
 
   // A thumb comes down on the glass, and lifts. Held there while a giant goes by, the sub falls with it for a moment
   // instead of past it; lifting takes its picture and lets it go. Returns true if that is what the thumb was doing.
@@ -452,6 +480,7 @@ export class Drop {
   // and not after the first few falls (it has been read by then).
   get lure() {
     if (this.beside) return 'let go to take its picture';
+    if ((this.wide || this.landing) && this.parade) { const id = this.parade.d.id; return !this.taken.has(id) && !this.book.species[id] && this.parade.shows(this.camera) ? `tap the ${this.parade.d.call}` : ''; }
     if (this.move && this.move.home) {
       const m = this.move, d = PASSERS[this.visitor]; if (!m.near || this.mode !== 'fall') return '';
       return m.shotAt ? (m.shotAt > d.len * 1.15 && m.far < m.shotAt * DROP.again ? 'closer now: tap again' : '') : this.book.species[this.visitor] ? '' : `tap the ${d.call}`;
@@ -471,6 +500,7 @@ export class Drop {
   shoot(ctx) {
     // (where it has got to by now, not where it was under the thumb; and they take fright at the flash, not before it)
     if (this.snapped) { const h = this.snapped, p = this.rush.at(h.f, _b, h.along); this.snapped = null; this.fright = h; return { id: h.id, own: h.own, d: p.distanceTo(ctx.camera.position), r: h.r, x: p.x, y: p.y, z: p.z }; }
+    if (this.crossed) { const f = this.crossed; this.crossed = null; if (!f.on) return undefined; this.crossing = f; return this.parade.hit(f, ctx.camera); }
     const base = this.mission.shoot(ctx);
     if (base === undefined) return undefined;
     const hero = this.heroHit(ctx);
@@ -500,8 +530,9 @@ export class Drop {
 
   // The camera has fired. hit: what it took (null: nothing); fresh: new to the logbook.
   shot(hit, thumb, fresh) {
-    const passing = !!this.fright;
-    if (passing) { this.rush.scare(this.fright); this.fright = null; }
+    const passing = !!this.fright || !!this.crossing;
+    if (this.fright) { this.rush.scare(this.fright); this.fright = null; }
+    if (this.crossing) { this.crossing = null; this.caught = this.t; this.parade.scare(this.camera.position); if (this.audio) this.audio.fright('dart'); }
     // (a miss winds no film on: the next touch can take its picture as soon as its own light is up)
     if (!hit && this.move && this.move.home) this.move.shotAt = 0;
     if (!hit) { this.mission.cool = 0; if (this.ui) this.ui.miss(this.ownLight ? 'It went dark. Tap it again' : passing ? 'Something was in the way' : this.sub.lights === 0 && this.depth > FLASH.daylight ? 'Too dark for the camera' : 'Nothing in the frame'); return; }
@@ -522,7 +553,7 @@ export class Drop {
     if (at && !at.bolt) { at.bolt = this.startle.begin(at.own, at.id, this.camera.position); if (at.bolt && this.audio) this.audio.fright(at.bolt.f.way); }
     if (this.ui) {
       const sp = SPECIES[hit.id];
-      this.ui.card({ thumb, title: sp.name, latin: sp.latin, fact: sp.fact, fresh, passing, note: this.ownLight || hit.own ? 'Taken by its own light' : '', logged: Object.keys(this.book.species).length, of: Object.keys(SPECIES).length });
+      this.ui.card({ thumb, title: sp.name, latin: sp.latin, fact: sp.fact, fresh, passing, stay: this.landing, note: this.ownLight || hit.own ? 'Taken by its own light' : '', logged: Object.keys(this.book.species).length, of: Object.keys(SPECIES).length });
       this.ui.mark(this);
     }
   }
@@ -577,6 +608,7 @@ export class Drop {
       if (c.t > CUT.out + CUT.back) { this.cut = null; this.dip = 0; }
     }
     this.startle.step(dt);
+    if (this.parade) this.march(dt);
     this.gaze(dt);
     // the camera's shutter, set going by a touch in the dark, opens when the light is at its height
     if (this.expose > 0) { this.expose -= dt; if (this.expose <= 0) { this.expose = 0; this.fire = this.mode === 'hold'; } }
@@ -588,6 +620,22 @@ export class Drop {
     }
     if (this.hero && this.hero.settle) this.hero.settle(this);
     if (this.ui) this.ui.frame(this, dt);
+  }
+
+  // Those that swim past the wide look at the seabed: sent for as the sub comes down to it, and gone when it moves on.
+  march(dt) {
+    const m = this.move, p = this.parade, s = this.sub, t = this.targets.main;
+    if (!p.lens && !p.told && m && m.to.kind === 'floor' && !this.queued && m.T - m.t < p.lead) {
+      p.told = true; const sy = Math.sin(m.yaw1), cy = Math.cos(m.yaw1), k = this.still;
+      _b.set(m.x1 + cy * k.x - sy * k.z, m.y1 + k.y, m.z1 + sy * k.x + cy * k.z);
+      // what stands up near the lens, for them to go over
+      p.stand = []; this.life.each((id, x, y, z, r, own) => { if (!own || Math.hypot(x - _b.x, z - _b.z) > 7) return; const o = this.life.outline(own); if (o && o.box[1] > 0.25) p.stand.push([o.mid[0], o.mid[2], o.box[0] / 2 + 0.2, o.mid[1] + o.box[1] / 2 - 0.12]); });
+      p.begin(_b, Math.atan2(t.x - _b.x, -(t.z - _b.z)), clamp((_b.y - t.y) / Math.max(1, Math.hypot(t.x - _b.x, t.z - _b.z)), -0.5, 1), Math.tan(((this.base || this.camera.fov) * Math.PI) / 360), this.camera.aspect, m.T - m.t);
+    }
+    if (p.lens && this.wide) { p.lens.aspect = this.camera.aspect; p.lens.half = Math.tan(((this.base || this.camera.fov) * Math.PI) / 360); }      // (the phone may have been turned)
+    if (p.lens && !this.wide && !(m && m.to.kind === 'floor')) p.end();
+    if (p.live && this.i >= 0 && !this.wide && this.mode === 'hold') p.clear();
+    p.step(m && this.mode === 'fall' ? dt * this.slow : dt, this.camera);      // (while a fall is held up, so are they)
   }
 
   // Is the sub on its way to a meeting of this kind?
@@ -671,6 +719,7 @@ export class Drop {
   // picture comes back on is the close look itself, the sub settling the last of its way, and it is there, to be
   // photographed, as the picture is whole.
   jump(m) {
+    if (this.parade) this.parade.clear();
     const s = this.sub, c = this.camera.position, x0 = s.x, y0 = s.y, z0 = s.z, yaw0 = s.yaw;
     m.t = Math.max(m.t, m.T - CUT.back);
     const u = ease(m.t / m.T);

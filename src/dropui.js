@@ -237,7 +237,7 @@ export class DropUi {
     this.root.classList.toggle('falling', run.mode === 'fall');
     // the prompt comes back when the thumb has been still a while
     const now = run.i < 0 || (run.stop && run.stop.kind === 'glow' && !run.pokes) || (run.teach && run.i < 3);
-    const want = run.mode === 'hold' && !run.ended && (now ? run.idle > 0.5 : run.idle > 4.5) ? this.capHint : this.words(run.lure);
+    const want = run.mode === 'hold' && !run.ended && (now ? run.idle > 0.5 : run.idle > 4.5) && !run.calling ? this.capHint : this.words(run.lure);
     if (want !== this.hintText) { this.hintText = want; this.hint.textContent = ''; if (want) { this.hint.append(el('i', /swipe|space/.test(want) ? 'q-up' : 'q-tap'), document.createTextNode(want)); } this.hint.classList.toggle('on', !!want); }
     if (this.cardT > 0) { this.cardT -= dt; if (this.cardT <= 0) this.cardEl.classList.add('gone'); }
     this.wake(dt);
@@ -272,11 +272,11 @@ export class DropUi {
   // The print from the still camera.
   // passing: taken as it went by in a fall. That one is small and up by the count, out of the way of what comes next,
   // and there is no time to read about it: the logbook has the words.
-  card({ thumb, title, latin, fact, fresh, note, logged, of, passing }) {
+  card({ thumb, title, latin, fact, fresh, note, logged, of, passing, stay = false }) {
     const c = this.cardEl;
     c.innerHTML = '';
     c.className = `q-card${fresh ? ' fresh' : ''}${passing ? ' passing' : ''}`;
-    this.passing = !!passing;
+    this.passing = !!passing && !stay;      // (stay: taken in the last moment of a fall, and not to be cut short by what is said at the bottom)
     c.style.setProperty('--tilt', `${(Math.random() * 5 - 2.5).toFixed(1)}deg`);
     if (thumb) { const img = el('img'); img.src = thumb; img.alt = `Photograph: ${title}`; c.append(img); }
     c.append(el('div', 'q-stamp', fresh ? 'New in your logbook' : note || 'Photographed'), el('h3', '', title), el('div', 'q-latin', latin));

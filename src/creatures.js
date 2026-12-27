@@ -453,7 +453,8 @@ function rayFin(B, T, { M = 3, notch = 0.2, ridge = 0.0011, cup = 0, ray = 0xe38
 // a point: there is no tail fin. One tall fin stands on the back behind the head. A low second fin and a
 // deeper fin underneath run the rest of the way and meet at the tip. Front is -z; the swimming wave in
 // life.js bends everything behind the belly.
-export function rattail() {
+// eye: how big its eye is, against that. (The giant of the family has a small one.)
+export function rattail({ eye = 1 } = {}) {
   const parts = [], Z0 = -0.31, SL = 0.62, deg = Math.PI / 180, tone = new THREE.Color();
   // half heights above and below the midline and the half width, at twenty-one stations from snout to tail tip
   const top = curve([0.011, 0.029, 0.041, 0.047, 0.050, 0.052, 0.049, 0.043, 0.037, 0.032, 0.027, 0.023, 0.0195, 0.0165, 0.0135, 0.011, 0.0088, 0.0068, 0.005, 0.0034, 0.002]);
@@ -516,7 +517,7 @@ export function rattail() {
 
   // ---- eyes: a quarter of the head across, dark blue in the lamps, with a thin pale ring ----
   for (const sx of [-1, 1]) {
-    const R = 0.0165, e = new THREE.SphereGeometry(R, 16, 10);
+    const R = 0.0165 * eye, e = new THREE.SphereGeometry(R, 16, 10);
     e.deleteAttribute('uv');
     const ep = e.attributes.position, ec = new Float32Array(ep.count * 3);
     const pupil = new THREE.Color(0x0b1c30), ring = new THREE.Color(0x58626a), lid = new THREE.Color(0x2e2722);

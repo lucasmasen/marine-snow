@@ -1,6 +1,7 @@
 // Passing the window in the falls: the small ones, and a worm.
 import * as THREE from '../vendor/three.module.js';
 import { col, hull, blotch } from './hull.js';
+import { rattail } from './creatures.js';
 
 // A curve through evenly spaced values that does not flatten at each of them, as key does: a flank with no steps in it.
 const run = (k) => (t) => { const n = k.length - 1, x = Math.min(n - 1e-4, Math.max(0, t * n)), i = Math.floor(x), f = x - i, a = k[Math.max(0, i - 1)], b = k[i], c = k[i + 1], d = k[Math.min(n, i + 2)]; return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a))); };
@@ -112,4 +113,20 @@ export function gossamerWorm(L) {
     parts.push(web([[[0, s * 0.008, -0.495], [0, s * 0.012, -0.485]], [[0, s * 0.04, -0.515], [0, s * 0.041, -0.513]]], (t, e, c) => c.copy(J)));
   }
   return join(parts).rotateZ(0.35).scale(L, L, L);
+}
+
+// The rattail of the seabed (creatures.js), set out as the bodies here are: `L` long, its middle at 0.
+export function rattailFish(L, eye = 1) {
+  const g = rattail({ eye }); g.computeBoundingBox(); const b = g.boundingBox;
+  g.translate(0, 0, -(b.min.z + b.max.z) / 2); const k = L / (b.max.z - b.min.z); return g.scale(k, k, k);
+}
+// The giant grenadier: the same build at two metres, a plain grey brown, with a small eye in a heavy head.
+export function giantGrenadier(L) {
+  const g = rattailFish(L, 0.62), p = g.attributes.position, c = g.attributes.color, plain = col(0x5a4d43), t = col(0);
+  for (let i = 0; i < p.count; i++) {
+    t.setRGB(c.getX(i), c.getY(i), c.getZ(i)); const dark = t.r + t.g + t.b < 0.06, s = p.getZ(i) / L + 0.5;      // (the eye, the mouth and the edge of the gill stay as dark as they are)
+    if (!dark) t.lerp(plain, 0.35).multiplyScalar(0.8 - 0.2 * s); c.setXYZ(i, t.r, t.g, t.b);
+    p.setX(i, p.getX(i) * (1 + 0.35 * Math.exp(-(((s - 0.16) / 0.14) ** 2))));      // and stouter there
+  }
+  g.computeVertexNormals(); return g;
 }

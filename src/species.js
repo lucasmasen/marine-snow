@@ -25,7 +25,7 @@ export const SPECIES = {
   thorny: { name: 'Thornyhead', latin: 'Sebastolobus', on: 'resting on the seabed', at: ['wall', 'clamfield', 'container'],
     fact: 'Bright red and spiny. It lies on the seabed and eats shrimp, crabs and other bottom animals. The shortspine thornyhead lives down to 1,500 m and can reach 80 cm.' },
   rattail: { name: 'Rattail', latin: 'Macrouridae', on: 'just over the seabed', at: EVERYWHERE,
-    fact: 'Big head, big blue eyes, whip tail. Found from 200 to 4,000 m and up to a metre long.' },
+    fact: 'Big head, big blue eyes, whip tail. Found from 200 to 4,000 m. Most kinds stay under a metre long.' },
   clam: { name: 'Seep clam', latin: 'Calyptogena kilmeri', on: 'in the cold seep', at: ['clamfield'],
     fact: 'Bacteria living inside it turn sulphide from the seep into food. The clams and the white mats beside them run on chemistry, not sunlight.' },
   mat: { name: 'Bacterial mat', latin: 'Beggiatoa', on: 'in white patches', at: ['clamfield', 'whalefall'],
@@ -78,6 +78,8 @@ export const SPECIES = {
     fact: 'Most sharks have five gill slits on each side. It has six. It hunts at night, and also eats dead seals and whales. Up to 4.8 m.' },
   sleeper: { name: 'Pacific sleeper shark', latin: 'Somniosus pacificus', home: 'surface to 2,000 m', band: [800, 1300], passes: ['clamfield', 'container'], leaving: true,
     fact: 'It eats whatever it finds: fish, squid, seals, dead whales. In 2022 three were tagged just south of Monterey. One tagged off California went down to 1,323 m.' },
+  grenadier: { name: 'Giant grenadier', latin: 'Albatrossia pectoralis', home: '140 to 2,189 m', band: [140, 2189], passes: ['wall', 'clamfield', 'container'], landing: true,
+    fact: 'The biggest rattail in the sea: up to 2.1 m. It eats squid, fish and shrimp. One was 56 years old.' },
   viperfish: { name: 'Pacific viperfish', latin: 'Chauliodus macouni', home: '200 to 1,500 m', band: [200, 1500], passes: true,
     fact: 'Two fangs rise from its bottom jaw past its own eyes, and its teeth close round prey like a cage.' },
   seadevil: { name: 'Black seadevil', latin: 'Melanocetus johnsonii', home: '100 to 4,500 m', band: [580, 2000], passes: ['clamfield', 'container', 'whalefall'],
@@ -137,6 +139,7 @@ export function whereToLook(id) {
   // (an animal that is only ever met going past, in the falls of the quick dive, is not on the full dive at all)
   if (sp.passes) {
     const on = SITES.filter((s) => sp.passes === true || sp.passes.includes(s.id));
+    if (sp.landing) return `over the seabed, ${sp.home}. It swims past as the sub comes down, on the quick dives to ${listed(on.map(called))}.`;
     return `in open water, ${sp.home}${(/^surface /.test(sp.home) ? lo >= 100 : lo >= 100 + parseInt(sp.home.replace(/,/g, ''), 10)) ? ` (in this game, below ${lo.toLocaleString('en-US')} m)` : ''}. ${sp.leaving ? 'It comes by as the sub leaves the seabed, on' : 'It goes past the window as the sub falls, on'} ${on.length === SITES.length ? 'any quick dive' : `the quick dive${on.length > 1 ? 's' : ''} to ${listed(on.map(called))}`}.`;
   }
   const among = SITES.filter((s) => s.targetDepth >= lo && s.targetDepth <= hi), below = SITES.filter((s) => s.targetDepth > hi);
