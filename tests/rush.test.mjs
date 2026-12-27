@@ -813,3 +813,23 @@ test('what makes no rush of its own is left alone; a shoal patters once; and not
   const g = sea({ ids: ['cuvier'] }); g.rush.begin([{ id: 'cuvier', u: 0 }], 3, 0, g.eye, g.s.y); for (let i = 0; i < 90 && !g.rush.gusts.length; i++) g.run(1 / 60, -60);
   assert.ok(g.rush.gusts.length); g.rush.leave(); for (let i = 0; i < 120; i++) { g.run(1 / 60, -60); assert.equal(g.rush.rock, 0); } assert.equal(g.rush.brushed, null);
 });
+
+test('the snow is told of the big ones going by, which way each is going, and of no more than four; and of nothing once they are gone', () => {
+  for (const id of ['sealion', 'whitesided', 'blueshark', 'seal', 'cuvier', 'baird']) {
+    const g = sea({ ids: [id] }); g.rush.begin([{ id, u: 0 }], 3, 0, g.eye, g.s.y); let most = 0, thick = 0;
+    for (let i = 0; i < 60 * 8; i++) {
+      const was = g.rush.kinds[id].items.map((f) => (f.on ? [f.x, f.y, f.z] : null)); g.run(1 / 60, -60); most = Math.max(most, g.rush.wakes.length);
+      for (const w of g.rush.wakes) {
+        thick = Math.max(thick, w.at.w); assert.ok([...w.at, ...w.way].every(Number.isFinite)); assert.ok(Math.abs(Math.hypot(w.way.x, w.way.y, w.way.z) - 1) < 1e-6);
+        assert.ok(w.at.w >= 0 && w.at.w < PASSERS[id].len * 0.12 && w.way.w > 0);
+      }
+      const f = g.rush.kinds[id].items[0];      // it is drawn the way it goes
+      if (f.on && was[0] && was[0][1] > -50 && f.y > -50 && PASSERS[id].form === 'escort' && g.rush.wakes.length) { const w = g.rush.wakes[0].way; assert.ok(w.y < -0.3, `${id} nose down`); if (Math.abs(f.x - was[0][0]) > 0.02) assert.equal(Math.sign(w.x), Math.sign(f.x - was[0][0]), id); }
+    }
+    assert.ok(most >= 1 && most <= 4, `${id}: ${most}`); assert.ok(thick > PASSERS[id].len * 0.05); assert.equal(g.rush.wakes.length, 0);
+  }
+  for (const id of ['hake', 'phantom', 'viperfish']) { const g = sea({ ids: [id] }); g.rush.begin([{ id, u: 0 }], 3, 0, g.eye, g.s.y); for (let i = 0; i < 240; i++) { g.run(1 / 60, -60); assert.equal(g.rush.wakes.length, 0, id); } }
+  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  for (const n of ['uWake', 'uWakeAt']) { assert.match(read('shaders.js'), new RegExp(`uniform vec4 ${n}\\[4\\]`)); assert.match(read('snow.js'), new RegExp(`${n}: \\{ value: \\[0, 1, 2, 3\\]`)); assert.match(read('main.js'), new RegExp(`su\\.${n}\\.value\\[i\\]`)); }
+});
+test('the hunter stirs no snow', () => { const g = rig({ floor: 1285, seed: 4 }); toHunt(g); g.until(() => { assert.equal(g.rush.wakes.length, 0); return g.run.mode === 'hold'; }, 1500); });

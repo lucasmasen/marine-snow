@@ -22,6 +22,7 @@ export function createSnow(count = 30000, box = 11, seed = 7) {
       uCamPos: { value: new THREE.Vector3() }, uBox: { value: box }, uTime: W.uTime,
       uPx: W.uPx, uDensity: { value: 1 }, uFlow: { value: new THREE.Vector3() },
       uSpark: { value: 0 }, uExpose: W.uExpose, uStreak: { value: 0 },
+      uWake: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uWakeAt: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 1, 1)) },      // (rush.js)
       uHull: { value: new THREE.Vector4(0, 1e6, 0, 0) },      // set each frame from where the sub is
     },
     blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false,

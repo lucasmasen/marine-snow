@@ -181,6 +181,7 @@ export class Rush {
     this.halos = post ? new Halos(post) : null;
     this.kinds = {};             // id (and id+ for a second lot of the same, while the first is still going by) -> { id, d, mesh, items, live }
     this.due = []; this.t = 0; this.fresh = 0; this.yaw = 0; this.dark = false;
+    this.wakes = []; this.spare = Array.from({ length: 4 }, () => ({ at: new THREE.Vector4(), way: new THREE.Vector4() }));      // the bodies that the snow makes way for
     this.gusts = []; this.brushed = null;      // the water pushed by what has just swum by, and the last to be felt in the hand
     this.wash = null; this.rock = 0;      // the wake of a whale's tail, and how far over it has the sub (rad)
     this.sight = null; this.full = 0;      // what is in the window, and how settled it is there (0..1)
@@ -295,6 +296,7 @@ export class Rush {
     if (this.fresh > 0) { this.fresh--; for (const k of Object.values(this.kinds)) if (!k.live) { k.mesh.visible = this.fresh > 0; if (this.fresh > 0) { _m.makeTranslation(cam.x, cam.y + 3000, cam.z); k.mesh.setMatrixAt(0, _m); k.mesh.instanceMatrix.needsUpdate = true; } } }
     this.t += dt; this.sight = null; this.great = null; this.lights = 0;      // what is in the window, for the prompt: a giant by its name before a shoal
     if (this.halos) this.halos.begin();
+    this.wakes.length = 0;
     while (this.due.length && this.t >= this.due[0].at) { const e = this.due.shift(); this.send(e.id, slope, e.climb, e.hunt); }
     const up = Math.max(-RUSH.seen, Math.min(RUSH.seen, fall)) * dt, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), slow = Math.exp(-dt * 1.7);
     for (const k of Object.values(this.kinds)) {
@@ -349,6 +351,7 @@ export class Rush {
         _p.set(cam.x + f.x * cy - f.z * sy, cam.y + f.y, cam.z + f.x * sy + f.z * cy);
         _q.setFromEuler(_e.set(d.back ? -f.tilt : f.tilt, -(this.yaw + f.h) + (d.back ? Math.PI : 0), f.roll, 'YXZ'));
         // (one that has not lit yet is not there to be seen: with the lamps still going down it would be a black shape on the glass)
+        if (d.len > 1 && (d.form === 'escort' || d.form === 'giant') && !d.hang && !d.rope && !(f.path && f.path.hunt)) this.wake(f, d, _p, _q);      // (the hunter swings its whole length round at the window: the snow would jump with it)
         _m.compose(_p, _q, _s.setScalar(f.s)); k.mesh.setMatrixAt(i, own && f.woke === null ? _hid : _m);
         if (f.path && f.path.hunt && this.halos) this.glints(k, f, _m, dt);
         // (a rope's glow is a row of them along the part in the window, each as bright as the light in it there)
@@ -375,6 +378,13 @@ export class Rush {
     if (this.gusts.length && this.gusts[0].t > 4) this.gusts.shift();
     this.rock = this.calm ? 0 : roll + RUSH.lean * Math.tanh(lean / RUSH.lean);
     this.full += ((this.sight ? 1 : 0) - this.full) * Math.min(1, dt * 5);
+  }
+
+  // Up to four of the bodies near by are told to the snow (it is drawn about the window, and one far off has none round it).
+  wake(f, d, p, q) {
+    const out = Math.hypot(f.x, f.y, f.z) - d.len * 0.4, full = Math.max(0, Math.min(1, (9 - out) / 3)); if (!full || this.wakes.length > 3) return;
+    const w = this.spare[this.wakes.length]; this.wakes.push(w); _v.set(0, 0, -1).applyQuaternion(q);
+    w.at.set(p.x, p.y, p.z, d.len * (d.stout || 0.1) * f.s * full); w.way.set(_v.x, _v.y, _v.z, d.len * 0.36 * f.s);
   }
 
   // Something is on its way across the glass, and is nearest in `lead` seconds. k: how much water it moves, more the bigger

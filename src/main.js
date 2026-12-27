@@ -820,6 +820,7 @@ function tick(dt) {
   su.uFlow.value.copy(G.flow);
   su.uStreak.value = G.quick ? G.quick.streak : 0;
   _sp.copy(G.model.ball).applyMatrix4(G.model.root.matrixWorld);
+  for (let i = 0; i < 4; i++) { const w = rush && rush.wakes[i]; if (w) { su.uWake.value[i].copy(w.at); su.uWakeAt.value[i].copy(w.way); } else su.uWake.value[i].w = 0; }
   su.uHull.value.set(_sp.x, _sp.y, _sp.z, G.model.ballR);
   su.uDensity.value = 0.45 + 0.55 * Math.max(Math.max(0, 1 - depth / 120), Math.max(0, 1 - alt / 25));
   if (G.quick) su.uDensity.value = Math.max(su.uDensity.value, Math.min(1, 0.45 + G.quick.streak * (1 - 0.8 * (rush ? rush.full : 0))));      // a fall is seen by what goes past: animals, and where there are none the snow, thicker

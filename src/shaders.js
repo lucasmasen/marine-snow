@@ -407,6 +407,8 @@ uniform float uExpose;
 uniform float uStreak;   // 0..1: how fast the water is going by (the quick dive's falls)
 uniform vec3 uFlow;
 uniform vec4 uHull;      // the pressure sphere: its centre, and its radius
+uniform vec4 uWake[4];   // what is swimming by: its middle, and how thick it is (0: nothing there)
+uniform vec4 uWakeAt[4]; // the way it is going, and half its length
 varying vec3 vCol;
 varying float vViewZ;
 varying vec2 vSoft;      // how far out of focus the flake is, and how much of its own shape shows
@@ -417,6 +419,22 @@ void main() {
   vec3 drift = vec3(sin(uTime * 0.13 + w * 40.0) * 0.22, -uTime * 0.010 * (0.4 + w), cos(uTime * 0.11 + w * 31.0) * 0.22);
   vec3 p = aSeed.xyz * uBox + drift + uFlow;
   p = mod(p - uCamPos + uBox * 0.5, uBox) - uBox * 0.5 + uCamPos;
+  // An animal going through it: the water makes way round the body and closes again behind, the flakes that were in its
+  // way are carried round it, and those along its flanks are drawn after it.
+  vec3 pull = vec3(0.0);
+  for (int i = 0; i < 4; i++) {
+    float thick = uWake[i].w;
+    if (thick <= 0.0) continue;
+    vec3 way = uWakeAt[i].xyz, rel = p - uWake[i].xyz;
+    float l = dot(rel, way), h = uWakeAt[i].w;
+    vec3 q = rel - way * l;
+    float r = length(q) + 1e-4, past = max(l - h, 0.0) + max(-h - l, 0.0) * 0.45;      // (it lasts longer behind it than it reaches ahead)
+    float full = exp(-(past * past) / (thick * thick * 4.0)), near = r / thick;
+    p += q / r * (sqrt(r * r + thick * thick * 2.6 * exp(-near * near * 0.2)) - r) * full;
+    // (far from a big one the water is hardly stirred: if all of it leaned at once it would look like the window tipping)
+    float off = max(r - thick, 0.0);
+    pull += way * exp(-max(near * near * 0.035, off * off * 0.1)) * full;
+  }
   vec4 mv = viewMatrix * vec4(p, 1.0);
   float d = length(mv.xyz);
   // Most of it is specks a millimetre or two across. One flake in fifty is a real aggregate, a ragged
@@ -451,9 +469,13 @@ void main() {
   // along the streak, so a streak is dimmer than the speck it was.
   float run = uStreak * min(uPx * 0.11 / max(-mv.z, 0.35), 130.0);
   if (run > 0.5) {
-    float wide = drawPx / stretch, reach = drawPx + run;
+    float wide = drawPx / stretch, reach = drawPx + run * (1.0 + 1.6 * min(length(pull), 1.0));      // (and drawn out longer beside it)
     float k = smoothstep(0.5, 6.0, run);
-    along = normalize(mix(along, vec2(0.0, 1.0), k));
+    // up the glass, and bent to lie along whatever is swimming by (a streak has no front or back: the end of it that is up
+    // is taken; and a point's own picture is counted from its top down)
+    vec2 by = (viewMatrix * vec4(pull, 0.0)).xy * 2.6;
+    by = vec2(0.0, 1.0) + by * clamp(2.5 * by.y / (length(by) + 1e-4), -1.0, 1.0);      // (little by little, for one that turns through the level)
+    along = normalize(mix(along, normalize(vec2(by.x, -by.y)), k) + vec2(1e-4));
     energy *= pow(drawPx / reach, 0.5);      // (an eye follows a moving point a little: it keeps more than its share)
     stretch = reach / wide;
     drawPx = reach;
