@@ -167,6 +167,26 @@ export class Audio {
   }
   // an animal lights up close by: a small bell note, higher the nearer it is
   kindle(d = 3) { if (!this.live || this.ctx.currentTime < (this.nextChime || 0)) return; this.nextChime = this.ctx.currentTime + 0.14; const n = [0, 3, 5, 7, 10, 12, 15][Math.max(0, Math.min(6, Math.round(6 - d * 1.5)))]; this.tone(392 * Math.pow(2, n / 12), 1.1, 0.018, { wet: 0.9, attack: 0.04 }); }
+  // Something swims by close to the glass: the water it pushes, swelling till it is nearest (`lead` s from now), falling away
+  // behind it, and going from the one ear to the other with it. k: how big it is and how near, 0 .. 1; side: which side it
+  // comes from. The bigger it is the lower, and with more under it.
+  brush(k, side, lead = 0.45) {
+    if (!this.live) return;
+    const ctx = this.ctx, t = ctx.currentTime, end = lead + 0.35 + 0.5 * k, top = 1500 - 750 * k;
+    const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.9;
+    f.frequency.setValueAtTime(top * 0.35, t); f.frequency.exponentialRampToValueAtTime(top, t + lead); f.frequency.exponentialRampToValueAtTime(top * 0.22, t + end);
+    const g = ctx.createGain(), v = 0.2 + 0.22 * k;
+    g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(v, t + lead); g.gain.exponentialRampToValueAtTime(0.0008, t + end);
+    src.connect(f).connect(g);
+    let out = g;
+    if (ctx.createStereoPanner) { out = ctx.createStereoPanner(); out.pan.setValueAtTime(0.85 * side, t); out.pan.linearRampToValueAtTime(-0.85 * side, t + end); g.connect(out); }
+    out.connect(this.master); const w = ctx.createGain(); w.gain.value = 0.35; out.connect(w).connect(this.verb);
+    src.start(t, Math.random()); src.stop(t + end + 0.05);
+    if (k > 0.5) this.tone(110, 0.8, 0.13 * k, { to: 42, attack: 0.16, when: Math.max(0, lead - 0.12), wet: 0.3 });
+  }
+  // A shoal goes by: many small tails, a patter of them all across.
+  flurry() { for (let i = 0; i < 9; i++) this.burst(1500 + 1900 * Math.random(), 1.6, 0.18, 0.2 + 0.14 * Math.sin((i / 8) * Math.PI), { when: i * 0.11 + Math.random() * 0.06, wet: 0.5, attack: 0.04, to: 900 }); }
   // The sub falls in beside something huge: the rush of the water drops away.
   linger() { this.tone(92, 1.9, 0.2, { to: 58, attack: 0.25, wet: 0.7 }); this.burst(260, 0.7, 1.6, 0.12, { type: 'lowpass', to: 90, attack: 0.1, wet: 0.5 }); }
   swash() { this.burst(210, 0.6, 2.2, 0.3, { type: 'lowpass', to: 70, attack: 0.5, wet: 0.3 }); this.creak(); }      // water thrown by a tail, and the hull's answer

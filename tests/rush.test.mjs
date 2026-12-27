@@ -665,7 +665,7 @@ test('in the dark every touch lights it up; it is a picture once it is near; and
 test('it goes down past the window tail last, with the flukes seen flat and not as an edge; and a dive that has been ended is quiet', () => {
   for (const u of [0.8, 0.85, 0.9]) assert.ok(Math.abs(along(HUNT, u)[4]) < 0.5, `rolled ${along(HUNT, u)[4].toFixed(2)} at ${u}`);
   assert.ok(along(HUNT, 0.56)[4] > 1.2, 'though it shows its side, its jaw and its eye when the lamps come up');
-  const g = rig({ floor: 1285, seed: 4 }), { run, rush } = g; toHunt(g); let clicks = 0; rush.audio = { click() { clicks++; } };
+  const g = rig({ floor: 1285, seed: 4 }), { run, rush } = g; toHunt(g); let clicks = 0; rush.audio = { click() { clicks++; }, brush() { clicks++; } };
   g.until(() => clicks > 1); run.finish(); const n = clicks; for (let k = 0; k < 120; k++) rush.update(1 / 60, g.sub.y, 0, 0.8, 0.46);
   assert.equal(clicks, n);
 });
@@ -771,4 +771,45 @@ test('when the picture goes to the camera outside, whatever was passing the wind
     }
   }
   assert.ok(cuts === 16 && was > 2, `${cuts} cuts, ${was} with something passing`);
+});
+
+test('what swims by close is heard once, from the side it comes from, and rolls the sub a little: the bigger the more; never for a player who has asked for less motion', () => {
+  const by = (id, calm = false) => {
+    const g = sea({ ids: [id], calm }), heard = []; g.rush.audio = { brush: (k, side, lead) => heard.push({ k, side, lead, at: g.rush.t }), giant() {}, flurry() {}, kindle() {}, swash() {} };
+    g.rush.begin([{ id, u: 0 }], 3, 0, g.eye, g.s.y); g.run(1 / 60, -60);
+    const n = g.rush.kinds[id].items.length, from = g.rush.kinds[id].items.map((f) => (f.path ? f.path.side : Math.sign(f.x))); let most = 0, near = 9, when = 0;
+    for (let i = 0; i < 60 * 8; i++) { g.run(1 / 60, -60); most = Math.max(most, Math.abs(g.rush.rock)); const f = g.rush.kinds[id].items[0]; if (f.on && f.path && Math.hypot(f.x, f.y, f.z) < near) { near = Math.hypot(f.x, f.y, f.z); when = g.rush.t; } }
+    return { heard, n, from, most, when, end: Math.abs(g.rush.rock), left: g.rush.gusts.length };
+  };
+  const roll = {};
+  for (const id of ['sealion', 'whitesided', 'blueshark', 'risso', 'seal', 'cuvier', 'baird']) {
+    const r = by(id); roll[id] = r.most;
+    assert.ok(r.heard.length >= 1 && r.heard.length <= r.n, `${id}: ${r.heard.length} times for ${r.n}`);
+    for (const h of r.heard) { assert.ok(r.from.includes(h.side), `${id} from its own side`); assert.ok(h.k > 0.2 && h.k <= 1 && h.lead > 0 && h.lead < 0.7); }
+    if (r.when) assert.ok(Math.abs(r.heard[0].at + r.heard[0].lead - r.when) < 0.35, `${id} is loudest as it is nearest (${(r.heard[0].at + r.heard[0].lead - r.when).toFixed(2)} s off)`);
+    assert.ok(r.most > 0.012 && r.most <= RUSH.lean, `${id} rolls it ${r.most.toFixed(3)}`); assert.ok(r.end < 0.002 && !r.left, 'and it is level again');
+    const c = by(id, true); assert.equal(c.most, 0); assert.ok(c.heard.length >= 1, 'but it is heard');
+  }
+  assert.ok(roll.cuvier > roll.seal && roll.seal > roll.blueshark, JSON.stringify(roll));
+});
+test('the hunter is felt as it goes by the window, not while it is still far off', () => {
+  const g = rig({ floor: 1285, seed: 4 }), { rush, run } = g; toHunt(g); const at = []; rush.audio = { click() {}, brush: () => { const f = rush.kinds.sperm.items[0]; at.push(Math.hypot(f.x, f.y, f.z)); } };
+  g.until(() => run.mode === 'hold', 1500); assert.equal(at.length, 1); assert.ok(at[0] < 14, `${at[0].toFixed(1)} m off`);
+});
+test('a pod is felt in the hand as one or two taps, not a rattle', () => {
+  const buzz = []; const g = rig({ seed: 4 }); g.run.shake = (p) => buzz.push([g.run.t, p]); g.run.rush = g.rush;
+  for (let i = 0; i < 9; i++) { g.rush.brushed = { k: 0.6, t: 0 }; g.run.mode === 'hold' && g.run.next(); g.tick(); }
+  const n = buzz.filter(([, p]) => p === 14).length; assert.ok(n >= 1 && n <= 2, JSON.stringify(buzz));
+});
+
+test('what makes no rush of its own is left alone; a shoal patters once; and nothing is heard or felt after the cut to the camera outside, or once the dive is ended', () => {
+  const count = (id, { climb = false, mid = () => {} } = {}) => {
+    const g = sea({ ids: [id] }), n = { brush: 0, flurry: 0 }; g.rush.audio = { brush() { n.brush++; }, flurry() { n.flurry++; }, giant() {}, kindle() {}, swash() {} };
+    g.rush.begin([{ id, u: 0, climb }], 3, 0, g.eye, g.s.y); for (let i = 0; i < 360; i++) { if (i === 20) mid(g.rush); g.run(1 / 60, -60); } return n;
+  };
+  assert.equal(count('phantom').brush, 0); assert.equal(count('viperfish').brush, 0); assert.equal(count('blue', { climb: true }).brush, 0);
+  for (const id of ['hake', 'armhook', 'anchovy']) assert.equal(count(id).flurry, 1, id);
+  for (const mid of [(r) => r.leave(), (r) => { r.quiet = true; }]) { assert.equal(count('cuvier', { mid }).brush, 0); assert.equal(count('baird', { mid }).brush, 0); }
+  const g = sea({ ids: ['cuvier'] }); g.rush.begin([{ id: 'cuvier', u: 0 }], 3, 0, g.eye, g.s.y); for (let i = 0; i < 90 && !g.rush.gusts.length; i++) g.run(1 / 60, -60);
+  assert.ok(g.rush.gusts.length); g.rush.leave(); for (let i = 0; i < 120; i++) { g.run(1 / 60, -60); assert.equal(g.rush.rock, 0); } assert.equal(g.rush.brushed, null);
 });

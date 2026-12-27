@@ -453,7 +453,7 @@ export class Drop {
     // each new kind on this dive rings one step higher up a five-note scale
     const step = [0, 2, 4, 7, 9][(this.taken.size - 1) % 5] + 12 * Math.min(1, Math.floor((this.taken.size - 1) / 5));
     if (this.audio && first) this.audio.snap(step, fresh);
-    this.shake(fresh ? [14, 40, 22] : 14);
+    this.shake(fresh ? [14, 40, 22] : 14); this.buzzed = this.t;
     if (this.ui) {
       const sp = SPECIES[hit.id];
       this.ui.card({ thumb, title: sp.name, latin: sp.latin, fact: sp.fact, fresh, passing, note: this.ownLight || hit.own ? 'Taken by its own light' : '', logged: Object.keys(this.book.species).length, of: Object.keys(SPECIES).length });
@@ -488,6 +488,7 @@ export class Drop {
     const dark = (this.pending('glow') && !(this.rush && this.mode === 'fall' && this.move && !this.night)) || (this.stop && this.stop.kind === 'glow' && this.mode === 'hold');
     const dim = this.stalked || (this.mode === 'fall' && this.move && (this.move.whale || this.night) && this.move.t < this.move.T * DROP.whaleLamps);
     // (each click is shown where it comes from as well as heard: most phones are played with the sound off)
+    const b = this.rush && this.rush.brushed; if (b && b !== this.felt) { if (this.mode === 'fall' && !(this.t - this.buzzed < 0.4)) { this.buzzed = this.t; this.shake(Math.round(6 + 14 * b.k)); } this.felt = b; }
     const h = this.rush && this.rush.heard; if (h && h !== this.told && this.mode === 'fall') { this.told = h; this.shake(Math.round(4 + 14 * h.near)); if (this.ui && this.stalked) { this.rush.at(h.f, _b, 6).project(this.camera); this.ui.heard(_b.x, _b.y, h.near); } }
     const want = d > DROP.lampsBelow && !dark && !dim;
     if (want !== this.lampsWere) { this.lampsWere = want; s.lights = want ? 2 : 0; this.reveal = want && !!this.move && !!this.move.hunt; if (this.reveal && this.ui) this.ui.hush(); if (this.audio) this.audio.switch(); }

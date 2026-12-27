@@ -18,8 +18,12 @@ export const RUSH = {
   calmShare: 0.3,         // the share of a shoal shown to a player who has asked for less motion
   top: 5,                 // m: a kind whose band begins this near the surface is met from the surface down
   calmReach: 0.29,        // and for a player who has asked for less motion, who is shown fewer of them
+  comes: 0.8,             // s into its crossing: one that keeps pace with the sub begins to be heard
+  nearest: 1.31,          // s: and is nearest the glass
   reach: 0.17,            // how near a tap has to come, in half-heights of the window
   rock: 0.11,             // rad: how far the wake of a whale's tail rolls the sub, at the first swing
+  brush: 0.05,            // rad: how far one that swims by close rolls the sub, for one as big as a beaked whale
+  lean: 0.075,            // and the most that a whole pod can
   part: 5,                // m: how far out the way is cleared before the sub stops at an animal
   burst: 3.2,             // m: how far round a tap the fish take fright
   lure: [0.65, 0.3],      // how often the anglerfish is there in a dark fall that could have it: till it has been met, and after
@@ -177,6 +181,7 @@ export class Rush {
     this.halos = post ? new Halos(post) : null;
     this.kinds = {};             // id (and id+ for a second lot of the same, while the first is still going by) -> { id, d, mesh, items, live }
     this.due = []; this.t = 0; this.fresh = 0; this.yaw = 0; this.dark = false;
+    this.gusts = []; this.brushed = null;      // the water pushed by what has just swum by, and the last to be felt in the hand
     this.wash = null; this.rock = 0;      // the wake of a whale's tail, and how far over it has the sub (rad)
     this.sight = null; this.full = 0;      // what is in the window, and how settled it is there (0..1)
     this.o = new THREE.Vector3(); this.eye = 0;      // the middle of the water they pass in: the pilot's eyes, as the fall began
@@ -207,10 +212,10 @@ export class Rush {
   // A fall begins: what will pass in it.
   // (what was shining in the fall before is left where it is, to go dark there: the lamps may be on by now)
   // The picture goes to the camera outside: whatever was still passing the pilot's window is not in that one.
-  leave() { for (const k of Object.values(this.kinds)) for (const f of k.items) if (f.on && f.path && k.d.form === 'escort') f.path.t = 99; }
+  leave() { for (const k of Object.values(this.kinds)) for (const f of k.items) if (f.on && f.path && k.d.form === 'escort') f.path.t = 99; this.gusts.length = 0; this.brushed = null; this.shut = true; }
 
   begin(list, T, yaw, eye, subY, dark = false) {
-    this.T = T; this.dark = dark; this.few = list.filter((e) => e.as || PASSERS[e.id].form === 'light').length <= 2;
+    this.shut = false; this.T = T; this.dark = dark; this.few = list.filter((e) => e.as || PASSERS[e.id].form === 'light').length <= 2;
     this.due = list.map((e) => ({ id: e.as || e.id, at: e.u * T, climb: e.climb, hunt: e.hunt })); this.t = 0; this.heard = null;
     for (const k of Object.values(this.kinds)) if (k.d.spin) for (const f of k.items) if (f.on) f.left = true;
     this.settle(yaw, eye, subY);
@@ -248,12 +253,12 @@ export class Rush {
         f.y = sill - 0.3 - u * d.long + (d.form === 'pack' ? (r() - 0.5) * 2 : 0);
       }
       f.h = h0 + (r() - 0.5) * (d.form === 'giant' ? 0 : 0.3); f.tilt = d.hang ? Math.PI / 2 : d.form === 'giant' ? 0.1 : (r() - 0.35) * 0.4; f.roll = d.form === 'giant' ? side * -0.14 : 0;
-      f.bx = f.by = f.bz = 0; f.on = true; f.path = null; unlit(f);
+      f.bx = f.by = f.bz = 0; f.on = true; f.path = null; f.felt = false; f.was = 99; unlit(f);
       if (climb) { const up = 1.17; f.tilt = up; f.v = 2.2; f.z = -11; f.x = -side * 2.2; f.y = -11 * slope - Math.sin(up) * d.len * 0.5; f.roll = -side * 0.5; }
       if (hunt) { f.path = { hunt: true, t: 0, T: this.T * 0.98 - this.t, side, next: 0.12 }; f.s = 1; f.y = -99; }
       if (d.form === 'escort') { f.path = { t: -i * (d.gap || 0), side: d.cross && i % 2 ? -side : side, low: d.cross ? i * 0.2 : [0, 0.22, -0.12, 0.12][i % 4], out: i * (d.cross ? 1.5 : 0.9) }; f.y = -99; }      // (each further out than the last: they pass, and not through one another)
     });
-    k.climb = climb; k.live = k.items.length; k.mesh.visible = true;
+    k.climb = climb; k.unheard = true; k.live = k.items.length; k.mesh.visible = true;
     if (this.audio && d.form === 'giant' && !hunt) this.audio.giant(id);
   }
 
@@ -334,6 +339,10 @@ export class Rush {
           own.setX(i, f.lit + f.flare * 1.4);
         }
         if (k.climb && !this.wash && f.y > Math.sin(f.tilt) * d.len * 0.5) { this.wash = { t: 0, side: Math.sign(f.x) || 1 }; if (this.audio) this.audio.swash(); }      // its tail goes by the window
+        // the push of the water it brings with it: heard as it comes, felt as it goes by
+        if (f.path && !f.path.hunt && !d.level && !f.path.felt && f.path.t > RUSH.comes && this.shows(f, d)) { f.path.felt = true; this.push(Math.min(1, Math.pow(d.len / 6, 0.6) * 3.26 / (3.26 + f.path.out)), f.path.side, RUSH.nearest - f.path.t); }
+        else if (d.form === 'giant' && !d.hang && !k.climb && !f.felt) { const q = Math.hypot(f.x, f.y, f.z); if (q > f.was && q < 18 && this.shows(f, d)) { f.felt = true; this.push(Math.min(1.5, 11 / q), (f.path ? 0.3 : 1) * (-Math.sign(Math.sin(f.h)) || 1), 0.25); } f.was = q; }      // (a giant is felt as its middle goes by)
+        else if ((d.form === 'river' || d.form === 'pack') && k.unheard && f.z > -3.4 && this.shows(f, d)) { k.unheard = false; if (this.audio && !this.quiet && !this.shut) this.audio.flurry(); }
         if (d.form === 'giant' && this.shows(f, d) && !(this.great && Math.hypot(this.great.x, this.great.z) < Math.hypot(f.x, f.z))) this.great = f;
         if (own && this.shows(f, d)) this.lights++;
         else if (!(this.sight && this.sight !== 'them') && this.shows(f, d)) this.sight = d.call || 'them';
@@ -359,8 +368,21 @@ export class Rush {
     }
     if (this.halos) this.halos.end();
     // rolled over by the water the tail threw, and back, and still again in a few seconds
-    if (this.wash) { const w = this.wash; w.t += dt; this.rock = this.calm ? 0 : RUSH.rock * w.side * Math.sin(w.t * 2.6) * Math.exp(-w.t * 0.75); if (w.t > 7) { this.wash = null; this.rock = 0; } }
+    let roll = 0;
+    if (this.wash) { const w = this.wash; w.t += dt; roll = RUSH.rock * w.side * Math.sin(w.t * 2.6) * Math.exp(-w.t * 0.75); if (w.t > 7) this.wash = null; }
+    let lean = 0;
+    for (const g of this.gusts) { g.t += dt; if (this.t > this.T * 0.84) g.a *= Math.exp(-dt * 5); if (g.t > 0) { lean += RUSH.brush * g.a * g.k * g.side * Math.sin(g.t * 3.6) * Math.exp(-g.t * 1.5) * 1.75; if (!g.told) { g.told = true; this.brushed = g; } } }
+    if (this.gusts.length && this.gusts[0].t > 4) this.gusts.shift();
+    this.rock = this.calm ? 0 : roll + RUSH.lean * Math.tanh(lean / RUSH.lean);
     this.full += ((this.sight ? 1 : 0) - this.full) * Math.min(1, dt * 5);
+  }
+
+  // Something is on its way across the glass, and is nearest in `lead` seconds. k: how much water it moves, more the bigger
+  // it is and the nearer it comes (1: a beaked whale at arm's length). side: which side it comes from.
+  push(k, side, lead) {
+    if (this.shut) return;
+    this.gusts.push({ t: -lead, k, side, told: false, a: 1 });
+    if (this.audio && !this.quiet) this.audio.brush(Math.min(1, k), side, Math.max(0.12, lead));
   }
 
   // Is any of it inside the window? A long body is asked about all along it.

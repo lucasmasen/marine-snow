@@ -113,6 +113,9 @@ Drag the mouse to look around.
 - The elephant seal and the Cuvier's beaked whales that dive alongside the sub do dive that deep, but not with a sub, and
   not that fast: both go down at about 1.5 m a second. The dive the whale's depth comes from was off southern California;
   in Monterey Bay the whale is a rare sight.
+- The rush of water as an animal swims by, the patter of a shoal, and the roll a passing animal gives the sub are the
+  game's own, and far stronger than a real sub of several tonnes would hear or feel. Asking your device for less motion
+  turns the roll off.
 - With the lamps out there are far more animals, and far closer, than a sub would meet, and they light one after another
   for the eye. In the dives this is drawn from, most of the light was glowing clouds let go by animals nobody could name.
 - The sperm whale that comes clicking out of the dark is staged. Sperm whales are heard off Monterey in every month
