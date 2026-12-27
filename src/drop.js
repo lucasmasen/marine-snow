@@ -14,6 +14,7 @@ import { SITES } from './sites.js';
 import { MIDWATER, LAMPFISH_LAYER } from './life.js';
 import { ease } from './ease.js';
 import { planRush, whaleFall, visitorAt, PASSERS, RUSH } from './rush.js';
+import { LOOM, planLooms } from './loom.js';
 import { Startle, chooseLooks } from './startle.js';
 import { FLASH, flashFires } from './camera.js';
 
@@ -252,6 +253,9 @@ export class Drop {
     this.startle = new Startle({ life, targets, seabed, silt, groundAt, rand, calm });
     // and what comes by as it leaves the seabed again
     this.visitor = rush ? visitorAt(site.id) : null;
+    // and what the flash brings at some of the stops on the way down (loom.js)
+    this.looms = rush ? planLooms({ stops: this.stops, falls: this.falls, passing: this.passing, seen: book.species, visitor: this.visitor, calm, rand }) : {};
+    this.brings = null;
     // (with nothing down there to see by its own light, the lamps go out only near the end of the fall)
     this.falls.forEach((f, k) => { if (f.dark && !this.passing[k].some((e) => e.as || PASSERS[e.id].spin)) f.darkAt = DROP.lampsOut; });
     this.i = -1; this.mode = 'hold'; this.move = null; this.queued = false;
@@ -283,7 +287,7 @@ export class Drop {
     if (this.move && this.move.home) { if (this.move.t > DROP.homeAfter) this.finish(); return false; }
     if (this.mode !== 'hold') { if (!(this.move && this.move.opening)) this.queued = true; return false; }
     if (this.i >= this.stops.length - 1) { if (!this.rise()) this.finish(); return true; }
-    const s = this.sub, to = this.stops[this.i + 1];
+    const s = this.sub, to = this.stops[this.i + 1]; this.brings = null;
     if (this.i < 0) phys.ventBallast(s);
     this.release();
     const opening = this.auto && this.i < 0;      // whether it went under by itself or a thumb hurried it
@@ -375,6 +379,7 @@ export class Drop {
     // at the surface there is nothing to photograph: a touch there is taken to mean "go" (it used to fire the
     // camera at empty water and answer "Nothing in the frame")
     if (this.i < 0) { this.next(); return false; }
+    if (this.looming) { const hit = this.loomAt(nx, ny); if (hit) return this.catch(hit); }
     const st = this.stop;
     if (st && st.kind === 'glow' && this.hero && this.hero.sw) {
       // touched, it lights up; and the camera, with nothing else to see by, opens on that light
@@ -389,6 +394,10 @@ export class Drop {
     }
     return true;
   }
+
+  // the one going by at a stop, if it is under the thumb
+  // (what is out of the light by then is not taken: Rush.litOf)
+  loomAt(nx, ny) { const hit = this.rush.catchAt(nx, ny, this.camera, (id) => !this.taken.has(id)); return hit && hit.f.path && hit.f.path.by ? hit : null; }
 
   // A tap in a fall: whatever is going past under the thumb. The flash scatters a shoal every time; the picture is
   // taken the first time a kind is caught on this dive. Nothing there costs nothing.
@@ -408,7 +417,7 @@ export class Drop {
   // And the last of the way down to it, already seen by the camera outside: they are coming by.
   get landing() { return this.mode === 'fall' && this.cam === 'still' && !!this.move && this.move.to.kind === 'floor'; }
   // Is the first of them asked for on the glass? (That is said before what else there is to do here.)
-  get calling() { return !!this.parade && this.wide && this.parade.sent < 2 && !!this.lure; }
+  get calling() { return ((!!this.parade && this.wide && this.parade.sent < 2) || !!this.looming) && !!this.lure; }
   // The one of those swimming past that was under the thumb as it came down, or is now.
   touching(nx, ny) {
     if (!this.parade || !(this.wide || this.landing)) return null;
@@ -452,7 +461,7 @@ export class Drop {
   get canStay() { return !!this.rush && this.mode === 'fall' && !this.queued && !this.stalked && !this.night && !this.blind; }
 
   catch(hit, stayed = false) {
-    if (this.mode !== 'fall' || !hit.f.on) return false;      // (the sub got there first)
+    if (!(this.mode === 'fall' || (hit.f.path && hit.f.path.by)) || !hit.f.on) return false;      // (the sub got there first)
     this.shake(10);
     // (one taken from beside it is a better picture than one snatched as it went, if its head is in it)
     if (stayed) { if (this.taken.has(hit.id) && !(hit.along > 0)) return false; this.snapped = hit; this.shotAt = hit.d; this.shotDark = false; return true; }
@@ -480,6 +489,7 @@ export class Drop {
   // and not after the first few falls (it has been read by then).
   get lure() {
     if (this.beside) return 'let go to take its picture';
+    if (this.looming) { const by = this.rush.showing, id = by && this.rush.idOf(by); return by && !this.taken.has(id) && !this.book.species[id] ? `tap the ${PASSERS[id].call}` : ''; }
     if ((this.wide || this.landing) && this.parade) { const id = this.parade.d.id; return !this.taken.has(id) && !this.book.species[id] && this.parade.shows(this.camera) ? `tap the ${this.parade.d.call}` : ''; }
     if (this.move && this.move.home) {
       const m = this.move, d = PASSERS[this.visitor]; if (!m.near || this.mode !== 'fall') return '';
@@ -548,6 +558,8 @@ export class Drop {
     const step = [0, 2, 4, 7, 9][(this.taken.size - 1) % 5] + 12 * Math.min(1, Math.floor((this.taken.size - 1) / 5));
     if (this.audio && first) this.audio.snap(step, fresh);
     this.shake(fresh ? [14, 40, 22] : 14); this.buzzed = this.t;
+    // the light of it has been seen by something out there
+    if (!passing && this.mode === 'hold' && this.stop && this.looms[this.i] && this.stop.id === hit.id) { this.brings = { id: this.looms[this.i], in: LOOM.after }; delete this.looms[this.i]; }
     // and what the flash went off in front of, if it is one that can, goes
     const at = !passing && this.mode === 'hold' && this.stop && this.stop.kind === 'close' && this.stop.id === hit.id ? this.stop.subject : null;
     if (at && !at.bolt) { at.bolt = this.startle.begin(at.own, at.id, this.camera.position); if (at.bolt && this.audio) this.audio.fright(at.bolt.f.way); }
@@ -587,7 +599,7 @@ export class Drop {
     const dark = (this.pending('glow') && !(this.rush && this.mode === 'fall' && this.move && !this.night)) || (this.stop && this.stop.kind === 'glow' && this.mode === 'hold');
     const dim = this.stalked || (this.mode === 'fall' && this.move && (this.move.whale || this.night) && this.move.t < this.move.T * DROP.whaleLamps);
     // (each click is shown where it comes from as well as heard: most phones are played with the sound off)
-    const b = this.rush && this.rush.brushed; if (b && b !== this.felt) { if (this.mode === 'fall' && !(this.t - this.buzzed < 0.4)) { this.buzzed = this.t; this.shake(Math.round(6 + 14 * b.k)); } this.felt = b; }
+    const b = this.rush && this.rush.brushed; if (b && b !== this.felt) { if ((this.mode === 'fall' || this.looming) && !(this.t - this.buzzed < 0.4)) { this.buzzed = this.t; this.shake(Math.round(6 + 14 * b.k)); } this.felt = b; }
     const h = this.rush && this.rush.heard; if (h && h !== this.told && this.mode === 'fall') { this.told = h; this.shake(Math.round(4 + 14 * h.near)); if (this.ui && this.stalked) { this.rush.at(h.f, _b, 6).project(this.camera); this.ui.heard(_b.x, _b.y, h.near); } }
     const want = d > DROP.lampsBelow && !dark && !dim;
     if (want !== this.lampsWere) { this.lampsWere = want; s.lights = want ? 2 : 0; this.reveal = want && !!this.move && !!this.move.hunt; if (this.reveal && this.ui) this.ui.hush(); if (this.audio) this.audio.switch(); }
@@ -607,6 +619,7 @@ export class Drop {
       this.dip = c.t < CUT.out ? c.t / CUT.out : Math.max(0, 1 - (c.t - CUT.out) / CUT.back);
       if (c.t > CUT.out + CUT.back) { this.cut = null; this.dip = 0; }
     }
+    if (this.brings && (this.brings.in -= dt) <= 0) this.bring();
     this.startle.step(dt);
     if (this.parade) this.march(dt);
     this.gaze(dt);
@@ -621,6 +634,16 @@ export class Drop {
     if (this.hero && this.hero.settle) this.hero.settle(this);
     if (this.ui) this.ui.frame(this, dt);
   }
+
+  // It comes: round behind the animal the sub is stopped at, if there is open water for it all the way.
+  bring() {
+    const { id } = this.brings, h = this.hero; this.brings = null;
+    if (this.mode !== 'hold' || !h) return;
+    const f = this.rush.come(id, h.at(_a).distanceTo(this.camera.position), Math.tan(((this.base || this.camera.fov) * Math.PI) / 360), this.camera, (x, y, z) => this.seabed.height(x, z) > y);
+    if (f) this.shake([10, 90, 10]);
+  }
+  // The one that is going by at this stop, if one is.
+  get looming() { return this.rush && this.mode === 'hold' ? this.rush.rounding : null; }
 
   // Those that swim past the wide look at the seabed: sent for as the sub comes down to it, and gone when it moves on.
   march(dt) {
@@ -705,6 +728,7 @@ export class Drop {
     const c = this.cut;
     if (c && c.move && c.move === this.move && !c.done) return this.camera.fov;
     if (!h || !h.span || (this.mode !== 'hold' && !(this.move && this.move.framed))) return base;
+    if (this.looming) return base;      // (drawn back for what has come up behind it)
     const span = typeof h.span === 'function' ? h.span(this.camera.position) : h.span;
     // (the outside camera has the long lens; the pilot's own eyes, at the window, close no further than `tight`.
     // Nor does the lens for a player who has asked for less motion: no further for them than it ever did.)

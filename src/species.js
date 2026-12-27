@@ -62,17 +62,17 @@ export const SPECIES = {
     fact: 'Red pigment, stiff tentacles, and a bright blue flash. It avoids sunlight.' },
   anchovy: { name: 'Northern anchovy', latin: 'Engraulis mordax', home: 'near the surface', band: [2, 200], passes: true,
     fact: 'If nobody fished, 45 to 55 percent of them would still die of natural causes each year.' },
-  sealion: { name: 'California sea lion', latin: 'Zalophus californianus', home: 'near the surface', band: [2, 74], passes: true,
+  sealion: { name: 'California sea lion', latin: 'Zalophus californianus', home: 'near the surface', band: [2, 74], passes: true, stops: true,
     fact: 'It swims by beating its front flippers like wings, and can dive to about 274 m.' },
-  whitesided: { name: 'Pacific white-sided dolphin', latin: 'Lagenorhynchus obliquidens', home: 'surface to more than 100 m', band: [2, 100], passes: true,
+  whitesided: { name: 'Pacific white-sided dolphin', latin: 'Lagenorhynchus obliquidens', home: 'surface to more than 100 m', band: [2, 100], passes: true, stops: true,
     fact: 'Off Canada, killer whales have been seen following them down to hunt salmon, and the dolphins ate the scraps.' },
-  blueshark: { name: 'Blue shark', latin: 'Prionace glauca', home: 'surface to 350 m', band: [2, 350], passes: true,
+  blueshark: { name: 'Blue shark', latin: 'Prionace glauca', home: 'surface to 350 m', band: [2, 350], passes: true, stops: true,
     fact: 'It gives birth to live young, usually about 30 at a time, and as many as 135 have been counted.' },
-  risso: { name: 'Risso\'s dolphin', latin: 'Grampus griseus', home: 'surface to 656 m', band: [200, 500], passes: true,
+  risso: { name: 'Risso\'s dolphin', latin: 'Grampus griseus', home: 'surface to 656 m', band: [200, 500], passes: true, stops: true,
     fact: 'Its skin fades from dark to almost white as it ages, and it is covered in scars, many from other dolphins\' teeth.' },
-  seal: { name: 'Northern elephant seal', latin: 'Mirounga angustirostris', home: 'surface to 1,735 m', band: [450, 1500], passes: ['clamfield', 'container', 'whalefall'],
+  seal: { name: 'Northern elephant seal', latin: 'Mirounga angustirostris', home: 'surface to 1,735 m', band: [450, 1500], passes: ['clamfield', 'container', 'whalefall'], stops: true,
     fact: 'It sleeps as it sinks. In naps of under 20 minutes it rolls upside down and drifts down like a falling leaf.' },
-  cuvier: { name: 'Cuvier\'s beaked whale', latin: 'Ziphius cavirostris', home: 'surface to 2,992 m', band: [900, 2990], passes: ['container', 'whalefall'],
+  cuvier: { name: 'Cuvier\'s beaked whale', latin: 'Ziphius cavirostris', home: 'surface to 2,992 m', band: [900, 2990], passes: ['container', 'whalefall'], stops: true,
     fact: 'One off southern California dived to 2,992 m. Another, off North Carolina, held its breath for 3 hours 42 minutes.' },
   sixgill: { name: 'Bluntnose sixgill shark', latin: 'Hexanchus griseus', home: 'surface to 2,000 m', band: [380, 520], passes: ['wall'], leaving: true,
     fact: 'Most sharks have five gill slits on each side. It has six. It hunts at night, and also eats dead seals and whales. Up to 4.8 m.' },
@@ -90,11 +90,11 @@ export const SPECIES = {
     fact: 'A mother carries her eggs in her arms for about nine months, and does not eat while she does.' },
   blue: { name: 'Blue whale', latin: 'Balaenoptera musculus', home: 'near the surface', band: [2, 200], passes: true,
     fact: 'The largest animal on the planet. It lives mainly on krill, tiny animals like shrimps.' },
-  baird: { name: 'Baird\'s beaked whale', latin: 'Berardius bairdii', home: '760 to 1,220 m', band: [760, 1220], passes: ['clamfield', 'container', 'whalefall'],
+  baird: { name: 'Baird\'s beaked whale', latin: 'Berardius bairdii', home: '760 to 1,220 m', band: [760, 1220], passes: ['clamfield', 'container', 'whalefall'], stops: true,
     fact: 'One tagged off southern California stayed down for 81.7 minutes on a single feeding dive.' },
   phantom: { name: 'Giant phantom jelly', latin: 'Stygiomedusa gigantea', home: 'surface to 6,700 m', band: [1000, 3300], passes: ['container', 'whalefall'],
     fact: 'Four ribbon arms that can grow to more than 10 m long. MBARI\'s robots have seen it only nine times.' },
-  sperm: { name: 'Sperm whale', latin: 'Physeter macrocephalus', home: '300 to 800 m', band: [300, 800], passes: ['clamfield', 'container', 'whalefall'],
+  sperm: { name: 'Sperm whale', latin: 'Physeter macrocephalus', home: '300 to 800 m', band: [300, 800], passes: true, stops: true,
     fact: 'The loudest animal on Earth. It clicks and listens for the echo to find squid in the dark. In 2015, in the Gulf of Mexico, one circled a robot sub 598 m down.' },
   gossamer: { name: 'Gossamer worm', latin: 'Tomopteris', home: 'surface to 3,700 m', band: [500, 3700], passes: ['clamfield', 'container', 'whalefall'],
     fact: 'Most glowing sea animals make blue light. Most of those tested from Monterey Bay glow yellow, from the tips of their paddles.' },
@@ -140,7 +140,7 @@ export function whereToLook(id) {
   if (sp.passes) {
     const on = SITES.filter((s) => sp.passes === true || sp.passes.includes(s.id));
     if (sp.landing) return `over the seabed, ${sp.home}. It swims past as the sub comes down, on the quick dives to ${listed(on.map(called))}.`;
-    return `in open water, ${sp.home}${(/^surface /.test(sp.home) ? lo >= 100 : lo >= 100 + parseInt(sp.home.replace(/,/g, ''), 10)) ? ` (in this game, below ${lo.toLocaleString('en-US')} m)` : ''}. ${sp.leaving ? 'It comes by as the sub leaves the seabed, on' : 'It goes past the window as the sub falls, on'} ${on.length === SITES.length ? 'any quick dive' : `the quick dive${on.length > 1 ? 's' : ''} to ${listed(on.map(called))}`}.`;
+    return `in open water, ${sp.home}${(/^surface /.test(sp.home) ? lo >= 100 : lo >= 100 + parseInt(sp.home.replace(/,/g, ''), 10)) ? ` (in this game, below ${lo.toLocaleString('en-US')} m)` : ''}. ${sp.leaving ? 'It comes by as the sub leaves the seabed, on' : sp.stops ? 'It goes past in a fall, or at a stop after a photo, on' : 'It goes past the window as the sub falls, on'} ${on.length === SITES.length ? 'any quick dive' : `the quick dive${on.length > 1 ? 's' : ''} to ${listed(on.map(called))}`}.`;
   }
   const among = SITES.filter((s) => s.targetDepth >= lo && s.targetDepth <= hi), below = SITES.filter((s) => s.targetDepth > hi);
   let go;

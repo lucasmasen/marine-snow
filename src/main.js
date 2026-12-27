@@ -356,7 +356,7 @@ async function startDive(site, opts = {}) {
   // on the quick dive every one it will stop at, so no fall waits on a shape being made; on the long dive the
   // first kind that lives where it begins
   G.life.ready(G.quick ? G.quick.stops.filter((st) => st.kind === 'swim' || st.kind === 'glow').map((st) => st.id) : G.life.mix(Math.max(3, phys.depthOf(s))).slice(0, 1).map((m) => m[0]));
-  if (rush) rush.ready([...new Set(G.quick.passing.flat().map((e) => e.as || e.id).concat(G.quick.visitor || []))]);
+  if (rush) rush.ready([...new Set(G.quick.passing.flat().map((e) => e.as || e.id).concat(G.quick.visitor || [], Object.values(G.quick.looms)))]);
   if (chart) chart.hide();
   hud.show(!quick);
   quickUi.show(quick);

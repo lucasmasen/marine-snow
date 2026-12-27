@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.js';
 import { HUNT, VISIT, visitorAt, along, PASSERS, RUSH, Rush, planRush, passerMaterial, whaleFall, stay } from '../src/rush.js';
+import { planLooms } from '../src/loom.js';
 import { album, Drop, DROP, FRAME, planDrop, fallsOf, fallTime, ease } from '../src/drop.js';
 import { SPECIES, whereToLook } from '../src/species.js';
 import { LAMPFISH_LAYER } from '../src/life.js';
@@ -19,7 +20,7 @@ const SLOPE = Math.tan((75 * Math.PI) / 360);
 function dive(site, seed) {
   const rand = dice(seed), stops = planDrop({ floor: site.targetDepth, rand });
   stops.push({ kind: 'floor', id: 'floor', depth: Math.round(site.targetDepth - SUB.skid - DROP.hover) });
-  return { falls: fallsOf(stops), rand };
+  return { stops, falls: fallsOf(stops), rand };
 }
 const DIVES = SITES.flatMap((site) => Array.from({ length: 150 }, (_, k) => ({ site, ...dive(site, k * 31 + 7) })));
 
@@ -30,7 +31,7 @@ test('everything that goes past is in the logbook, at the depths printed for it,
     if (id === 'lampfish') { assert.ok(!sp.passes); assert.deepEqual([lo, hi], LAMPFISH_LAYER); continue; }
     if (PASSERS[id].form === 'light') { assert.ok(!sp.passes, `${id} is met on both dives`); assert.deepEqual(sp.band, [lo, hi]); continue; }
     assert.ok(sp.passes); assert.deepEqual(sp.band, [lo, hi], `${id}: one band, in two places`);
-    assert.match(whereToLook(id), PASSERS[id].last ? /It comes by as the sub leaves the seabed, on / : /It goes past the window as the sub falls, on /);
+    assert.match(whereToLook(id), PASSERS[id].last ? /It comes by as the sub leaves the seabed, on / : SPECIES[id].stops ? /It goes past in a fall, or at a stop after a photo, on / : /It goes past the window as the sub falls, on /);
     assert.ok(!/bottom|on the way down/i.test(whereToLook(id)), `${id}: nobody is sent to look for it on the full dive`);
   }
   assert.deepEqual(Object.keys(SPECIES).filter((id) => SPECIES[id].passes && !SPECIES[id].landing).sort(), IDS.filter((id) => id !== 'lampfish' && PASSERS[id].form !== 'light').sort());
@@ -60,7 +61,7 @@ test('no fall is empty, every dive opens on a whale and a school, and giants are
   for (const site of SITES) {
     let giants = 0, falls = 0, nights = 0;
     for (const d of DIVES.filter((x) => x.site === site)) {
-      const plan = planRush(d);
+      const plan = planRush(d), brought = planLooms({ stops: d.stops, falls: d.falls, passing: plan, visitor: visitorAt(site.id), rand: dice(owned + 3) });
       const climbs = whaleFall(1, d.falls[1].from, d.falls[1].to); owned += climbs;
       if (climbs) { assert.equal(plan[0].length, 2, 'the first fall'); assert.equal(plan[0][0].id, 'anchovy'); assert.ok(['sealion', 'whitesided', 'blueshark'].includes(plan[0][1].id), 'one that keeps pace with the sub'); }
       else assert.deepEqual(plan[0].map((e) => e.id).sort(), ['anchovy', 'blue'], 'the first fall');
@@ -79,6 +80,7 @@ test('no fall is empty, every dive opens on a whale and a school, and giants are
         assert.ok(big.length <= 1);
         if (big.length) { assert.ok(k - last >= 2, 'a fall between two giants'); last = k; giants++; }
         for (const e of list) { const m = met[e.id] ||= {}; m[site.id] = (m[site.id] || 0) + 1; }
+        const come = brought[k]; if (come && !plan.flat().some((e) => e.id === come)) { const m = met[come] ||= {}; m[site.id] = (m[site.id] || 0) + 1; }
         falls++;
       });
       assert.ok(plan.flat().filter((e) => e.id === 'phantom').length <= 1, 'the rarest of them once in a dive');

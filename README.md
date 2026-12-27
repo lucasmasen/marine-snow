@@ -16,7 +16,9 @@ There are no enemies and no timer. The point is to be there.
 ## Two ways to dive
 
 **The quick dive** is about two minutes and needs one thumb. It goes under by itself and stops at the first animal;
-tap and the camera takes its picture, which goes into your logbook. Swipe up and the sub falls to the next one.
+tap and the camera takes its picture, which goes into your logbook. At some of the stops the flash brings something:
+a whale, a seal, a shark or dolphins swim round behind the animal, and a tap on one is its picture too. Swipe up and
+the sub falls to the next one.
 Things go past on the way down, shoals, squid, whales: tap one as it goes and you have its picture too. When it is a
 giant, hold your thumb down: for two seconds the sub falls beside it instead of past it, and lifting your thumb
 takes the picture. (If your device is set to reduce motion, it waits at the surface for a swipe or a tap instead.)
@@ -122,6 +124,10 @@ Drag the mouse to look around.
   within the depths printed for them. The sharks are drawn at 4.5 m and 4.2 m, near the largest on record (4.8 m and
   4.65 m); the three sleeper sharks tagged south of Monterey were 1.5 to 1.8 m. None of them comes that fast: the same paper
   gives a sleeper shark about 0.2 m a second, and none would keep level with a sub on its way up. The camera also darkens as they come near.
+- What comes by at some of the stops after the camera's flash is staged: that it comes at all, that the flash is what brings
+  it, how close it swims (3 to 8 m off) and how fast (up to 4.6 m a second at its nearest, and up to about 7 as it comes
+  in). No source here says that any of them comes to a flash. Each is sent only to stops within the depths
+  printed for it.
 - The falling snow is drawn out into streaks, and swept along by passing animals, much more than the eye would see.
 - With the lamps out there are far more animals, and far closer, than a sub would meet, and they light one after another
   for the eye. In the dives this is drawn from, most of the light was glowing clouds let go by animals nobody could name.
@@ -166,7 +172,7 @@ npm test
 ```
 
 runs the checks: the physics (sea-water equations against published check values, buoyancy, descent
-rate, landing, battery fail-safe), the quick dive (how a dive is planned, the fall, the lens, how the sub
+rate, landing, battery fail-safe), the quick dive (how a dive is planned, the fall, the lens, what the flash brings, how the sub
 comes at an animal on a cliff, a dive ended early, and one whole dive run start to seabed with nothing
 drawn) and the seabed's textures (the same pixels whether they are made on the page or on a second
 thread, and what happens when that thread fails or never answers).

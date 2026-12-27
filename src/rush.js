@@ -10,6 +10,7 @@ import { ease } from './ease.js';
 import { Halos } from './halo.js';
 import * as P from './passers.js';
 import { ropeLie, ropeRun } from './pass-glow.js';
+import { LOOM, turnAt } from './loom.js';
 
 export const RUSH = {
   seen: 7,                // m/s: the fastest the water is seen to rise past the window
@@ -183,7 +184,8 @@ export function passerMaterial(d) {
 // nothing an animal that makes light has done yet: dark, not touched, and ready to light
 const unlit = (f) => { f.left = false; f.lit = f.flare = f.ebb = f.wake = 0; f.woke = null; f.at = -99; };
 const BLUE = [0.02, 0.3, 1], ROPE = Array.from({ length: 57 }, (_, i) => i / 56 - 0.5);      // the places along a rope where it is looked for
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _hid = new THREE.Matrix4().makeScale(0, 0, 0);
+const _e1 = new THREE.Vector3(), _e2 = new THREE.Vector3();
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _turn = {}, _hid = new THREE.Matrix4().makeScale(0, 0, 0);
 
 export class Rush {
   constructor(scene, { calm = false, rand = Math.random, audio = null, post = null } = {}) {
@@ -225,7 +227,7 @@ export class Rush {
   // The picture goes to the camera outside: whatever was still passing the pilot's window is not in that one.
   // (and all of it is let go when the pilot next looks out from somewhere else)
   clear() { this.leave(); for (const k of Object.values(this.kinds)) if (k.live) { k.live = 0; k.mesh.visible = false; k.items.forEach((f, i) => { f.on = false; k.mesh.setMatrixAt(i, _hid); }); k.mesh.instanceMatrix.needsUpdate = true; } }
-  leave() { for (const k of Object.values(this.kinds)) for (const f of k.items) if (f.on && f.path && k.d.form === 'escort') f.path.t = 99; this.gusts.length = 0; this.brushed = null; this.shut = true; }
+  leave() { for (const k of Object.values(this.kinds)) for (const f of k.items) if (f.on && f.path && (k.d.form === 'escort' || f.path.by)) f.path.t = 99; this.gusts.length = 0; this.brushed = null; this.shut = true; }
 
   begin(list, T, yaw, eye, subY, dark = false) {
     this.shut = false; this.T = T; this.dark = dark; this.few = list.filter((e) => e.as || PASSERS[e.id].form === 'light').length <= 2;
@@ -303,7 +305,7 @@ export class Rush {
 
   // fall: how fast the sub is falling (m/s; it is seen to fall at RUSH.seen and no faster). slope as in send().
   update(dt, subY, fall, slope, aspect = 1) {
-    this.wide = aspect; this.slope = slope; this.depth = -subY;
+    this.wide = aspect; this.slope = slope; this.depth = -subY; this.sinking = this.t < this.T;      // (between two stops)
     const landing = this.t > this.T * 0.84;      // the sub is slowing for what it has come to see
     const cam = this.o; cam.y = subY + this.eye;
     if (this.fresh > 0) { this.fresh--; for (const k of Object.values(this.kinds)) if (!k.live) { k.mesh.visible = this.fresh > 0; if (this.fresh > 0) { _m.makeTranslation(cam.x, cam.y + 3000, cam.z); k.mesh.setMatrixAt(0, _m); k.mesh.instanceMatrix.needsUpdate = true; } } }
@@ -358,7 +360,7 @@ export class Rush {
         if (f.path && !f.path.hunt && !d.level && !f.path.felt && f.path.t > RUSH.comes && this.shows(f, d)) { f.path.felt = true; this.push(Math.min(1, Math.pow(d.len / 6, 0.6) * 3.26 / (3.26 + f.path.out)), f.path.side, RUSH.nearest - f.path.t); }
         else if (d.form === 'giant' && !d.hang && !k.climb && !f.felt) { const q = Math.hypot(f.x, f.y, f.z); if (q > f.was && q < 18 && this.shows(f, d)) { f.felt = true; this.push(Math.min(1.5, 11 / q), (f.path ? 0.3 : 1) * (-Math.sign(Math.sin(f.h)) || 1), 0.25); } f.was = q; }      // (a giant is felt as its middle goes by)
         else if ((d.form === 'river' || d.form === 'pack') && k.unheard && f.z > -3.4 && this.shows(f, d)) { k.unheard = false; if (this.audio && !this.quiet && !this.shut) this.audio.flurry(); }
-        if (d.form === 'giant' && this.shows(f, d) && !(this.great && Math.hypot(this.great.x, this.great.z) < Math.hypot(f.x, f.z))) this.great = f;
+        if (d.form === 'giant' && !(f.path && f.path.by) && this.shows(f, d) && !(this.great && Math.hypot(this.great.x, this.great.z) < Math.hypot(f.x, f.z))) this.great = f;
         if (own && this.shows(f, d)) this.lights++;
         else if (!(this.sight && this.sight !== 'them') && this.shows(f, d)) this.sight = d.call || 'them';
         _p.set(cam.x + f.x * cy - f.z * sy, cam.y + f.y, cam.z + f.x * sy + f.z * cy);
@@ -433,6 +435,7 @@ export class Rush {
   pace(f, dt, up, slope, d) {
     if (f.path.hunt) return this.stalk(f, dt);
     if (f.path.visit) return this.visit(f, dt, slope, d);
+    if (f.path.by) return this.round(f, dt, up, slope, d);
     const T = 2.3, p = f.path, k = d.near / 3.26; p.t += dt * (f.left ? 3 : this.t > this.T ? 1.7 : 1);      // (it leaves when the sub has stopped for something else)
     if (p.t > T) return false;
     const u = Math.max(0, p.t) / T, s = p.side, at = (u, o) => {
@@ -446,6 +449,69 @@ export class Rush {
     // (small, and upright it would be one more white streak among the falling snow: it lies across them)
     if (d.level) { f.tilt = -0.3; f.roll = 0; f.h = (Math.sin(f.h) < 0 ? -1 : 1) * (d.lure ? 1.9 : 1.35); if (d.lure) f.y += 0.014 * Math.sin(p.t * 5.2) + 0.006 * Math.sin(p.t * 11); }      // (what fishes with a light is turned a little to the window: the face is what there is to see. And the rod nods)
     return true;
+  }
+
+  // What a flash has brought (loom.js): it comes round behind the animal at a stop, and goes. from: how far off that animal
+  // is (m); camera: the eyes it goes round, wherever they are turned. Gives back the first of them, or null if there is no
+  // room for it among what is there already.
+  come(id, from, slope, camera, blocked = () => false) {
+    const k = [this.kind(id), this.kind(id, true)].find((q) => !q.live || !q.items.some((f) => f.on && this.shows(f, q.d)));
+    if (!k) return null;
+    const d = k.d, deep = this.depth > LOOM.daylight, narrow = !((this.wide || 1) > 1), R = deep ? LOOM.round : LOOM.wide;
+    const v = Math.min(d.len > LOOM.big ? LOOM.top : LOOM.small[narrow ? 0 : 1], d.v * (d.form === 'giant' ? LOOM.haste : 1)) * (this.calm ? LOOM.calm : 1);
+    const out = Math.max(from + d.len * 0.1 + LOOM.clear, d.near * (d.form === 'giant' ? LOOM.near : 1));
+    // the turn is about the way the pilot is looking, and the pilot looks at the animal, not straight ahead
+    camera.getWorldDirection(_v); const head = Math.atan2(_v.x, -_v.z) - this.yaw, sh = Math.sin(head), ch = Math.cos(head);
+    // it is sent from the first place on its turn where none of it is in the window, or none of it near enough to be seen
+    // (and a little further, for the head may still be turning)
+    const hid = (a, side, o) => [-0.42, 0, 0.42, 0.5].every((q) => { const x = o.x + Math.sin(o.h) * q * d.len, z = o.z - Math.cos(o.h) * q * d.len; return (deep && Math.hypot(x, z) > LOOM.murk) || -side * x > -z * (slope * (this.wide || 1) + 0.08) + 0.3; });      // (all of it still to come: a long body can have its ends out on either side of a narrow window)
+    const first = this.rand() < 0.5 ? -1 : 1;
+    for (const side of [first, -first]) {
+      let a = -2 / R; while (a > -1.5 && !hid(a, side, turnAt(a, side, out, R, _turn))) a -= 0.5 / R;
+      let shut = false; for (let q = a; q <= -a && !shut; q += 1.5 / R) { turnAt(q, side, out, R, _turn); for (const y of [0, 0.45, -0.45]) { const sy = Math.sin(this.yaw + head), cy = Math.cos(this.yaw + head), x = _turn.x + Math.sin(_turn.h) * y * d.len, z = _turn.z - Math.cos(_turn.h) * y * d.len; shut = shut || blocked(this.o.x + x * cy - z * sy, this.o.y - d.len * 0.2 - 1, this.o.z + x * sy + z * cy); } }
+      if (shut) continue;
+      k.items.forEach((f, i) => {
+        if (i >= LOOM.most) { f.on = false; k.mesh.setMatrixAt(i, _hid); return; }
+        const far = out + i * d.len * 0.24, back = a - (i * d.len * 0.62) / R; turnAt(back, side, far, R, _turn);
+        f.x = _turn.x * ch - _turn.z * sh; f.z = _turn.x * sh + _turn.z * ch; f.h = _turn.h + head;
+        f.y = far * 0.05 + [0, 0.13, -0.09][i] * d.len; f.tilt = 0.03; f.roll = -side * 0.12; f.s = i ? 0.9 : 1; f.v = v; f.bx = f.by = f.bz = 0; f.on = true; f.felt = true; f.was = 99; unlit(f);
+        f.path = { by: true, felt: true, t: 0, a: back, side, out: far, R, w: v / R, yaw: this.yaw + head, camera };
+      });
+      k.climb = false; k.unheard = false; k.live = Math.min(LOOM.most, k.items.length); k.mesh.visible = true;
+      if (this.audio && !this.quiet && d.form === 'giant') this.audio.giant(id);
+      return k.items[0];
+    }
+    return null;
+  }
+  // The one that is coming by now, or null.
+  get rounding() { for (const k of Object.values(this.kinds)) if (k.live) for (const f of k.items) if (f.on && f.path && f.path.by) return f; return null; }
+  // Is any of it on the glass, by the eyes as they are turned now: from the tip of its nose to the end of its flukes, bent as
+  // it swims? edge: how much more than the window, or less, is asked about.
+  onGlass(f, d, edge = 1) {
+    const cam = f.path.camera, t = Math.tan((cam.fov * Math.PI) / 360);
+    for (let a = -0.56; a < 0.53; a += 0.106) {
+      this.at(f, _p, a * d.len * f.s); const far = _p.distanceTo(cam.position);
+      _v.copy(_p).project(cam); const more = edge > 1 ? (d.len * 0.09) / (far * t) : 0;      // (half its thickness, and the spread of its flukes)
+      if (_v.z < 1 && Math.abs(_v.x) < edge + more / cam.aspect && Math.abs(_v.y) < edge + more) return true;
+    }
+    return false;
+  }
+  // And the nearest of them that is there to be seen, for the prompt.
+  get showing() {
+    let best = null, near = 1e9; const deep = this.depth > LOOM.daylight;
+    for (const k of Object.values(this.kinds)) if (k.live) for (const f of k.items) if (f.on && f.path && f.path.by && (deep ? this.litPart(f, k.d, 0, 0, f.path.camera) : this.onGlass(f, k.d, 0.95))) { const q = Math.hypot(f.x, f.y, f.z); if (q < near) { near = q; best = f; } }
+    return best;
+  }
+  // It is moved on by as much as it swims, not put where the turn has it: when the sub falls on it is left behind like the rest.
+  // It is gone when all of it is off the glass, or lost in the dark, and not before.
+  round(f, dt, up, slope, d) {
+    const p = f.path, deep = this.depth > LOOM.daylight; p.t += dt; if (p.t > 40) return false;
+    turnAt(p.a, p.side, p.out, p.R, _turn); const x = _turn.x, z = _turn.z; p.a += p.w * (1 + LOOM.rush * Math.max(0, Math.min(1, -p.a * p.R / 5 - 1))) * dt; turnAt(p.a, p.side, p.out, p.R, _turn);
+    const dx = _turn.x - x, dz = _turn.z - z, q = p.yaw - this.yaw, sq = Math.sin(q), cq = Math.cos(q);
+    f.x += dx * cq - dz * sq; f.z += dx * sq + dz * cq; f.h = _turn.h + q; f.y += (up + Math.sin(f.tilt) * f.v) * dt;
+    if (!p.told && p.a * p.R > -6) { p.told = true; if (f.s === 1) this.push(Math.min(1, Math.pow(d.len / 6, 0.6)), -p.side, 3.5 / f.v); }
+    if (p.a * p.R < 4 && f.y < -f.z * slope + d.len * 0.5) return true;
+    return Math.hypot(f.x, f.z) < (deep ? LOOM.dark + d.len * 0.5 : LOOM.haze) && this.onGlass(f, d, 1.02);
   }
 
   // The last thing a dive meets, with the sub on its way up: it keeps level with the window all the way.
@@ -528,7 +594,7 @@ export class Rush {
     let best = null, most = 2;
     const top = this.lit(camera);
     for (const k of Object.values(this.kinds)) if (k.live && k.d.form === 'giant') for (const f of k.items) {
-      if (!f.on || k.items.some((o) => o.on && Math.hypot(o.x, o.z) < Math.hypot(f.x, f.z))) continue;      // the nearest of a group, or none
+      if (!f.on || (f.path && f.path.by) || k.items.some((o) => o.on && Math.hypot(o.x, o.z) < Math.hypot(f.x, f.z))) continue;      // the nearest of a group, or none
       const ey = this.at(f, _p, this.eyeOf(f)).project(camera).y; if (_p.z > 1 || !(ey > -0.3) || ey > top) continue;
       let n = 0; for (const a of [-0.4, -0.25, -0.1, 0.05, 0.2, 0.35]) { this.at(f, _p, a * k.d.len); _v.copy(_p).project(camera); if (_v.z < 1 && Math.abs(_v.x) < 0.95 && Math.abs(_v.y) < 0.95) n += a > 0 ? 1.1 : 1; }
       if (n > most) { most = n; best = f; }
@@ -554,6 +620,27 @@ export class Rush {
     return null;
   }
 
+  // The part of one that a flash has brought that is nearest the thumb, of those on the glass and in the light, or null. A
+  // whale's side shows from further off than its tail does when it is going away.
+  litPart(f, d, nx, ny, camera) {
+    let best = null, near = 1e9; this.at(f, _e1, d.len * 0.4); this.at(f, _e2, -d.len * 0.4); _e1.sub(_e2).normalize();
+    for (let a = -0.56; a < 0.53; a += 0.106) {
+      this.at(f, _p, a * d.len * f.s); const x = _p.x, y = _p.y, z = _p.z, far = _p.distanceTo(camera.position), end = _e2.copy(_p).sub(camera.position).dot(_e1) / far;
+      if (far > (this.sinking ? LOOM.gone : LOOM.lit + LOOM.side * Math.min(1, d.len / 8) * Math.sqrt(Math.max(0, 1 - end * end)))) continue;      // (a seal's side is not a whale's)
+      _p.project(camera); if (_p.z > 1 || Math.abs(_p.x) > 0.95 || Math.abs(_p.y) > 0.95) continue;
+      const q = Math.hypot((_p.x - nx) * camera.aspect, _p.y - ny); if (q < near) { near = q; best = { f, d: far, x, y, z, along: a * d.len * f.s }; }
+    }
+    return best;
+  }
+  // What a picture of it is taken of: the place aimed at, if that is in the light (by daylight it always is), or the part of
+  // it that is; or failing that, of the nearest of those with it. Null if there is nothing of any of them to be seen.
+  litOf(k, f, nx, ny, camera, aim = null) {
+    if (this.depth <= LOOM.daylight) return aim || { f };
+    if (aim) { _v.set(aim.x, aim.y, aim.z).project(camera); const p = this.litPart(f, k.d, _v.x, _v.y, camera); if (p && Math.abs(p.along - aim.along) < k.d.len * 0.06) return aim; }
+    const own = this.litPart(f, k.d, nx, ny, camera); if (own) return own;
+    let best = null; for (const g of k.items) if (g !== f && g.on && g.path && g.path.by) { const q = this.litPart(g, k.d, nx, ny, camera); if (q && (!best || q.d < best.d)) best = q; }
+    return best;
+  }
   // A tap at (nx, ny), in the window's own -1..1: what passes there, as the camera wants it told, or null. want: ids
   // not caught yet on this dive, which are taken before one that has been.
   // own: the lamps are out, and only what makes its own light is there to be caught.
@@ -564,6 +651,7 @@ export class Rush {
       const d = k.d, t = Math.tan((camera.fov * Math.PI) / 360);
       for (const f of k.items) {
         if (!f.on || (d.spin && !(f.lit > 0.2))) continue;
+        if (f.path && f.path.by && !this.litOf(k, f, nx, ny, camera)) continue;      // (one gone out of the light is no picture: what else is under the thumb?)
         // a long body is asked about all along it, not only at its middle
         for (const a of d.rope ? ROPE : d.form === 'giant' ? [-0.4, -0.25, -0.1, 0.05, 0.2, 0.35] : d.form === 'escort' ? [-0.36, -0.18, 0, 0.18, 0.36] : [0]) {
           this.at(f, _p, a * d.len);
@@ -574,7 +662,7 @@ export class Rush {
           const off = Math.hypot((_v.x - nx) * camera.aspect, _v.y - ny) - wide;
           if (off > (this.calm ? RUSH.calmReach : RUSH.reach)) continue;
           const s = Math.max(0, off) + dist * 0.004 + (want(k.id) ? 0 : 1) + (d.form === 'giant' ? -0.1 : d.form === 'escort' ? -0.05 : 0);
-          if (s < score) { score = s; best = { id: k.id, own: !!d.spin && !d.lure, d: dist, r: d.r, x: _p.x, y: _p.y, z: _p.z, f, along: a * d.len }; }
+          if (s < score) { score = s; best = { id: k.id, k, own: !!d.spin && !d.lure, d: dist, r: d.r, x: _p.x, y: _p.y, z: _p.z, f, along: a * d.len }; }
         }
       }
     }
@@ -587,6 +675,7 @@ export class Rush {
     if (best && PASSERS[best.id].rope) { const l = PASSERS[best.id].len / 2 - 0.3; this.at(best.f, _p, l); const dist = _p.distanceTo(camera.position); _v.copy(_p).project(camera); if (_v.z < 1 && Math.abs(_v.x) < 0.9 && Math.abs(_v.y) < 0.85) best = { ...best, d: dist, x: _p.x, y: _p.y, z: _p.z, along: l }; }
     // (one that keeps pace with the sub swims steeply down: aimed at its middle, the picture would lose its head. And one with a lure is behind and below its light)
     if (best && PASSERS[best.id].form === 'escort') { const l = (PASSERS[best.id].lure ? -0.1 : 0.2) * PASSERS[best.id].len; this.at(best.f, _p, l); best = { ...best, d: _p.distanceTo(camera.position), x: _p.x, y: _p.y, z: _p.z, along: l }; }
+    if (best && best.f.path && best.f.path.by) best = { ...best, ...this.litOf(best.k, best.f, nx, ny, camera, best) };
     // one fish of a shoal is as good as the next to a thumb: the picture is of the one near it that shows best, close by
     // and against the light
     if (best && PASSERS[best.id].form === 'river') {
