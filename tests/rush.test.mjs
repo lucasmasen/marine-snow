@@ -730,3 +730,13 @@ test('a thumb that swiped into the fall and stayed down is holding; one on a sma
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   for (const name of new Set(main.match(/\b(DROP|FRAME)\b(?=\.)/g))) assert.match(main, new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from './drop\\.js'`), `${name} is imported`);
 });
+
+test('beside a giant the sub keeps level with it, however late the thumb came down', () => {
+  for (const late of [0, 1]) {
+    const g = rig({ floor: 1285, seed: 4 }), { run, rush } = g; run.next(); g.until(() => run.mode === 'hold'); run.next();
+    const eye = () => rush.at(live(rush, 'blue')[0], new THREE.Vector3(), rush.eyeOf(live(rush, 'blue')[0])).project(g.camera).y;
+    if (late) g.until(() => rush.alongside(g.camera) && eye() > 0.05);
+    run.press(); g.until(() => run.beside); for (let n = 0; n < 110; n++) g.tick();
+    assert.ok(run.beside && eye() > -0.1 && eye() < 0.4, `its eye is at ${eye().toFixed(2)} of the window`);
+  }
+});

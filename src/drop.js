@@ -352,7 +352,7 @@ export class Drop {
   keep(dt) {
     const p = this.thumb, b = this.beside;
     if (p) p.t += dt;
-    if (b) { b.t += dt; if (this.mode !== 'fall' || !b.f.on) this.leave(); else if (b.t >= DROP.stayFor) this.leave(true); }
+    if (b) { b.t += dt; if (this.mode !== 'fall' || !b.f.on) this.leave(); else if (b.t >= DROP.stayFor) this.leave(true); else this.rush.level(b.f, this.camera, dt); }
     else if (p && p.t > p.after && this.canStay) {
       const f = this.rush.alongside(this.camera);
       if (f && !this.kept.has(f)) { this.beside = { f, t: 0 }; this.kept.add(f); this.stays++; this.shake([12, 60, 8]); if (this.audio) this.audio.linger(); }

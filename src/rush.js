@@ -449,6 +449,13 @@ export class Rush {
     return (f.path && f.path.hunt ? y > -0.3 : y < this.lit(camera)) ? f : null;
   }
   lit(camera) { return camera.position.y > -200 ? 0.5 : 0.3; }      // (below the daylight only the middle of the window is lit)
+  // Beside one, the sub keeps level with it: its eye comes to a little above the middle of the window, where the lamps
+  // are, and stays there. (not with the one that dives past: its way is its own, and all in the light)
+  level(f, camera, dt) {
+    if (f.path) return;
+    this.at(f, _p, this.eyeOf(f)); const away = 0.1 * Math.hypot(_p.x - camera.position.x, _p.z - camera.position.z) - (_p.y - camera.position.y);
+    f.y += Math.max(-2.4, Math.min(2.4, away * 2)) * dt;
+  }
   // The giant beside the window: the one with most of its length in it, if that is a good part of one, and its eye is
   // in the middle of it: clear of the sub's own frame, and in the light.
   alongside(camera) {
