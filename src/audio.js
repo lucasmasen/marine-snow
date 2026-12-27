@@ -167,6 +167,8 @@ export class Audio {
   }
   // an animal lights up close by: a small bell note, higher the nearer it is
   kindle(d = 3) { if (!this.live || this.ctx.currentTime < (this.nextChime || 0)) return; this.nextChime = this.ctx.currentTime + 0.14; const n = [0, 3, 5, 7, 10, 12, 15][Math.max(0, Math.min(6, Math.round(6 - d * 1.5)))]; this.tone(392 * Math.pow(2, n / 12), 1.1, 0.018, { wet: 0.9, attack: 0.04 }); }
+  // The sub falls in beside something huge: the rush of the water drops away.
+  linger() { this.tone(92, 1.9, 0.2, { to: 58, attack: 0.25, wet: 0.7 }); this.burst(260, 0.7, 1.6, 0.12, { type: 'lowpass', to: 90, attack: 0.1, wet: 0.5 }); }
   swash() { this.burst(210, 0.6, 2.2, 0.3, { type: 'lowpass', to: 70, attack: 0.5, wet: 0.3 }); this.creak(); }      // water thrown by a tail, and the hull's answer
   thud(strength = 1) { this.tone(70, 0.6, Math.min(0.8, 0.3 * strength), { to: 28, wet: 0.4 }); this.burst(180, 0.7, 0.3, Math.min(0.5, 0.2 * strength), { type: 'lowpass' }); }
   switch() { this.burst(3000, 2, 0.025, 0.12); }

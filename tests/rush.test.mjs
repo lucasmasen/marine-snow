@@ -285,7 +285,7 @@ function rig({ book = { species: {} }, seed = 4, floor = 430, aspect = 0.46 } = 
   const rush = new Rush(new THREE.Scene(), { rand });
   const run = new Drop({ rush, site: SITES[0], sub, seabed: { height: () => -floor }, life, targets: { main: { id: 'wall', x: 9, y: -floor + 2, z: 0, r: 5 }, each() {} }, mission, camera, audio: null, env: { heightAt: () => -floor }, ui, book, rand, shake() {}, onEnd: (s) => ended.push(s) });
   rush.ready([...new Set(run.passing.flat().map((e) => e.as || e.id))]);
-  const tick = (dt = 1 / 60) => { camera.position.set(sub.x, sub.y + 0.5, sub.z); camera.rotation.set(0, -sub.yaw, 0); camera.updateMatrixWorld(true); const y = sub.y; run.step(dt); rush.update(dt, sub.y, (y - sub.y) / dt, Math.tan(((75 + FRAME.rush) * Math.PI) / 360), aspect); };
+  const tick = (dt = 1 / 60) => { camera.position.set(sub.x, sub.y + 0.5, sub.z); camera.rotation.set(0, -sub.yaw, 0); camera.updateMatrixWorld(true); const y = sub.y; run.step(dt); rush.update(dt * run.slow, sub.y, (y - sub.y) / dt / run.slow, Math.tan(((75 + FRAME.rush) * Math.PI) / 360), aspect); };
   const until = (ok, max = 900) => { let n = 0; while (!ok() && ++n < max) tick(); assert.ok(n < max); };
   tick();      // (the eyes are in the seat before the first fall, as they are on the page)
   return { run, rush, sub, camera, mission, said, cards, ended, heard, hushed, book, tick, until };
@@ -346,7 +346,7 @@ test('the page wires it up: the tap carries where the thumb was, the shapes are 
   assert.match(main, /G\.quick\.tap\(\(e\.clientX \/ window\.innerWidth\) \* 2 - 1, 1 - \(e\.clientY \/ window\.innerHeight\) \* 2\)/);
   assert.match(main, /if \(rush\) rush\.dispose\(\);\s+rush = quick \? new Rush\(/);
   assert.ok(main.indexOf('rush.ready(') > 0 && main.indexOf('rush.ready(') < main.indexOf('renderer.warm(scene'), 'before the programs are made');
-  assert.match(main, /rush\.update\(dt, s\.y, -s\.vy,/);
+  assert.match(main, /rush\.update\(dt \* G\.quick\.slow, s\.y, -s\.vy \/ G\.quick\.slow,/);
 });
 
 test('every sound the falls ask for is one the game can make: no sound shares its name with one of the audio\'s own parts', () => {
@@ -436,6 +436,7 @@ test('the prompt names nothing that cannot be seen, and nothing at all when a ta
         if (say) {
           named++;
           if (say === 'tap the lights') { assert.ok(run.sub.lights === 0 && Object.values(rush.kinds).some((k) => k.d.spin && k.items.some((f) => f.on && rush.shows(f, k.d)))); return run.mode !== 'fall'; }
+          if (say === 'hold to stay with it') { assert.ok(rush.great && Object.values(rush.kinds).some((k) => k.d.form === 'giant' && k.items.some((f) => f.on && rush.shows(f, k.d)))); return run.mode !== 'fall'; }
           if (say === 'tap the dark') { assert.ok(run.stalked && rush.heard && run.under(0, 0), 'something is there'); return run.mode !== 'fall'; }
           assert.ok(run.sub.lights > 0 || run.depth <= 90 || run.move.whale, `"${say}" on a black window at ${run.depth.toFixed(0)} m`);
           const word = say.replace(/^tap (the )?/, '');
@@ -673,4 +674,59 @@ test('the word is taken off the glass with it, and is there for whoever has moti
   const ui = readFileSync(new URL('../src/dropui.js', import.meta.url), 'utf8'), css = readFileSync(new URL('../css/style.css', import.meta.url), 'utf8');
   assert.match(ui, /show\(on\) \{[^}]*this\.hush\(\)/); assert.match(ui, /end\(sum\) \{\s*this\.leave\(\); this\.hush\(\)/);
   assert.match(css, /prefers-reduced-motion: reduce\) \{ \.q-heard \{ animation: q-heard-still [\d.]+s linear !important; \} \}/);
+});
+
+test('a thumb held down beside a giant keeps the sub beside it, for a moment and once; lifting takes the picture', () => {
+  const g = rig({ floor: 1285, seed: 4 }), { run, rush } = g, T = () => run.move.T;
+  run.next(); g.until(() => run.mode === 'hold'); run.next(); g.tick();
+  assert.ok(run.move.whale); run.press();
+  g.until(() => run.beside); const f = run.beside.f, u = run.move.t / T(), at = rush.at(f, new THREE.Vector3(), 0).y - g.camera.position.y;
+  assert.equal(rush.rowOf(f), PASSERS.blue); assert.ok(run.thumb.t > DROP.stayAfter); assert.equal(run.lure, 'let go to take its picture');
+  for (let n = 0; n < 90; n++) g.tick();
+  assert.ok(run.beside && run.slow < 0.12, 'still beside it a second and a half on');
+  assert.ok(run.move.t / T() - u < 0.1, 'and the fall has hardly gone on'); assert.ok(Math.abs(rush.at(f, new THREE.Vector3(), 0).y - g.camera.position.y - at) < 6);
+  assert.equal(run.lift(), true); assert.ok(run.fire && run.snapped && run.snapped.id === 'blue' && run.snapped.along > 0, 'a picture, with its head'); run.fire = false;
+  run.shot(run.shoot({ camera: g.camera }), 'near', true); assert.equal(run.photos.at(-1).thumb, 'near');
+  run.press(); for (let n = 0; n < 60 && run.mode === 'fall'; n++) g.tick();
+  assert.equal(run.beside, null, 'once to each'); assert.ok(run.slow > 0.9);
+  // held for good, it lets go by itself, takes its picture and goes on
+  const h = rig({ floor: 1285, seed: 4 }); h.run.next(); h.until(() => h.run.mode === 'hold'); h.run.next(); h.run.press(); h.until(() => h.run.beside);
+  let n = 0; h.until(() => { n++; return !h.run.beside; }); assert.ok(n / 60 <= DROP.stayFor + 0.1); assert.ok(h.run.fire); h.until(() => h.run.mode === 'hold');
+});
+
+test('a short tap is a tap, a swipe goes on, and nothing smaller than a giant can be held to', () => {
+  const g = rig({ floor: 1285, seed: 4 }), { run } = g;
+  run.next(); run.press(); g.until(() => { assert.equal(run.beside, null, 'nothing huge in the first fall'); return run.mode === 'hold'; }); assert.equal(run.slow, 1);
+  assert.equal(run.lift(), false);
+  run.next(); run.press(); for (let n = 0; n < 9; n++) g.tick(); assert.equal(run.lift(), false, 'a tap');
+  run.press(); g.until(() => run.beside); run.next(); assert.equal(run.beside, null); assert.ok(run.queued && !run.fire); g.until(() => run.mode === 'hold' || !run.queued);
+  // in the dark there is nothing to stay beside yet: the thumb that is held gets its wish when the lamps come up
+  const h = rig({ floor: 1285, seed: 4 }); toHunt(h); h.run.press();
+  h.until(() => { assert.ok(!h.run.stalked || !h.run.beside); return !h.run.stalked; }); h.until(() => h.run.beside, 40);
+});
+
+test('the prompt to hold comes while there is still time to, an early thumb is answered at once and waits, and a late one finds no giant to stay by', () => {
+  for (const seed of [3, 4, 6]) {
+    const g = rig({ floor: 1285, seed }), { run, rush } = g, words = [];
+    run.next(); g.until(() => run.mode === 'hold'); run.next(); g.until(() => run.lure === 'hold to stay with it');
+    assert.equal(rush.alongside(g.camera), null, 'asked before it is beside the window'); run.press();
+    g.until(() => { words.push([run.lure, run.waiting]); return run.beside; });
+    assert.ok(words.some(([w, q]) => w === 'keep holding' && q), 'and told to go on'); assert.ok(!run.waiting);
+    const e = rush.at(run.beside.f, new THREE.Vector3(), rush.eyeOf(run.beside.f)).project(g.camera).y; assert.ok(e > -0.35 && e < 0.55, `its eye is in the clear (${e.toFixed(2)})`);
+    // let go of before that: its picture as it is, wherever its face is clear of the basket
+    const h = rush.face(run.beside.f, g.camera); assert.ok(h && h.along > 0);
+    const l = rig({ floor: 1285, seed }); l.run.next(); l.until(() => l.run.mode === 'hold'); l.run.next(); l.until(() => l.run.move.t > l.run.move.T * 0.72); assert.equal(l.run.lure, ''); l.run.press();
+    let fired = 0; l.until(() => { assert.equal(l.run.beside, null); if (l.run.fire) { fired++; l.run.fire = false; l.run.shot(l.run.shoot({ camera: l.camera }), 'late', true); } return l.run.mode === 'hold'; }); assert.equal(l.run.slow, 1);
+    assert.equal(fired, 1, 'but its picture is taken, at once and once'); assert.equal(l.run.photos.at(-1).id, 'blue');
+  }
+});
+
+test('a thumb that swiped into the fall and stayed down is holding; one on a small animal is tapping till it is too long for a tap', () => {
+  const g = rig({ floor: 1285, seed: 4 }), { run } = g;
+  run.next(); g.until(() => run.mode === 'hold'); run.press(); run.next(); assert.ok(run.thumb); g.until(() => run.beside);
+  const h = rig({ floor: 1285, seed: 4 }); h.run.next(); h.until(() => h.run.mode === 'hold'); h.run.next(); h.until(() => h.rush.alongside(h.camera)); h.run.press(true);
+  for (let n = 0; n < DROP.tap * 60 - 2; n++) { h.tick(); assert.equal(h.run.beside, null); assert.equal(h.run.slow, 1); }
+  assert.equal(h.run.lift(), false, 'a tap still');
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  for (const name of new Set(main.match(/\b(DROP|FRAME)\b(?=\.)/g))) assert.match(main, new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from './drop\\.js'`), `${name} is imported`);
 });

@@ -23,7 +23,7 @@ import { Mission, loadLogbook } from './mission.js';
 import { Chart } from './chart.js';
 import { Screens } from './screens.js';
 import { Audio } from './audio.js';
-import { Drop, dropPoint, loadQuick, saveQuick, easeLens, FRAME } from './drop.js';
+import { DROP, Drop, dropPoint, loadQuick, saveQuick, easeLens, FRAME } from './drop.js';
 import { Rush } from './rush.js';
 import { DropUi } from './dropui.js';
 import { rng } from './noise.js';
@@ -699,6 +699,7 @@ function tick(dt) {
     G.warp = 1;
     const air = s.mbt;
     G.quick.step(dt);
+    quickUi.linger(drag ? drag.x : 0, drag ? drag.y : 0, drag ? G.quick.left : 0, !!drag && G.quick.waiting);
     if (G.quick.fire) { G.quick.fire = false; G.shot = true; }      // a touch in the dark set the shutter going
     if (s.events.length) { for (const e of s.events) onSubEvent(e); s.events.length = 0; }
     vented = Math.max(0, air - s.mbt);
@@ -740,7 +741,7 @@ function tick(dt) {
   _vel.set(s.vx, s.vy, s.vz);
   if (!G.paused) {
     G.life.update(dt * Math.min(G.warp, 4), camera.position, _vel, G.model._level);
-    if (rush && G.quick) rush.update(dt, s.y, -s.vy, Math.tan(((baseFov + FRAME.rush) * Math.PI) / 360), camera.aspect);
+    if (rush && G.quick) rush.update(dt * G.quick.slow, s.y, -s.vy / G.quick.slow, Math.tan(((baseFov + FRAME.rush) * Math.PI) / 360), camera.aspect);
     // the thing on the seabed, like its animals, is not drawn from far above it
     G.targets.group.visible = G.life.group.visible || camera.position.y - G.targetsTop < BED_IN_SIGHT;
   }
@@ -1016,7 +1017,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   // A second finger on the glass (a pinch, a palm) is not a swipe and not the camera: while it is down the first
   // finger's touch counts for nothing either.
-  if (drag && e.pointerId !== drag.id) { drag.multi = true; return; }
+  if (drag && e.pointerId !== drag.id) { drag.multi = true; if (G.quick) G.quick.leave(); return; }
   drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, x0: e.clientX, y0: e.clientY, t0: performance.now(), swiped: false, multi: false };
   canvas.setPointerCapture(e.pointerId);
   // touching the water takes the keys back from whichever button was last used
@@ -1025,27 +1026,34 @@ canvas.addEventListener('pointerdown', (e) => {
   if (G.quick && G.state === 'dive' && !G.paused) quickUi.stir(e.clientX, e.clientY, 0, 0, stirred());
   // (in a fall the animal is the one under the thumb as it came down: by the time it lifts, that one has gone on)
   if (G.quick && G.state === 'dive' && !G.paused) drag.on = G.quick.under((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2);
+  if (G.quick && G.state === 'dive' && !G.paused) G.quick.press(!!(drag.on && rush && rush.rowOf(drag.on.f).form !== 'giant'));
 });
 canvas.addEventListener('pointerup', (e) => {
   audio.start();      // a finger lifting is the first thing a phone's browser will start sound for
   if (drag && e.pointerId !== drag.id) return;
+  if (G.quick && (G.paused || (drag && drag.multi))) G.quick.leave();
   if (e.button === 0 && drag && !drag.multi && G.state === 'dive' && !G.paused) {
     // the quick dive: a short touch that went nowhere is the camera; one that travelled was a swipe or a look
-    if (G.quick) { const still = drag.on ? Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 44 : drag.moved < 14;      // (a thumb goes along with what it is following)
-      if (!drag.swiped && still && performance.now() - drag.t0 < 700) { quickUi.ring(e.clientX, e.clientY); if (drag.on && G.quick.mode === 'fall' ? G.quick.catch(drag.on) : G.quick.tap((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2)) G.shot = true; } }
+    if (G.quick) { const quick = performance.now() - drag.t0 < DROP.tap * 1000, missed = G.quick.canStay && !G.quick.kept.size, still = drag.on ? Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 44 : drag.moved < 14;      // (a thumb goes along with what it is following)
+      if (G.quick.lift() || drag.swiped) { /* it was beside a giant, or on its way down */ }
+      // (held for a giant, and let go before the sub was beside it: its picture as it is)
+      else if (!quick) { const hit = missed && rush && rush.great ? rush.face(rush.great, camera) : null; if (hit && G.quick.catch(hit)) G.shot = true; }
+      else if (still) { quickUi.ring(e.clientX, e.clientY); if (drag.on && G.quick.mode === 'fall' ? G.quick.catch(drag.on) : G.quick.tap((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2)) G.shot = true; } }
     else if (drag.moved < 5) G.shot = true;
   }
   drag = null;
 });
-canvas.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) drag = null; });
+canvas.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) { drag = null; if (G.quick) G.quick.leave(); } });
 canvas.addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.id || drag.multi) return;
-  if (e.pointerType === 'mouse' && !(e.buttons & 1)) { drag = null; return; }      // the button came up somewhere we did not see
+  if (e.pointerType === 'mouse' && !(e.buttons & 1)) { drag = null; if (G.quick) G.quick.leave(); return; }      // the button came up somewhere we did not see
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
   if (G.quick) {
     if (G.state === 'dive' && !G.paused) quickUi.stir(e.clientX, e.clientY, dx, dy, stirred());
     // a thumb pushed up the glass: down to the next meeting, as soon as it is plainly a swipe
+    // (following a giant it may creep up by any amount: only a flick is a swipe then)
+    if (G.quick.beside || G.quick.waiting) { const now = performance.now(); if (now - (drag.at || 0) > 180) { drag.at = now; drag.y0 = e.clientY; drag.x0 = e.clientX; } }
     const up = drag.y0 - e.clientY, across = Math.abs(e.clientX - drag.x0);
     if (!drag.swiped && up > 44 && up > across * 1.3 && G.state === 'dive' && !G.paused) { drag.swiped = true; G.quick.next(); }
     if (!drag.swiped) {

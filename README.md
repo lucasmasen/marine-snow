@@ -15,16 +15,17 @@ There are no enemies and no timer. The point is to be there.
 
 ## Two ways to dive
 
-**The quick dive** is about two minutes and needs one thumb. It goes under by itself and stops at the
-first animal; tap and the camera takes its picture, which goes into your logbook. Swipe up and the sub
-falls to the next one. Things go past on the way down, shoals, squid, whales: tap one as it goes and you
-have its picture too. (If your device is set to reduce motion, it waits at the surface for a swipe or a
-tap instead.) Part of the way down
-the lamps go out. With them out, almost nothing shines until something moves: then the animals the sub
-disturbs light up, one after another, and go past by their own light. Tap one and it flares, and that is
-your picture of it. And on the three deeper dives something may start to click out there, louder each time: tap the dark,
-and the camera's flash shows what is coming. The dive stops in the dark once, for an animal that makes its own light. The dive ends on the seabed at the thing the site is named for, with a few close looks at
-what lives around it. On a computer: `Space` or the scroll wheel to fall, click to photograph.
+**The quick dive** is about two minutes and needs one thumb. It goes under by itself and stops at the first animal;
+tap and the camera takes its picture, which goes into your logbook. Swipe up and the sub falls to the next one.
+Things go past on the way down, shoals, squid, whales: tap one as it goes and you have its picture too. When it is a
+giant, hold your thumb down: for two seconds the sub falls beside it instead of past it, and lifting your thumb
+takes the picture. (If your device is set to reduce motion, it waits at the surface for a swipe or a tap instead.)
+Part of the way down the lamps go out. With them out, almost nothing shines until something moves: then the animals
+the sub disturbs light up, one after another, and go past by their own light. Tap one and it flares, and that is
+your picture of it. And on the three deeper dives something may start to click out there, louder each time: tap the
+dark, and the camera's flash shows what is coming. The dive stops in the dark once, for an animal that makes its own
+light. The dive ends on the seabed at the thing the site is named for, with a few close looks at what lives around
+it. On a computer: `Space` or the scroll wheel to fall, click to photograph, hold the button to stay beside a giant.
 
 **The full dive** is the whole descent, flown from a keyboard: ballast, trim, weights, sonar, lamps. At
 the real pace it takes from about 12 minutes (the canyon wall) to about 85 (the whale fall), or a couple
@@ -118,6 +119,8 @@ Drag the mouse to look around.
   are drawn for the eye: small life does flash where the water is stirred, but no source here describes it on a
   whale at this depth. The clicks are what a microphone on the hull would pick up. Lights worn by tagged whales had
   no clear effect on how they dive; what they make of a sub's lamps or a camera's flash is not known.
+- Holding a thumb down beside a giant slows the fall to a tenth of itself for about two seconds, and the giant with it,
+  though its tail beats as before. No sub can do that with a whale; it is there so that you can look.
 - In the quick dive a thumb dragged across the dark leaves blue sparks. Small animals that flash when the
   water is disturbed are real, and animals that make their own light live at every depth the dive
   reaches, but nobody stirs the sea through a window: the sparks are there for the hand. They are not

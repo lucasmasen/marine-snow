@@ -59,8 +59,8 @@ export const PASSERS = {
     // with the lamps out it is seen by its own light, and that is yellow (the ones tested here came from 269 to 1,316 m)
     night: { form: 'light', band: [500, 1316], n: 26, near: 1.02, far: 6, v: 0.3, own: P.glowTips, spin: [0.7, 4], halo: 0.4, heart: 0, hue: [0.8, 0.42, 0.01] } },
   blue: { form: 'giant', band: [2, 200], len: 24, n: 1, near: 9.5, far: 10.5, v: 4.6, make: P.blueWhale, call: 'whale', bend: 'y', amp: 0.06, rate: 1.4, waves: 0.55, rough: 0.55, metal: 0, r: 4.5 },
-  baird: { form: 'giant', band: [760, 1220], len: 11, n: 5, near: 7.5, far: 8, v: 3, make: P.bairdsWhale, call: 'whales', bend: 'y', amp: 0.06, rate: 2.1, waves: 0.55, rough: 0.55, metal: 0, r: 2 },
-  phantom: { form: 'giant', hang: true, once: true, band: [1000, 3300], len: 9, n: 1, near: 4.1, far: 4.4, v: 0.25, make: P.phantomJelly, call: 'jelly', bend: 'y', amp: 0.045, rate: 1, waves: 1.4, rough: 1, metal: 0.9, r: 1.2 },
+  baird: { form: 'giant', band: [760, 1220], len: 11, n: 5, near: 7.5, far: 8, v: 3, make: P.bairdsWhale, call: 'whales', eye: 0.38, bend: 'y', amp: 0.06, rate: 2.1, waves: 0.55, rough: 0.55, metal: 0, r: 2 },
+  phantom: { form: 'giant', hang: true, once: true, band: [1000, 3300], len: 9, n: 1, near: 4.1, far: 4.4, v: 0.25, make: P.phantomJelly, call: 'jelly', eye: 0.42, bend: 'y', amp: 0.045, rate: 1, waves: 1.4, rough: 1, metal: 0.9, r: 1.2 },
   sperm: { form: 'giant', band: [300, 800], len: 14, n: 1, near: 8, far: 9.5, v: 3.6, make: P.spermWhale, call: 'whale', bend: 'y', amp: 0.07, rate: 1.7, waves: 0.55, rough: 0.6, metal: 0, r: 3 },
 };
 
@@ -283,7 +283,7 @@ export class Rush {
     const landing = this.t > this.T * 0.84;      // the sub is slowing for what it has come to see
     const cam = this.o; cam.y = subY + this.eye;
     if (this.fresh > 0) { this.fresh--; for (const k of Object.values(this.kinds)) if (!k.live) { k.mesh.visible = this.fresh > 0; if (this.fresh > 0) { _m.makeTranslation(cam.x, cam.y + 3000, cam.z); k.mesh.setMatrixAt(0, _m); k.mesh.instanceMatrix.needsUpdate = true; } } }
-    this.t += dt; this.sight = null; this.lights = 0;      // what is in the window, for the prompt: a giant by its name before a shoal
+    this.t += dt; this.sight = null; this.great = null; this.lights = 0;      // what is in the window, for the prompt: a giant by its name before a shoal
     if (this.halos) this.halos.begin();
     while (this.due.length && this.t >= this.due[0].at) { const e = this.due.shift(); this.send(e.id, slope, e.climb, e.hunt); }
     const up = Math.max(-RUSH.seen, Math.min(RUSH.seen, fall)) * dt, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), slow = Math.exp(-dt * 1.7);
@@ -329,6 +329,7 @@ export class Rush {
           own.setX(i, f.lit + f.flare * 1.4);
         }
         if (k.climb && !this.wash && f.y > Math.sin(f.tilt) * d.len * 0.5) { this.wash = { t: 0, side: Math.sign(f.x) || 1 }; if (this.audio) this.audio.swash(); }      // its tail goes by the window
+        if (d.form === 'giant' && this.shows(f, d) && !(this.great && Math.hypot(this.great.x, this.great.z) < Math.hypot(f.x, f.z))) this.great = f;
         if (own && this.shows(f, d)) this.lights++;
         else if (!(this.sight && this.sight !== 'them') && this.shows(f, d)) this.sight = d.call || 'them';
         _p.set(cam.x + f.x * cy - f.z * sy, cam.y + f.y, cam.z + f.x * sy + f.z * cy);
@@ -433,6 +434,42 @@ export class Rush {
     along = along || 0;
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), lv = along * Math.cos(f.tilt), x = f.x + Math.sin(f.h) * lv, z = f.z - Math.cos(f.h) * lv;
     return out.set(cam.x + x * cy - z * sy, cam.y + f.y + Math.sin(f.tilt) * along, cam.z + x * sy + z * cy);
+  }
+
+  // Whose it is.
+  idOf(f) { return Object.values(this.kinds).find((k) => k.items.includes(f)).id; }
+  rowOf(f) { return Object.values(this.kinds).find((k) => k.items.includes(f)).d; }
+  // where along it the pilot looks, beside it (m from its middle): by its eye, or whatever is known of it first
+  eyeOf(f) { const d = this.rowOf(f); return d.len * (d.eye || 0.26); }
+  // The nearest giant in the window, if its eye is still on its way to where it is seen best, or there: up the window,
+  // or for the one that dives past, down it. (after that it is too late to start keeping it company)
+  coming(camera) {
+    const f = this.great; if (!f) return null;
+    const y = this.at(f, _p, this.eyeOf(f)).project(camera).y;
+    return (f.path && f.path.hunt ? y > -0.3 : y < this.lit(camera)) ? f : null;
+  }
+  lit(camera) { return camera.position.y > -200 ? 0.5 : 0.3; }      // (below the daylight only the middle of the window is lit)
+  // The giant beside the window: the one with most of its length in it, if that is a good part of one, and its eye is
+  // in the middle of it: clear of the sub's own frame, and in the light.
+  alongside(camera) {
+    let best = null, most = 2;
+    const top = this.lit(camera);
+    for (const k of Object.values(this.kinds)) if (k.live && k.d.form === 'giant') for (const f of k.items) {
+      if (!f.on || k.items.some((o) => o.on && Math.hypot(o.x, o.z) < Math.hypot(f.x, f.z))) continue;      // the nearest of a group, or none
+      const ey = this.at(f, _p, this.eyeOf(f)).project(camera).y; if (_p.z > 1 || !(ey > -0.3) || ey > top) continue;
+      let n = 0; for (const a of [-0.4, -0.25, -0.1, 0.05, 0.2, 0.35]) { this.at(f, _p, a * k.d.len); _v.copy(_p).project(camera); if (_v.z < 1 && Math.abs(_v.x) < 0.95 && Math.abs(_v.y) < 0.95) n += a > 0 ? 1.1 : 1; }
+      if (n > most) { most = n; best = f; }
+    }
+    return best;
+  }
+  // What a picture of a giant is aimed at: as near its head as the window has.
+  face(f, camera) {
+    const k = Object.values(this.kinds).find((q) => q.items.includes(f));
+    for (const a of [this.eyeOf(f) / k.d.len, 0.36, 0.28, 0.2, 0.1, 0, -0.12, -0.36]) {
+      this.at(f, _p, a * k.d.len); const d = _p.distanceTo(camera.position); _v.copy(_p).project(camera);
+      if (_v.z < 1 && Math.abs(_v.x) < 0.9 && _v.y > -0.45 && _v.y < 0.8) return { id: k.id, own: false, d, r: k.d.r, x: _p.x, y: _p.y, z: _p.z, f, along: a * k.d.len };
+    }
+    return null;
   }
 
   // The one that is clicking in the dark, for the flash: aimed at its brow, and once that has gone by at its flank.

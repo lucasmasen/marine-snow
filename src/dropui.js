@@ -131,8 +131,8 @@ export class DropUi {
   // Once a tick: move and draw what is on the glass. Nothing is drawn, and the canvas is not touched, while
   // there is nothing on it.
   wake(dt) {
-    const c = this.wakeEl;
-    if (!this.sparks.length && !this.rings.length) {
+    const c = this.wakeEl, stay = this.stay;
+    if (!this.sparks.length && !this.rings.length && !stay) {
       // nothing on the glass: the sheet is taken out of the page, so it is not laid over every frame of the dive
       if (this.wakeOn) { this.wakeOn = false; c.hidden = true; }
       return;
@@ -162,6 +162,10 @@ export class DropUi {
     }
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = 1;
+    if (stay) {
+      g.lineWidth = 5; g.strokeStyle = 'rgba(234,250,246,0.2)'; g.beginPath(); g.arc(stay.x, stay.y, 52, 0, 6.283); g.stroke();
+      if (stay.left > 0) { g.strokeStyle = 'rgba(245,184,90,0.95)'; g.lineCap = 'round'; g.beginPath(); g.arc(stay.x, stay.y, 52, -1.571, -1.571 + 6.283 * stay.left); g.stroke(); }
+    }
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i];
       r.t += dt;
@@ -173,6 +177,10 @@ export class DropUi {
       g.beginPath(); g.arc(r.x, r.y, this.calm ? 26 : 12 + 40 * out, 0, 6.283); g.stroke();
     }
   }
+
+  // The time left beside a giant, as a ring round the thumb that is holding on: x, y, and how much is left (1..0).
+  // (waiting: held for one that is not there yet. The ring is there at once, and empty)
+  linger(x, y, left, waiting) { this.stay = left > 0 || waiting ? { x, y, left } : null; }
 
   // (the end card is left as it is: hidden with everything else while the dive is paused, it has to be there
   // again when the pause is over. begin() clears it for the next dive.)

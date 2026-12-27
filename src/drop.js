@@ -28,6 +28,11 @@ export const DROP = {
   shot: 12,                        // m: nearer than this it is a picture: further off, a touch only lights it up
   huntAgain: 0.6,                  // the chance of it on a dive once the animal is in the logbook
   again: 0.72,                     // a second picture of it is taken from this share of the distance of the last, or nearer
+  stay: 0.1,                       // held beside a giant the fall goes on at this share of its speed
+  stayFor: 2.2,                    // s: for this long at the most, once to each giant
+  tap: 0.7,                        // s: a touch longer than this is not a tap
+  stayAfter: 0.2,                  // s: a thumb down longer than this is holding, not tapping
+  stayLens: 13,                    // degrees: how far the lens closes in on it
   whaleLamps: 0.9,                 // how far through it the lamps come up: till then it is seen by daylight
   lampsOut: 0.62,                  // how far through a fall into the dark the lamps go out
   lampsBelow: 80,        // m: the lamps come on by themselves below this (the still camera needs them from 90 m)
@@ -239,6 +244,8 @@ export class Drop {
     this.t = 0; this.idle = 0; this.drag = 0; this.streak = 0;
     // a first dive is shown what a thumb can do as it goes; after that the prompt waits for a thumb gone still
     this.teach = !Object.keys(book.species).length;
+    // keeping a giant company: how much of its speed the fall has (1: all of it), the thumb that is down, and the giant
+    this.slow = 1; this.thumb = null; this.beside = null; this.kept = new Set(); this.stays = 0;
     this.taken = new Set(); this.fresh = []; this.shots = 0; this.photos = [];
     this.zone = zoneAt(0); this.lampsWere = false; this.ended = false;
     sub.lights = 0;
@@ -252,6 +259,7 @@ export class Drop {
   // the fall a self-starting dive opens with: a swipe then was made before there was anything to swipe past (it is
   // what a thumb does to any page that has just opened), and kept, it carried the sub straight by the first animal.
   next() {
+    const held = !!this.thumb; this.leave(); if (held) this.press();
     if (this.ended) return false;
     if (this.mode !== 'hold') { if (!(this.move && this.move.opening)) this.queued = true; return false; }
     if (this.i >= this.stops.length - 1) { this.finish(); return true; }
@@ -279,7 +287,7 @@ export class Drop {
       m.T = clamp(0.9 + Math.hypot(m.x1 - m.x0, m.z1 - m.z0) * 0.09, 1.1, 2.4);
       this.mode = 'glide';
     } else {
-      const f = this.falls[this.i + 1];
+      const f = this.falls[this.i + 1]; this.kept.clear();
       m.T = f ? f.T : fallTime(m.y1 - m.y0); m.whale = !!f && f.whale; m.hunt = !!f && !!f.hunt;
       this.mode = 'fall';
       if (this.audio) this.audio.rush(m.T, m.hunt ? 0.35 : 1);
@@ -327,9 +335,43 @@ export class Drop {
     return this.mode !== 'fall' || this.blind || !this.rush ? null : this.rush.catchAt(nx, ny, this.camera, (id) => !this.taken.has(id), this.night);
   }
 
-  catch(hit) {
+  // A thumb comes down on the glass, and lifts. Held there while a giant goes by, the sub falls with it for a moment
+  // instead of past it; lifting takes its picture and lets it go. Returns true if that is what the thumb was doing.
+  // (small: it came down on something else that can be photographed: that is a tap until it has been too long for one)
+  press(small = false) { this.thumb = { t: 0, after: small ? DROP.tap : DROP.stayAfter }; }
+  lift() { this.thumb = null; return !!this.beside && this.leave(true); }
+  leave(picture = false) {
+    const b = this.beside; this.thumb = null; if (!b) return false;
+    this.beside = null;
+    if (this.audio && this.move) this.audio.rush(Math.max(0.6, this.move.T - this.move.t), 0.7);
+    const hit = picture && b.f.on ? this.rush.face(b.f, this.camera) : null;
+    if (hit && this.catch(hit, true)) this.fire = true;
+    return true;
+  }
+  // once a tick: is there a giant beside the window for the thumb that is held, and is there time left with this one?
+  keep(dt) {
+    const p = this.thumb, b = this.beside;
+    if (p) p.t += dt;
+    if (b) { b.t += dt; if (this.mode !== 'fall' || !b.f.on) this.leave(); else if (b.t >= DROP.stayFor) this.leave(true); }
+    else if (p && p.t > p.after && this.canStay) {
+      const f = this.rush.alongside(this.camera);
+      if (f && !this.kept.has(f)) { this.beside = { f, t: 0 }; this.kept.add(f); this.stays++; this.shake([12, 60, 8]); if (this.audio) this.audio.linger(); }
+      // too late to stay with it: the thumb that is down for it takes its picture there and then, while there is one to take
+      else if (!f && this.rush.great && !this.rush.coming(this.camera) && !this.kept.has(this.rush.great)) { const hit = this.rush.face(this.rush.great, this.camera); if (hit) { this.kept.add(hit.f); if (!this.taken.has(hit.id) && this.catch(hit)) this.fire = true; } }
+    }
+    this.slow += ((this.beside ? DROP.stay : 1) - this.slow) * Math.min(1, dt * (this.beside ? 9 : 5));
+    if (!this.beside && this.slow > 0.995) this.slow = 1;
+  }
+  get left() { return this.beside ? 1 - this.beside.t / DROP.stayFor : 0; }      // the share of that time still to come
+  // held, and the giant is not beside the sub yet
+  get waiting() { const p = this.thumb; if (!p || this.beside || p.t < p.after || !this.canStay) return false; const f = this.rush.coming(this.camera); return !!f && !this.kept.has(f); }
+  get canStay() { return !!this.rush && this.mode === 'fall' && !this.queued && !this.stalked && !this.night && !this.blind; }
+
+  catch(hit, stayed = false) {
     if (this.mode !== 'fall' || !hit.f.on) return false;      // (the sub got there first)
     this.shake(10);
+    // (one taken from beside it is a better picture than one snatched as it went, if its head is in it)
+    if (stayed) { if (this.taken.has(hit.id) && !(hit.along > 0)) return false; this.snapped = hit; this.shotAt = hit.d; this.shotDark = false; return true; }
     // (one that fishes with a light brightens it like the rest, but there is an animal behind it that only the flash will show)
     if (hit.own || PASSERS[hit.id].lure) { this.rush.touch(hit); if (this.audio) this.audio.glow(this.sung = (this.sung || 0) + 1); if (this.taken.has(hit.id)) return false; }
     // every touch lights the hunter up; and a picture from much nearer takes the place of the one before
@@ -351,6 +393,8 @@ export class Drop {
   // The prompt in a fall, for a pilot who has never caught anything going past: only while there is something to catch,
   // and not after the first few falls (it has been read by then).
   get lure() {
+    if (this.beside) return 'let go to take its picture';
+    if (this.rush && this.rush.great && !this.stays && this.canStay && this.move) { const f = this.rush.coming(this.camera); return !f || this.taken.has(this.rush.idOf(f)) ? '' : this.waiting ? 'keep holding' : 'hold to stay with it'; }
     if (this.stalked) return this.rush.heard && this.rush.heard.n > 2 && !this.taken.has('sperm') ? 'tap the dark' : '';
     if (this.rush && this.mode === 'fall' && this.move && this.night) return this.rush.lights && !this.sung ? 'tap the lights' : '';
     if (!this.rush || this.mode !== 'fall' || this.i > 2 || !this.rush.call || this.blind || Object.keys(PASSERS).some((id) => SPECIES[id].passes && this.book.species[id])) return '';
@@ -420,13 +464,13 @@ export class Drop {
   // Once a tick, in place of the physics: carry the sub along its line and keep the dive's own things going.
   step(dt) {
     const s = this.sub;
-    this.t += dt; this.idle += dt;
+    this.t += dt; this.idle += dt; this.keep(dt);
     if (this.lead > 0 && this.i < 0 && !this.move) { this.lead -= dt; if (this.lead <= 0) this.next(); }
     let x = s.x, y = s.y, z = s.z;
     if (this.move) {
       const m = this.move;
       // (a move that is a cut waits for the dark: nothing stirs while the picture goes)
-      if (!(this.cut && this.cut.move === m && !this.cut.done)) m.t += dt;
+      if (!(this.cut && this.cut.move === m && !this.cut.done)) m.t += dt * this.slow;
       const u = ease(m.t / m.T);
       x = m.x0 + (m.x1 - m.x0) * u; y = m.y0 + (m.y1 - m.y0) * u; z = m.z0 + (m.z1 - m.z0) * u;
       s.yaw = m.yaw0 + turn(m.yaw1 - m.yaw0) * u;
@@ -448,9 +492,9 @@ export class Drop {
     const want = d > DROP.lampsBelow && !dark && !dim;
     if (want !== this.lampsWere) { this.lampsWere = want; s.lights = want ? 2 : 0; this.reveal = want && !!this.move && !!this.move.hunt; if (this.reveal && this.ui) this.ui.hush(); if (this.audio) this.audio.switch(); }
     // the snow: seen to pass at a speed the eye can follow, drawn out into streaks by the fall
-    const vy = s.vy, fast = Math.abs(vy) > DROP.snow;
-    this.drag = fast ? vy - Math.sign(vy) * DROP.snow : 0;
-    this.streak += ((this.calm ? 0 : clamp((Math.abs(vy) - 1.2) / 5, 0, 1)) - this.streak) * Math.min(1, dt * 9);
+    const vy = s.vy, seen = DROP.snow * this.slow, fast = Math.abs(vy) > seen;
+    this.drag = fast ? vy - Math.sign(vy) * seen : 0;
+    this.streak += ((this.calm ? 0 : clamp((Math.abs(vy) - 1.2) / 5, 0, 1) * this.slow) - this.streak) * Math.min(1, dt * 9);
     // each zone is called as the sub falls into it
     const zone = zoneAt(d);
     this.zone = zone;
@@ -535,7 +579,7 @@ export class Drop {
   // by faster; closed down on a small animal at a meeting, so a thing the size of a fist fills the glass.
   view(base) {
     this.base = base;
-    if (this.mode === 'fall') return this.calm ? base : base + FRAME.rush;
+    if (this.mode === 'fall') return this.calm ? base : base + FRAME.rush - (1 - this.slow) * (FRAME.rush + DROP.stayLens);
     const h = this.hero;
     // (a swing from one thing to the next opens the lens on the way. A cut keeps it closed: where it is while the
     // picture goes, with nothing looked at, and on the one come to after)
@@ -674,6 +718,11 @@ export class Drop {
       // (the whale is looked down for as it comes, and up after as it goes)
       const u = this.move.t / this.move.T, idle = this.move.whale ? -0.17 + 0.52 * ease(clamp((u - 0.3) / 0.5, 0, 1)) : 0.04;
       pitch = idle + (pitch - idle) * e; }
+    // (beside a giant the pilot looks it in the eye)
+    if (this.beside) {
+      const p = this.rush.at(this.beside.f, _a, this.rush.eyeOf(this.beside.f)), dx = p.x - c.x, dz = p.z - c.z, ahead = dx * sy - dz * cy, right = dx * cy + dz * sy;
+      yaw = clamp(Math.atan2(right, ahead), -0.55, 0.55); pitch = clamp(Math.atan2(p.y - c.y, Math.hypot(ahead, right)), -0.22, 0.24);
+    }
     const k = Math.min(1, dt * 2.6);
     this.look.yaw += (yaw - this.look.yaw) * k;
     this.look.pitch += (pitch - this.look.pitch) * k;
