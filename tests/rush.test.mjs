@@ -28,11 +28,12 @@ test('everything that goes past is in the logbook, at the depths printed for it,
     const sp = SPECIES[id], [lo, hi] = PASSERS[id].band;
     assert.ok(sp, `${id} has a card`);
     if (id === 'lampfish') { assert.ok(!sp.passes); assert.deepEqual([lo, hi], LAMPFISH_LAYER); continue; }
+    if (PASSERS[id].form === 'light') { assert.ok(!sp.passes, `${id} is met on both dives`); assert.deepEqual(sp.band, [lo, hi]); continue; }
     assert.ok(sp.passes); assert.deepEqual(sp.band, [lo, hi], `${id}: one band, in two places`);
     assert.match(whereToLook(id), /It goes past the window as the sub falls, on /);
     assert.ok(!/bottom|on the way down/i.test(whereToLook(id)), `${id}: nobody is sent to look for it on the full dive`);
   }
-  assert.deepEqual(Object.keys(SPECIES).filter((id) => SPECIES[id].passes).sort(), IDS.filter((id) => id !== 'lampfish').sort());
+  assert.deepEqual(Object.keys(SPECIES).filter((id) => SPECIES[id].passes).sort(), IDS.filter((id) => id !== 'lampfish' && PASSERS[id].form !== 'light').sort());
 });
 
 test('nothing is ever sent past outside its own water: from the moment it comes over the sill until it is well up the window', () => {
@@ -42,7 +43,10 @@ test('nothing is ever sent past outside its own water: from the moment it comes 
       const { from, to, T } = falls[k], depth = (u) => from + (to - from) * ease(u);
       for (const { id, u } of list) {
         const [lo, hi] = PASSERS[id].band;
-        assert.ok(u > 0 && u <= 0.6, `${id} comes in time to be seen (${u})`);
+        assert.ok(u > 0 && u <= (falls[k].dark ? RUSH.latest : 0.6), `${id} comes in time to be seen (${u})`);
+        // (those that make their own light are in the water all the way down, each where it lives: see the dark fall below)
+        const own = PASSERS[id].spin || (list.find((e) => e.id === id).as && PASSERS[id].night.spin), [low, foot] = own && PASSERS[id].night ? PASSERS[id].night.band : [lo, hi];
+        if (own) { assert.ok(low >= lo && foot <= hi && depth(u) >= low - 1e-6 && depth(u) < foot, `${id} lights at ${depth(u).toFixed(0)} m, kept to ${lo}-${hi}`); assert.ok(u >= falls[k].darkAt - 1e-6 && falls[k].dark, 'and only with the lamps out'); continue; }
         for (let t = 0; t <= stay(PASSERS[id]); t += 0.1) { const d = depth(Math.min(1, u + t / T)); assert.ok(d <= hi + 1e-6 && (d >= lo - 1e-6 || lo <= RUSH.top), `${id} at ${d.toFixed(0)} m, kept to ${lo}-${hi}`); n++; }
       }
     });
@@ -52,18 +56,20 @@ test('nothing is ever sent past outside its own water: from the moment it comes 
 
 test('no fall is empty, every dive opens on a whale and a school, and giants are often there and never two at once', () => {
   const met = {};
-  let owned = 0;
+  let owned = 0, company = 0;
   for (const site of SITES) {
-    let giants = 0, falls = 0;
+    let giants = 0, falls = 0, nights = 0;
     for (const d of DIVES.filter((x) => x.site === site)) {
       const plan = planRush(d);
       const climbs = whaleFall(1, d.falls[1].from, d.falls[1].to); owned += climbs;
       if (climbs) { assert.equal(plan[0].length, 2, 'the first fall'); assert.equal(plan[0][0].id, 'anchovy'); assert.ok(['sealion', 'whitesided', 'blueshark'].includes(plan[0][1].id), 'one that keeps pace with the sub'); }
       else assert.deepEqual(plan[0].map((e) => e.id).sort(), ['anchovy', 'blue'], 'the first fall');
-      const guests = plan.flat().filter((e) => PASSERS[e.id].form === 'escort').map((e) => e.id);
-      assert.equal(new Set(guests).size, guests.length, 'none of those twice in a dive'); assert.ok(guests.length >= 2);
+      const guests = plan.flat().filter((e) => PASSERS[e.id].form === 'escort' && !PASSERS[e.id].lure).map((e) => e.id);
+      assert.equal(new Set(guests).size, guests.length, 'none of those twice in a dive'); assert.ok(guests.length >= 1); company += guests.length;
       if (climbs) assert.deepEqual(plan[1].map((e) => [e.id, e.climb]), [['blue', true]], 'and the second is the whale\'s alone');
       if (climbs) assert.equal(plan.flat().filter((e) => e.id === 'blue').length, 1, 'and it is not met again');
+      // one stretch of the dive is in the dark, and what the sub is on its way to meet there is not given away
+      d.falls.forEach((f, k) => { const own = plan[k].filter((e) => e.as || PASSERS[e.id].spin); if (own.length) nights++; assert.ok(!own.some((e) => e.id === f.meets)); assert.ok(!own.length || f.from + (f.to - f.from) * ease(f.darkAt) >= DROP.darkBy - 3, 'never before the daylight has gone'); });
       let last = -9;
       plan.forEach((list, k) => {
         assert.ok(list.length >= 1, `${site.id}: something in fall ${k}`);
@@ -77,18 +83,20 @@ test('no fall is empty, every dive opens on a whale and a school, and giants are
       });
       assert.ok(plan.flat().filter((e) => e.id === 'phantom').length <= 1, 'the rarest of them once in a dive');
     }
-    assert.ok(giants / 150 >= 1.5, `${site.id}: ${(giants / 150).toFixed(1)} giants to a dive`);
+    assert.ok(nights / 150 >= 0.85, `${site.id}: ${(nights / 150).toFixed(2)} falls in the dark to a dive`);
+    assert.ok(giants / 150 >= (site.id === 'wall' ? 0.95 : 1.5), `${site.id}: ${(giants / 150).toFixed(1)} giants to a dive`);
   }
+  assert.ok(company / DIVES.length >= 2.5, `${(company / DIVES.length).toFixed(1)} big companions to a dive`);
   assert.ok(owned / DIVES.length === 1, `the whale has a fall of its own on ${(100 * owned / DIVES.length).toFixed(0)}% of dives`);
   // and the dives the logbook names for each are the dives it really goes past on
   const names = { wall: 'the canyon wall', clamfield: 'Clam Field', container: 'the lost container', whalefall: 'the whale fall' };
-  for (const id of IDS.filter((i) => i !== 'lampfish')) {
+  for (const id of IDS.filter((i) => i !== 'lampfish' && PASSERS[i].form !== 'light')) {
     const text = whereToLook(id);
     // (named: worth going there for. Not named: hardly ever there)
     for (const s of SITES) { const share = (met[id][s.id] || 0) / 150; assert.ok(/any quick dive/.test(text) || text.includes(names[s.id]) ? share >= 0.08 : share < 0.08, `${id} at ${s.id}, on ${(100 * share).toFixed(0)}% of dives: ${text}`); }
   }
   const { falls } = DIVES[0];
-  for (const list of planRush({ falls, calm: true, rand: dice(5) })) assert.ok(list.filter((e) => !['giant', 'escort'].includes(PASSERS[e.id].form)).length <= 1, 'one crowd to a fall for a player who asked for less motion');
+  for (const list of planRush({ falls, calm: true, rand: dice(5) })) assert.ok(list.filter((e) => !e.as && !['giant', 'escort', 'light'].includes(PASSERS[e.id].form)).length <= 1, 'one crowd to a fall for a player who asked for less motion');
 });
 
 function sea({ calm = false, ids = IDS, seed = 3 } = {}) {
@@ -101,7 +109,7 @@ function sea({ calm = false, ids = IDS, seed = 3 } = {}) {
 const live = (rush, id) => Object.values(rush.kinds).filter((k) => k.id === id).flatMap((k) => k.items.filter((f) => f.on));
 
 test('each kind comes up from under the sill, goes past no faster than the eye can follow, and is gone; the sub at a hundred metres a second or not', () => {
-  for (const id of IDS.filter((i) => PASSERS[i].form !== 'escort')) for (const vy of [-9, -120]) {
+  for (const id of IDS.filter((i) => !['escort', 'light'].includes(PASSERS[i].form))) for (const vy of [-9, -120]) {
     const g = sea({ ids: [id] }), d = PASSERS[id];
     g.rush.begin([{ id, u: 0 }], 3, 0.6, g.eye, g.s.y);
     g.run(1 / 60, vy);
@@ -238,21 +246,25 @@ test('the flash scatters a shoal away from it on every side, and a whale takes n
   assert.deepEqual([w.bx, w.by, w.bz, w.h], [was.bx, was.by, was.bz, was.h]);
 });
 
-test('light enough for a phone: few triangles to a fish, two programs for all of them, all built before the dive, and let go after it', () => {
+test('light enough for a phone: few triangles to a fish, three programs for all of them, all built before the dive, and let go after it', () => {
   const g = sea();
-  let most = 0;
+  let most = 0, dark = 0;
+  g.rush.ready(['gossamer*']);
   for (const k of Object.values(g.rush.kinds)) {
     const n = k.mesh.geometry.attributes.position.count;
-    assert.ok(k.items.length < 50 || n <= 560, `${k.id}: ${n} corners to a body, ${k.items.length} of them`);
-    most = Math.max(most, n * k.items.length);
+    if (k.d.form === 'light') dark += n * (k.d.rope ? 1 : Math.round(k.items.length * RUSH.narrow));
+    else assert.ok(k.items.length < 50 || n <= 560, `${k.id}: ${n} corners to a body, ${k.items.length} of them`);
+    if (k.d.form !== 'light') most = Math.max(most, n * k.items.length);
     const b = new THREE.Box3().setFromBufferAttribute(k.mesh.geometry.attributes.position), L = PASSERS[k.id].len;
     assert.ok(Math.abs(b.max.z - b.min.z - L) < L * 0.08, `${k.id} is as long as it is said to be (${(b.max.z - b.min.z).toFixed(2)} of ${L} m)`);
     assert.ok([...k.mesh.geometry.attributes.position.array].every(Number.isFinite));
   }
+  // (every light-maker there is, all in one dark fall, in a phone's window)
+  assert.ok(dark > 0 && dark <= 175000, `${dark} corners in a dark fall`);
   assert.ok(most <= 160000, `${most} corners in the heaviest crowd`);
-  assert.equal(new Set(IDS.map((id) => passerMaterial(PASSERS[id]).customProgramCacheKey())).size, 2);
+  assert.equal(new Set(IDS.map((id) => passerMaterial(PASSERS[id]).customProgramCacheKey())).size, 3);
   const made = g.rush.kind; let late = 0;
-  const before = g.scene.children.length;
+  g.rush.wide = 0.46; const before = g.scene.children.length;
   g.rush.kind = function (...a) { return made.apply(this, a); };
   for (const id of IDS) { g.rush.begin([{ id, u: 0 }], 3, 0, g.eye, g.s.y); g.run(0.1, -30); }
   late = g.scene.children.length - before;
@@ -272,7 +284,7 @@ function rig({ book = { species: {} }, seed = 4, floor = 430, aspect = 0.46 } = 
   const ui = { begin() {}, caption(c) { said.push(c); }, mark() {}, frame() {}, leave() {}, banner() {}, miss(t) { said.push({ miss: t }); }, card(c) { cards.push(c); } };
   const rush = new Rush(new THREE.Scene(), { rand });
   const run = new Drop({ rush, site: SITES[0], sub, seabed: { height: () => -floor }, life, targets: { main: { id: 'wall', x: 9, y: -floor + 2, z: 0, r: 5 }, each() {} }, mission, camera, audio: null, env: { heightAt: () => -floor }, ui, book, rand, shake() {}, onEnd: (s) => ended.push(s) });
-  rush.ready([...new Set(run.passing.flat().map((e) => e.id))]);
+  rush.ready([...new Set(run.passing.flat().map((e) => e.as || e.id))]);
   const tick = (dt = 1 / 60) => { camera.position.set(sub.x, sub.y + 0.5, sub.z); camera.rotation.set(0, -sub.yaw, 0); camera.updateMatrixWorld(true); const y = sub.y; run.step(dt); rush.update(dt, sub.y, (y - sub.y) / dt, Math.tan(((75 + FRAME.rush) * Math.PI) / 360), aspect); };
   const until = (ok, max = 900) => { let n = 0; while (!ok() && ++n < max) tick(); assert.ok(n < max); };
   tick();      // (the eyes are in the seat before the first fall, as they are on the page)
@@ -301,7 +313,7 @@ test('a tap in mid-fall takes the picture of what is passing: once for each kind
   assert.equal(run.tap(again.x, again.y), false, 'a second picture of the same kind is not taken');
   assert.ok(run.stops.every((st) => !st.shot), 'it is not taken for the animal at the stop');
   g.until(() => run.mode === 'hold');
-  { const h = rig({ seed: 9 }); let said = 0; while (!h.ended.length) { h.run.next(); h.until(() => { if (h.run.lure) { said = Math.max(said, h.run.i); } return h.run.mode === 'hold' || h.ended.length; }); } assert.equal(said, 2, 'a pilot who never taps is told in the first falls, and then left in peace'); }
+  { const h = rig({ seed: 9 }); let said = 0; while (!h.ended.length) { h.run.next(); h.until(() => { if (h.run.lure && h.run.lure !== 'tap the lights') { said = Math.max(said, h.run.i); } return h.run.mode === 'hold' || h.ended.length; }); } assert.equal(said, 2, 'a pilot who never taps is told in the first falls, and then left in peace'); }
   while (!g.ended.length) { run.next(); g.until(() => run.mode === 'hold' || g.ended.length); }
   assert.equal(g.ended[0].passed, 1, 'what was photographed in a fall, and nothing else'); assert.equal(g.ended[0].caught, 0);
 });
@@ -313,11 +325,15 @@ test('a tap on empty water in a fall costs nothing, and nothing is caught that c
   assert.ok(!g.said.some((c) => c.miss) && g.mission.cool === 0 && run.shots === 0);
   g.until(() => run.mode === 'hold');
   while (run.i < run.stops.length - 1) {
-    const dark = run.stops[run.i + 1].kind === 'glow'; run.next();
-    if (dark) {
-      g.until(() => run.move && run.move.t > run.move.T * 0.4); assert.equal(g.sub.lights, 2, 'the lamps are up for what passes on the way');
-      g.until(() => run.move && run.move.t > run.move.T * (DROP.lampsOut + 0.05)); assert.equal(g.sub.lights, 0);
-      for (let x = -0.8; x < 0.9; x += 0.2) for (let y = -0.8; y < 0.9; y += 0.2) assert.equal(run.tap(x, y), false);
+    const f = run.falls[run.i + 1]; run.next();
+    if (f.dark) {
+      if (f.darkAt > 0.2) { g.until(() => run.move && run.move.t > run.move.T * (f.darkAt - 0.08)); assert.equal(g.sub.lights, 2, 'the lamps are up for what passes on the way'); }
+      g.until(() => run.move && run.move.t > run.move.T * (f.darkAt + 0.05)); assert.equal(g.sub.lights, 0);
+      g.until(() => {
+        if (run.mode !== 'fall') return true;
+        for (let x = -0.8; x < 0.9; x += 0.4) for (let y = -0.8; y < 0.9; y += 0.4) { const hit = run.under(x, y); assert.ok(!hit || (hit.f.lit > 0.2), 'in the dark, only what is alight'); }
+        return false;
+      });
       return;
     }
     g.until(() => run.mode === 'hold');
@@ -419,6 +435,7 @@ test('the prompt names nothing that cannot be seen, and nothing at all when a ta
         const say = run.lure;
         if (say) {
           named++;
+          if (say === 'tap the lights') { assert.ok(run.sub.lights === 0 && Object.values(rush.kinds).some((k) => k.d.spin && k.items.some((f) => f.on && rush.shows(f, k.d)))); return run.mode !== 'fall'; }
           assert.ok(run.sub.lights > 0 || run.depth <= 90 || run.move.whale, `"${say}" on a black window at ${run.depth.toFixed(0)} m`);
           const word = say.replace(/^tap (the )?/, '');
           if (word !== 'them as they pass') assert.ok(Object.values(rush.kinds).some((k) => k.live && k.d.call === word && k.items.some((f) => f.on && rush.shows(f, k.d))), say);
@@ -514,3 +531,72 @@ test('the viperfish passes close, and a tap on an escort a third along its body 
   const s = alone('blueshark'); let n = 0; for (let i = 0; i < 150; i++) { s.step(); for (const f of s.on()) { if (f.y < -50) continue; const p = s.r.at(f, new THREE.Vector3(), 0.35 * PASSERS.blueshark.len).project(s.cam), m = s.r.at(f, new THREE.Vector3()).project(s.cam); if (Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.9 && Math.abs(m.x) < 0.95) { n++; assert.equal(s.r.catchAt(p.x, p.y, s.cam)?.id, 'blueshark'); } } } assert.ok(n > 10);
 });
 test('an escort is gone sooner once the sub has stopped', () => { const go = (T) => { const e = alone('blueshark', T); let i = 0; do { e.step(); i++; } while (e.on().length && i < 400); return i / 60; }; assert.ok(go(0.5) < 1.9 && go(60) > 2.2, go(0.5) + ' ' + go(60)); });
+
+test('a dark fall: the lights come up softly and one after another, stream past, and go out where the animal is no longer at home', () => {
+  const g = sea({ ids: ['atolla', 'helmet', 'praya'] }), { rush } = g; rush.wide = 0.46;
+  rush.begin([{ id: 'atolla', u: 0.02 }, { id: 'helmet', u: 0.02 }], DROP.dark, 0, g.eye, g.s.y, true); g.s.y = -700;
+  rush.settle(0, new THREE.Vector3(5, -699, 8), g.s.y);
+  const woke = [], was = new Map(); let most = 0, steepest = 0;
+  for (let n = 0; n < DROP.dark * 60; n++) {
+    g.s.y -= 0.4; rush.update(1 / 60, g.s.y, 24, SLOPE, 0.46);
+    let lit = 0;
+    for (const id of ['atolla', 'helmet']) for (const f of live(rush, id)) { const p = was.get(f) || 0; if (!p && f.lit > 0 && rush.shows(f, PASSERS[id]) === false && Math.abs(f.y) < -f.z * SLOPE) woke.push(n / 60); steepest = Math.max(steepest, f.lit - p); was.set(f, f.lit); if (rush.shows(f, PASSERS[id])) lit++; }
+    if (n > 60) most = Math.max(most, lit);
+  }
+  assert.ok(most >= 6, `${most} alight in a phone's window at once`);
+  assert.ok(steepest < 0.07, 'a swell of half a second, never a flash');
+  assert.ok(new Set(woke.map((t) => t.toFixed(1))).size > 5, 'not all together');
+  // out of its own water a light goes out where it is, and nothing is hurried off
+  const h = sea({ ids: ['praya'] }); h.rush.wide = 0.46; h.s.y = -500;
+  h.rush.begin([{ id: 'praya', u: 0.02 }], 4, 0, new THREE.Vector3(0, -499, 0), h.s.y, true); h.run(1, -20);
+  assert.ok(live(h.rush, 'praya')[0].lit > 0.9); h.run(6, -20);
+  assert.equal(live(h.rush, 'praya').length, 0);
+});
+
+test('touched in the dark, an animal flares, is photographed by its own light and not the flash, and can be touched again', () => {
+  for (const seed of [2, 3, 5]) {
+    const g = rig({ floor: 1285, seed }), { run, rush } = g, k = run.passing.findIndex((l) => l.some((e) => PASSERS[e.id].form === 'light'));
+    while (run.i < k - 1) { run.next(); g.until(() => run.mode === 'hold'); }
+    run.next(); let hit = null;
+    g.until(() => { if (run.mode !== 'fall') return true; for (let x = -0.8; x < 0.9 && !hit; x += 0.2) for (let y = -0.8; y < 0.9 && !hit; y += 0.2) hit = run.under(x, y); return !!hit; });
+    assert.ok(hit && hit.own); assert.equal(run.catch(hit), true); assert.equal(hit.f.flare, 1);
+    const shot = run.shoot({ camera: g.camera }); assert.ok(shot.own); run.shot(shot, 'thumb', true);
+    assert.equal(g.cards.at(-1).note, 'Taken by its own light'); assert.ok(hit.f.on, 'it takes no fright: there was no flash');
+    hit.f.flare = 0; assert.equal(run.catch(hit), false, 'one picture of a kind to a dive'); assert.equal(hit.f.flare, 1, 'but it lights up for every touch');
+  }
+});
+
+
+test('whatever makes its own light has a brightness from the first frame it is drawn to the last: never nothing, never too much', () => {
+  // (one with none at all is drawn as a fault, and the glare of a fault fills the window)
+  for (const [id, row] of Object.entries(PASSERS)) {
+    const as = row.night ? `${id}*` : id, d = row.night ? { ...row, ...row.night } : row;
+    if (!d.spin) continue;
+    const g = sea({ ids: [as] }), { rush } = g; g.s.y = -(d.band[0] + 20); let most = 0, drawn = 0;
+    rush.begin([{ id, as, u: 0.02 }], 9, 0, new THREE.Vector3(0, g.s.y + 1, 0), g.s.y, true);
+    for (let n = 0; n < 9 * 60; n++) {
+      g.s.y -= 0.02; rush.update(1 / 60, g.s.y, 20, SLOPE, 1.78);
+      const k = rush.kinds[as], a = k.mesh.geometry.attributes.lit;
+      k.items.forEach((f, i) => { if (!f.on) return; const v = a.getX(i); assert.ok(v >= 0 && v <= 2.5, `${as} is drawn ${v} bright`); most = Math.max(most, v); drawn++; });
+      // and a long fall does not run out of them
+      if (d.form === 'light' && !d.rope && n === 7 * 60) assert.ok(k.live >= k.items.length * 0.8, `${as}: ${k.live} of ${k.items.length} still to come`);
+    }
+    assert.ok(drawn > 60 && most > 0.9, `${as} lights up`);
+  }
+});
+
+test('what makes its own light is not drawn till it lights, and does not follow the sub into the next fall', () => {
+  const g = sea({ ids: ['atolla', 'helmet', 'praya', 'seadevil'] }), { rush } = g; rush.wide = 0.46; g.s.y = -700;
+  const eye = () => new THREE.Vector3(0, g.s.y + 1, 0), M = new THREE.Matrix4();
+  rush.begin([{ id: 'atolla', u: 0.01 }, { id: 'helmet', u: 0.01 }, { id: 'seadevil', u: 0.01 }], 4.2, 0, eye(), g.s.y, true);
+  let hidden = 0;
+  for (let n = 0; n < 120; n++) {
+    g.s.y -= 0.3; rush.update(1 / 60, g.s.y, 18, SLOPE, 0.46);
+    for (const id of ['atolla', 'helmet']) rush.kinds[id].items.forEach((f, i) => { if (!f.on || f.woke !== null) return; rush.kinds[id].mesh.getMatrixAt(i, M); assert.equal(M.elements[0] ** 2 + M.elements[1] ** 2 + M.elements[2] ** 2, 0, `${id}: a dark shape in the window`); hidden++; });
+  }
+  assert.ok(hidden > 100); assert.ok(live(rush, 'atolla').length > 10);
+  // swiped on before its time, with the lamps coming up
+  rush.begin([], 3, 0, eye(), g.s.y, false);
+  for (let n = 0; n < 60; n++) { g.s.y -= 0.3; rush.update(1 / 60, g.s.y, 18, SLOPE, 0.46); }
+  for (const id of ['atolla', 'helmet', 'seadevil']) assert.equal(live(rush, id).length, 0, `${id} is left behind`);
+});

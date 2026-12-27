@@ -25,3 +25,4 @@ export function armhookSquid(L, rings = 7, seg = 8) {
   for (const s of [1, -1]) parts.push(fin([[[s * 0.02 * L, 0.05 * L, 0.2 * L], [s * 0.004 * L, 0.012 * L, 0.5 * L]], [[s * 0.12 * L, 0.045 * L, 0.27 * L], [s * 0.1 * L, 0.03 * L, 0.42 * L]], [[s * 0.2 * L, 0.04 * L, 0.335 * L], [s * 0.2 * L, 0.04 * L, 0.35 * L]]], 0x8a2c24));
   return merge(parts);
 }
+export { crownJelly, helmetJelly, sirenRope, blackSeadevil, glowTips, commonSiphonophore } from './pass-glow.js';

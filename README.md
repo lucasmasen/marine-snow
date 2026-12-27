@@ -19,17 +19,18 @@ There are no enemies and no timer. The point is to be there.
 first animal; tap and the camera takes its picture, which goes into your logbook. Swipe up and the sub
 falls to the next one. Things go past on the way down, shoals, squid, whales: tap one as it goes and you
 have its picture too. (If your device is set to reduce motion, it waits at the surface for a swipe or a
-tap instead.) Once on every dive the lamps
-go off for an animal that makes its own light: touch the dark and it flashes, and the camera takes it by
-that light. The dive ends on the seabed at the thing the site is named for, with a few close looks at
+tap instead.) Part of the way down
+the lamps go out. With them out, almost nothing shines until something moves: then the animals the sub
+disturbs light up, one after another, and go past by their own light. Tap one and it flares, and that is
+your picture of it. The dive stops in the dark once, for an animal that makes its own light. The dive ends on the seabed at the thing the site is named for, with a few close looks at
 what lives around it. On a computer: `Space` or the scroll wheel to fall, click to photograph.
 
 **The full dive** is the whole descent, flown from a keyboard: ballast, trim, weights, sonar, lamps. At
 the real pace it takes from about 12 minutes (the canyon wall) to about 85 (the whale fall), or a couple
 with the clock run fast.
 
-Both are the same water and the same seabed, and an animal met on both is met at the same depths. Thirteen of
-the fourteen kinds that go past in the falls are on the quick dive only.
+Both are the same water and the same seabed, and an animal met on both is met at the same depths. Fourteen of
+the nineteen kinds that go past in the falls are on the quick dive only.
 
 ## Controls (the full dive)
 
@@ -107,6 +108,8 @@ Drag the mouse to look around.
   sub can go years without meeting one. The northern anchovy and the blue whale are kept above 200 m; that line
   is the game's choice. So is the whale's steep climb past the window, and the roll its wake gives the sub; the speed
   it climbs at is the one NOAA gives for a blue whale travelling.
+- With the lamps out there are far more animals, and far closer, than a sub would meet, and they light one after another
+  for the eye. In the dives this is drawn from, most of the light was glowing clouds let go by animals nobody could name.
 - In the quick dive a thumb dragged across the dark leaves blue sparks. Small animals that flash when the
   water is disturbed are real, and animals that make their own light live at every depth the dive
   reaches, but nobody stirs the sea through a window: the sparks are there for the hand. They are not
@@ -155,9 +158,17 @@ Places and animals:
   [bloody-belly comb jelly](https://www.mbari.org/animal/bloody-belly-comb-jelly/),
   [deep-sea crown jelly](https://www.mbari.org/animal/deep-sea-crown-jelly/),
   [common siphonophore](https://www.mbari.org/animal/common-siphonophore/)
+- What lights up when a sub passes, and that a camera saw no light at all while it kept still (100 to 560 m), from dives
+  in this canyon in 1985:
+  Widder and others, "Bioluminescence in the Monterey Submarine Canyon", *Marine Biology* 100, 1989:
+  https://www.polarpelagic.com/wp-content/uploads/2016/05/Widder-et-al.-1989.pdf
+- Light that runs over crown jellies and helmet jellies: Herring and Widder, 2004: https://nora.nerc.ac.uk/id/eprint/114887/
+- The gossamer worm's yellow light: *Luminescence*, 2014: https://doi.org/10.1002/bio.2671
 - What goes past in the falls. MBARI: [giant phantom jelly](https://www.mbari.org/animal/giant-phantom-jelly/),
   [gossamer worm](https://www.mbari.org/animal/gossamer-worm/),
-  [armhook squid](https://www.mbari.org/animal/armhook-squid/), [sperm whales heard off Monterey](https://www.mbari.org/?p=127855),
+  [armhook squid](https://www.mbari.org/animal/armhook-squid/),
+  [black seadevil](https://www.mbari.org/news/amazing-black-sea-devil-anglerfish-observed-in-monterey-bay/) (its range and
+  its light: [Fishes of Australia](https://fishesofaustralia.net.au/Home/species/3586)), [sperm whales heard off Monterey](https://www.mbari.org/?p=127855),
   [Pacific viperfish](https://www.mbari.org/animal/pacific-viperfish/) (records of it from the bay:
   [GBIF](https://api.gbif.org/v1/occurrence/search?scientificName=Chauliodus%20macouni&decimalLatitude=36.5,37&decimalLongitude=-122.6,-121.8&occurrenceStatus=PRESENT&limit=20)).
   Pacific white-sided dolphin: [NOAA](https://www.fisheries.noaa.gov/species/pacific-white-sided-dolphin),

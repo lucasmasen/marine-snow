@@ -256,7 +256,7 @@ async function toChart() {
   }
   makeChart();
   G.state = 'chart';
-  G.quick = null; G.paused = false; G.view = 'pilot'; G.fade = 0;
+  G.quick = null; G.glimpse = null; G.paused = false; G.view = 'pilot'; G.fade = 0;
   quickUi.show(false);
   renderer.adaptRate = 1;
   camera.fov = baseFov; camera.updateProjectionMatrix();
@@ -271,7 +271,7 @@ async function toChart() {
 const gridCache = new Map();
 async function startDive(site, opts = {}) {
   const from = G.state;
-  chartWait = null;      // (a chart being waited for is let go: this dive is what is wanted now)
+  chartWait = null; G.glimpse = null;      // (a chart being waited for is let go: this dive is what is wanted now)
   G.state = 'loading';
   veilText.textContent = 'Sealing the hatch';
   veil.classList.remove('clear');
@@ -346,13 +346,13 @@ async function startDive(site, opts = {}) {
   G.peekYaw = G.peekPitch = 0; G.fade = 0;
   camera.fov = baseFov; camera.updateProjectionMatrix();
   if (rush) rush.dispose();
-  rush = quick ? new Rush(scene, { calm, audio }) : null;
+  rush = quick ? new Rush(scene, { calm, audio, post: postScene }) : null;
   G.quick = quick ? new Drop({ rush, site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0', rand: params.has('seed') ? rng(Number(params.get('seed')) || 1) : undefined }) : null;
   // the animals this dive starts among are built behind the veil, and their program compiled with the rest below:
   // on the quick dive every one it will stop at, so no fall waits on a shape being made; on the long dive the
   // first kind that lives where it begins
   G.life.ready(G.quick ? G.quick.stops.filter((st) => st.kind === 'swim' || st.kind === 'glow').map((st) => st.id) : G.life.mix(Math.max(3, phys.depthOf(s))).slice(0, 1).map((m) => m[0]));
-  if (rush) rush.ready([...new Set(G.quick.passing.flat().map((e) => e.id))]);
+  if (rush) rush.ready([...new Set(G.quick.passing.flat().map((e) => e.as || e.id))]);
   if (chart) chart.hide();
   hud.show(!quick);
   quickUi.show(quick);
@@ -472,7 +472,7 @@ const thumbCanvas = document.createElement('canvas');
 thumbCanvas.width = 384; thumbCanvas.height = 216;
 const stillCam = new THREE.PerspectiveCamera(30, 1, 0.08, 3000);
 // per kind: how far above the point it is listed at its middle is, and how much of it to frame (both in radii)
-const STILL = { anchovy: [0, 0.22], hake: [0, 0.6], armhook: [0, 0.65],
+const STILL = { seadevil: [-0.75, 0.85], anchovy: [0, 0.22], hake: [0, 0.6], armhook: [0, 0.65],
   seapen: [0.85, 0.75], thorny: [0.1, 0.55], crab: [0, 0.9], pompom: [0.25, 0.85], seapig: [0.3, 0.95],
   nettle: [-0.2, 0.48], nanomia: [-0.35, 0.55], comb: [0.4, 0.55], helmet: [-0.15, 0.7], atolla: [-0.2, 0.8], vampire: [0, 0.75],
   rattail: [0, 0.62],
@@ -482,9 +482,10 @@ const PRINT_WIDEST = Math.tan((25 * Math.PI) / 180);      // the widest a quick 
 const _flashAt = new THREE.Vector3(), _flashTo = new THREE.Vector3();
 
 // Fire the flash at (tx, ty, tz) for the picture about to be drawn. t: the tangent of half the picture's
-// height; back: the metres from there to the lens; bias: the exposure bias to work from; day: in daylight.
+// height; back: the metres from there to the lens; bias: the exposure bias to work from; day: in daylight;
+// night: with the lamps out, at something that is not seen by its own light.
 // Gives the exposure the picture is taken at. flashDone() afterwards.
-function flashOn(tx, ty, tz, t, back, bias, day) {
+function flashOn(tx, ty, tz, t, back, bias, day, night = false) {
   _flashAt.copy(G.model.flash).applyMatrix4(G.model.root.matrixWorld);
   _flashTo.set(tx, ty, tz);
   // the water takes its share of the flash on the way out and again on the way back; and in daylight the
@@ -492,8 +493,8 @@ function flashOn(tx, ty, tz, t, back, bias, day) {
   // daylight to speak of, and the camera is not told of the trace there is: those pictures are as they were)
   const { expose, power } = flashFor(renderer.exposure * bias, _flashAt.distanceTo(_flashTo), back, W.uExt.value.y, day ? W.uAmbE.value.y * 0.3 : 0);
   // wide enough to light the whole picture from where the flash sits, corner to corner and a little over
-  G.model.flashOn(_flashTo, Math.min(0.95, Math.max(0.14, Math.atan(t * 2.04) * 1.25 + 0.04)), power);
-  renderer.exposureBias = expose / renderer.exposure; W.uExpose.value = expose;
+  G.model.flashOn(_flashTo, Math.min(0.95, Math.max(0.14, Math.atan(t * 2.04) * 1.25 + 0.04)), power * (night ? GLIMPSE.black : 1), night);
+  renderer.exposureBias = expose / renderer.exposure; W.uExpose.value = expose * (night ? GLIMPSE.over : 1);
   return expose;
 }
 // The flash is over: the camera meters its own picture, and stops down for one that came out too bright.
@@ -506,12 +507,27 @@ const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sf = new THREE.Vect
 const _aim = [0, 0, 0, 0];
 const _sray = new THREE.Ray(), _sinv = new THREE.Matrix4();
 const flashes = [];      // when the last few went off
+// In the dark falls the flash shows the pilot what the camera saw: for a third of a second its light dies away on the
+// animal it went off at, once. hit: what was caught (rush.js); as much light on the glass as on the print, less a little.
+// over: how far the flash outshines what the animals make themselves. black: how much harder it fires than for
+// anything else: skin made to give no light back gives very little
+const GLIMPSE = { long: 0.42, light: 0.85, over: 5, black: 4 };
+function glimpse(dt) {
+  const g = G.glimpse, u = g ? g.t / GLIMPSE.long : 1;
+  if (u >= 1 || !g.f.on) { G.glimpse = null; return false; }
+  g.t += dt; rush.at(g.f, _flashTo, g.along);
+  const far = _flashAt.copy(G.model.flash).applyMatrix4(G.model.root.matrixWorld).distanceTo(_flashTo), eye = renderer.exposure * renderer.exposureBias;
+  const { expose, power } = flashFor(eye, far, _flashTo.distanceTo(camera.position), W.uExt.value.y);
+  const fade = 1 - u * u * (3 - 2 * u); W.uExpose.value = eye * (1 + (GLIMPSE.over - 1) * fade * 0.5);
+  G.model.flashOn(_flashTo, 0.5, (power * expose / eye) * GLIMPSE.black * GLIMPSE.light * fade, true);
+  return true;
+}
 function takeStill(hit, view) {
   const w = canvas.width, h = canvas.height;
   if (!w || !h || (camera.view && camera.view.enabled)) return null;
   // the picture is cut from the middle of the frame to its own shape, so nothing is squeezed in a tall window
   const pw = Math.min(w, (h * 16) / 9), ph = (pw * 9) / 16;
-  const [lift, size] = STILL[hit.id] || [0, 1];
+  const [lift, size] = (!hit.own && STILL[hit.id]) || [0, 1];
   // (where a thing is listed with its own size, that is what is framed, and where it says where its middle is,
   // that is what is aimed at: camera.js)
   const [tx, ty, tz, r] = printAim(hit, lift, size, _aim);
@@ -525,7 +541,7 @@ function takeStill(hit, view) {
   const small = hit.r < 1.5, margin = Math.max(0.3, hit.r * 1.5);
   let taken = false;
   // the flash fires by the lamps, and in daylight without them (camera.js)
-  const day = inDaylight(-camera.position.y), fall = !!(G.quick && G.quick.fright), fire = fall || flashFires(G.model._level, -camera.position.y);
+  const day = inDaylight(-camera.position.y), fall = !!(G.quick && G.quick.fright), fire = fall || flashFires(G.model._level, -camera.position.y), night = fall && G.quick.night && !hit.own;
   // the outside camera, when it has a clear line to the subject, and in daylight a level enough one (camera.js)
   if (small && d > 0.4 && stillSees(ahead, up, !day)) {
     // tan of half the picture's height, from widest (about what the eye takes in at a glance) to a long lens
@@ -537,7 +553,7 @@ function takeStill(hit, view) {
     stillCam.updateProjectionMatrix();
     stillCam.updateMatrixWorld(true);
     su.uPx.value = ph / (2 * t);
-    const exposed = fire ? flashOn(tx, ty, tz, t, d, bias, day) : 0;
+    const exposed = fire ? flashOn(tx, ty, tz, t, d, bias, day, night) : 0;
     const sv = { ...view, port: 0, flash: 0, fade: 0, meter: fire ? 0.4 : 0 };
     renderer.render(scene, postScene, stillCam, sv, 0);
     if (fire) flashDone(exposed, sv);
@@ -566,13 +582,14 @@ function takeStill(hit, view) {
     // the flash lights what is drawn by the lamps' own numbers: the jellies, the snow, the glow in the water.
     // That is all there is to photograph in daylight. It is given the whole frame's angle, wider than the
     // picture: at the window's edge the picture is not centred on what the flash is aimed at.)
-    const lit = small && (day || fall);      // (what is caught in a fall may be anywhere in the window, out of the lamps)
-    const exposed = lit ? flashOn(tx, ty, tz, Math.tan((camera.fov * Math.PI) / 360) / k, hit.d, bias, day) : 0;
+    const lit = small && (day || fall) && !hit.own, streak = su.uStreak.value; if (night) su.uStreak.value = 0;      // (the flash is too quick for the snow to smear)
+    // (what is caught in a fall may be anywhere in the window, out of the lamps)
+    const exposed = lit ? flashOn(tx, ty, tz, Math.tan((camera.fov * Math.PI) / 360) / k, hit.d, bias, day, night) : 0;
     const pv = { ...view, port: k > wide * 1.01 || k < wide * 0.99 ? 0 : view.port, flash: 0, fade: 0, ...(lit ? { meter: 0.4 } : {}) };
     renderer.render(scene, postScene, camera, pv, 0);
     if (lit) { flashDone(exposed, pv); renderer.exposureBias = bias; W.uExpose.value = ue; }
-    camera.clearViewOffset();
-    taken = !small || renderer.centreDistance() > hit.d - margin;
+    camera.clearViewOffset(); su.uStreak.value = streak;
+    taken = !small || renderer.centreDistance() > hit.d * Math.max(0.2, _sf.set(0, 0, -1).applyQuaternion(camera.quaternion).dot(_sd.set(tx, ty, tz).sub(camera.position).normalize())) - margin;
     if (taken && small) {          // the basket's mesh floor passes that test: look for it on the line of sight
       _sinv.copy(root).invert();
       _sray.origin.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_sinv);
@@ -787,6 +804,8 @@ function tick(dt) {
   // how far the eye may open with the lamps on: the outside camera's limit depends on how near the ground is
   renderer.maxExposure = G.view === 'pilot' || !(G.model._level > 0.02) ? eyeLimit('pilot', G.model._level)
     : eyeLimit(G.view, G.model._level, litReach(env.heightAt, s.x, s.y, s.z, s.yaw));
+  // (lamps come on while the eye is still wide open to the dark: it is not left so for the frames that would be white)
+  if (G.model._level > 0.02 && renderer.exposure > renderer.maxExposure) renderer.exposure = renderer.maxExposure;
   G.model.spinProps({ fwd: s.thrF, yaw: s.thrY, vert: s.thrV, side: s.thrS }, dt);
   G.model.crewLife(W.uTime.value);
   G.model.setWeights(s.descentWeights, s.ascentWeights);
@@ -803,12 +822,12 @@ function tick(dt) {
   // lamps off where the sun does not reach: the faster the sub moves, the more plankton it sets blinking
   const sparkAim = (G.model._level < 0.02 ? 1 : 0) * Math.min(1, Math.max(0, (depth - 120) / 150))
     * (0.15 + 0.85 * Math.min(1, Math.hypot(s.vx, s.vy, s.vz) / 0.5));
-  su.uSpark.value += (sparkAim - su.uSpark.value) * Math.min(1, dt * 1.5);
+  su.uSpark.value += (sparkAim * (G.quick && G.quick.night ? 8 : 1) - su.uSpark.value) * Math.min(1, dt * (rush && rush.dark ? 5 : 1.5));
 
   G.flash = Math.max(0, G.flash - dt * 6);
   // colour adaptation: under the lamps the eye pulls back some of the red the water took
   const ambLum = _Ed[1] * 0.02, lampLum = lampOn * 0.05;
-  const k = lampLum / (lampLum + ambLum + 1e-6);
+  const k = lampLum / (lampLum + ambLum + 1e-6) * (rush && rush.dark ? Math.min(1, G.model._level * 4) : 1);
   _wb[0] = 1 + 1.25 * k; _wb[1] = 1; _wb[2] = 1 - 0.04 * k;
   // ...and in sunlit water it settles toward the green of the sunlight that is left. Without this
   // the screen paints the whole upper ocean in one pure primary, a neon no diver or camera sees.
@@ -826,7 +845,7 @@ function tick(dt) {
   // all the way (ocean.LAMP_ADAPT), so lit mud reads as mud and not as neon, bone is the colour of
   // bone, and a yellow float eight metres off is yellow again. With the lamps off in the dark there
   // is nothing to settle toward and the picture is left alone.
-  const lampD = (G.lampAdapt ?? ocean.LAMP_ADAPT) * lampOn * (1 - day);
+  const lampD = (G.lampAdapt ?? ocean.LAMP_ADAPT) * lampOn * (1 - day) * (rush && rush.dark ? Math.min(1, G.model._level * 4) : 1);
   ocean.lampWhite(renderer.litRed, opt.a, _lampWhite);
   const sunY = 0.2126 * _Ed[0] + 0.7152 * _Ed[1] + 0.0722 * _Ed[2];
   const lampY = 0.2126 * _lampWhite[0] * _wb[0] + 0.7152 * _lampWhite[1] * _wb[1] + 0.0722 * _lampWhite[2] * _wb[2];
@@ -839,7 +858,10 @@ function tick(dt) {
     Ed: _Ed, Kd: _Kd, rays: Math.max(0, 1 - depth / 90), port: G.view === 'pilot' ? 1 : 0,
     flash: G.flash, fade: G.fade, march: 34, wb: _wb, adapt: _adapt, guard: lampD / (lampD + sunD + 1e-9),
   };
-  renderer.render(scene, postScene, camera, frameView, dt);
+  // (it is over before the eye can settle on it: the exposure is left where it was)
+  const shown = G.glimpse && glimpse(G.paused ? 0 : dt);
+  renderer.render(scene, postScene, camera, frameView, shown ? 0 : dt);
+  if (shown) G.model.flashOff();
 
   if (!G.paused) {
     const ctx = { camera, lampLevel: G.model._level, warp: G.warp, view: G.view };
@@ -847,13 +869,14 @@ function tick(dt) {
       G.shot = false;
       const q = G.quick;
       perfSkip = 2;
-      const hit = q ? q.shoot(ctx) : G.mission.shoot(ctx), going = q && !!q.fright;      // going: taken of something passing in a fall
+      const hit = q ? q.shoot(ctx) : G.mission.shoot(ctx), going = q && !!q.fright, near = going && q.night && !hit.own ? q.fright : null;      // going: taken of something passing in a fall
       if (hit !== undefined) {
         const thumb = hit ? takeStill(hit, frameView) : null;
         const fresh = !!hit && !book.species[hit.id];
         if (thumb === false) { if (q) q.shot(null); else G.mission.blocked(); }
         else { G.mission.record(hit, thumb); if (q) q.shot(hit, thumb, fresh); }
-        G.flash = q && q.ownLight ? 0 : flashDue(flashes, performance.now(), going) ? (going ? 0.28 : 1) : 0;      // (in a fall only a wink of it: the view is what is going past)
+        G.flash = (q && q.ownLight) || (hit && hit.own) ? 0 : flashDue(flashes, performance.now(), going) ? (near ? 0.12 : going ? 0.28 : 1) : 0;      // (in a fall only a wink of it: the view is what is going past)
+        G.glimpse = near && thumb !== false && G.flash ? { t: 0, f: near.f, along: near.along } : null;
              // no strobe for a picture taken by the animal's own light
         audio.shutter();
       }

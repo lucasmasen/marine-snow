@@ -1247,14 +1247,22 @@ export function buildSub({ lean = false } = {}) {
     // opened to `half` radians either side, with `power` in the lamps' own units (kilocandela). The game has
     // three lit lamps and a set of shaders built for three, so for that one picture the spot lamp's light
     // stands in for the flash, and the spot itself is missing from the photograph. flashOff() puts it back.
-    flashOn(target, half, power) {
+    // dark: the lamps are out, and their lights out of the scene: they are put back in it, unlit, for the flash to have one.
+    flashOn(target, half, power, dark = false) {
       const i = FLASH_LAMP, L = lamps[i].light;
       root.updateWorldMatrix(true, false);
       if (!api._flash) {
         api._flash = {
-          pos: L.position.clone(), aim: L.target.position.clone(), intensity: L.intensity, angle: L.angle, penumbra: L.penumbra, color: L.color.clone(),
+          seen: lamps.map((l) => l.light.visible), pos: L.position.clone(), aim: L.target.position.clone(), intensity: L.intensity, angle: L.angle, penumbra: L.penumbra, color: L.color.clone(),
           uPos: W.uLampPos.value[i].clone(), uDir: W.uLampDir.value[i].clone(), uCol: W.uLampCol.value[i].clone(), uCone: W.uLampCone.value[i].clone(), uBack: W.uLampBack.value[i],
         };
+      }
+      // (and at something as near as the fall's own animals it comes from the side: what lights the face turned to the
+      // window is the flash off the sub's white hull above it, an eighth as strong. The port flood's light stands in for that)
+      if (dark) {
+        const B = lamps[0].light; if (!api._flash.fill) api._flash.fill = [B.position.clone(), B.target.position.clone(), B.angle, B.intensity];
+        api.showLamps(true); B.position.set(0.1, 0.6, -0.8); B.target.position.copy(target).applyMatrix4(new THREE.Matrix4().copy(root.matrixWorld).invert());
+        B.angle = 0.8; B.intensity = power * 0.12; B.updateMatrixWorld(true); B.target.updateMatrixWorld(true);
       }
       L.position.copy(api.flash);
       L.target.position.copy(target).applyMatrix4(new THREE.Matrix4().copy(root.matrixWorld).invert());
@@ -1270,6 +1278,8 @@ export function buildSub({ lean = false } = {}) {
       const f = api._flash, i = FLASH_LAMP, L = lamps[i].light;
       if (!f) return;
       api._flash = null;
+      lamps.forEach((l, k) => { l.light.visible = f.seen[k]; });
+      if (f.fill) { const B = lamps[0].light; B.position.copy(f.fill[0]); B.target.position.copy(f.fill[1]); B.angle = f.fill[2]; B.intensity = f.fill[3]; B.updateMatrixWorld(true); B.target.updateMatrixWorld(true); }
       L.position.copy(f.pos); L.target.position.copy(f.aim);
       L.intensity = f.intensity; L.angle = f.angle; L.penumbra = f.penumbra; L.color.copy(f.color);
       L.updateMatrixWorld(true); L.target.updateMatrixWorld(true);

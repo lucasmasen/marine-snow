@@ -1173,12 +1173,12 @@ test('in daylight the flash fires without the lamps, behind a quick shutter; and
   // main.js does as these say (the pictures themselves are looked at in a browser)
   const main = readFileSync(path.join(DATA, '..', 'src', 'main.js'), 'utf8');
   assert.match(main, /flashFor\(renderer\.exposure \* bias, [^;]+, day \? W\.uAmbE\.value\.y \* 0\.3 : 0\);/, 'the camera is told how much daylight there is, and in the dark that there is none');
-  assert.match(main, /const day = inDaylight\(-camera\.position\.y\), fall = !!\(G\.quick && G\.quick\.fright\), fire = fall \|\| flashFires\(G\.model\._level, -camera\.position\.y\);/);
+  assert.match(main, /const day = inDaylight\(-camera\.position\.y\), fall = !!\(G\.quick && G\.quick\.fright\), fire = fall \|\| flashFires\(G\.model\._level, -camera\.position\.y\), night = fall && G\.quick\.night && !hit\.own;/);
   assert.match(main, /if \(small && d > 0\.4 && stillSees\(ahead, up, !day\)\) \{/);
-  assert.match(main, /const exposed = fire \? flashOn\(tx, ty, tz, t, d, bias, day\) : 0;/);
+  assert.match(main, /const exposed = fire \? flashOn\(tx, ty, tz, t, d, bias, day, night\) : 0;/);
   assert.match(main, /frameStart\(ox \+ vw \/ 2, w, vw, small \? pw \/ w : 1\), frameStart\(oy \+ vh \/ 2, h, vh, small \? ph \/ h : 1\), vw, vh\)/, 'a small thing may be anywhere in a tall window; a large thing is framed as it always was');
-  assert.match(main, /const lit = small && \(day \|\| fall\);/, 'through the window: the flash in daylight and in a fall, the lamps in the dark');
-  assert.match(main, /const exposed = lit \? flashOn\([^;]+, hit\.d, bias, day\) : 0;/);
+  assert.match(main, /const lit = small && \(day \|\| fall\) && !hit\.own, streak = /, 'through the window: the flash in daylight and in a fall, the lamps in the dark');
+  assert.match(main, /const exposed = lit \? flashOn\([^;]+, hit\.d, bias, day, night\) : 0;/);
   const [, lift, size] = main.match(/nettle: \[(-?[\d.]+), ([\d.]+)\]/).map(Number);
   assert.ok(lift > -0.5 && size < 0.7, 'a sea nettle is framed on its bell, not on two metres of tentacles');
   // and the long dive's camera goes by the same rule as the quick one's
@@ -1546,7 +1546,7 @@ test('the logbook says where to look: every hint names the dives the game really
   const { SITES } = await import('../src/sites.js');
   const { BENTHIC, MIDWATER, LAMPFISH_LAYER, RATTAIL } = await import('../src/life.js');
   const ids = Object.keys(SPECIES), sites = SITES.map((s) => s.id);
-  assert.equal(ids.length, 41);
+  assert.equal(ids.length, 42);
 
   // every entry is one of three kinds: on the seabed at named sites, adrift in a band of depths, or a dive's own target
   for (const id of ids) {
@@ -1641,6 +1641,7 @@ test('the logbook keeps to what its sources say: no animal is met outside the de
     baird: '760 to 1,220 m',             // NOAA: feeds between 2,500 and 4,000 feet
     phantom: 'surface to 6,700 m',       // MBARI's page for the animal
     sperm: '300 to 800 m',               // Wikipedia
+    seadevil: '100 to 4,500 m',         // Fishes of Australia; the one filmed here was at about 580 m
     gossamer: 'surface to 3,700 m',      // MBARI's page for the animal
   };
   assert.deepEqual(Object.fromEntries(drifters.map((id) => [id, SPECIES[id].home])), PRINTED);
@@ -2330,7 +2331,7 @@ test('under the lamps, bone is the colour of bone and pale mud is grey: sight go
   const main = readFileSync(path.join(DATA, '..', 'src', 'main.js'), 'utf8');
   // one setting, in one place, and the game uses it
   assert.ok(ocean.LAMP_ADAPT >= 0.85 && ocean.LAMP_ADAPT < 1, `nearly, not wholly: ${ocean.LAMP_ADAPT}`);
-  assert.ok(main.includes('const lampD = (G.lampAdapt ?? ocean.LAMP_ADAPT) * lampOn * (1 - day);'));
+  assert.ok(main.includes('const lampD = (G.lampAdapt ?? ocean.LAMP_ADAPT) * lampOn * (1 - day) * (rush'));
   assert.ok(!/const LAMP_ADAPT\b/.test(main), 'no second copy to drift');
   // The picture as the game makes it, for one thing in view: lamp light out and back through the water,
   // the fixed lift of red under the lamps, the eye's matrix for the white the lit picture shows, and the

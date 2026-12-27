@@ -49,7 +49,7 @@ export const SPECIES = {
   nanomia: { name: 'Common siphonophore', latin: 'Nanomia bijuga', home: 'surface to 700 m', band: [30, 700],
     fact: 'Not one animal but a colony of specialised bodies on one stem. A main predator of krill in Monterey Bay. Up to 30 cm long.' },
   praya: { name: 'Giant siphonophore', latin: 'Praya dubia', home: 'surface to 600 m', band: [300, 600],
-    fact: 'A colony that can reach 40 m, longer than a blue whale, and thin as a broomstick. It glows bright blue when startled.' },
+    fact: 'A colony that can reach 40 m, longer than a blue whale. In this canyon a sub brushed the end of one, and all that could be seen of it glowed blue for more than 45 seconds.' },
   comb: { name: 'Bloody-belly comb jelly', latin: 'Lampocteis cruentiventer', home: '250 to 1,500 m', band: [250, 1500],
     fact: 'Red light does not reach this deep, so red is as good as black. The blood-red gut hides the glow of anything it has just eaten. Up to 16 cm.' },
   lampfish: { name: 'Northern lampfish', latin: 'Stenobrachius leucopsarus', home: '700 to 1,000 m', band: [700, 1000],
@@ -72,6 +72,8 @@ export const SPECIES = {
     fact: 'Its skin fades from dark to almost white as it ages, and it is covered in scars, many from other dolphins\' teeth.' },
   viperfish: { name: 'Pacific viperfish', latin: 'Chauliodus macouni', home: '200 to 1,500 m', band: [200, 1500], passes: true,
     fact: 'Two fangs rise from its bottom jaw past its own eyes, and its teeth close round prey like a cage.' },
+  seadevil: { name: 'Black seadevil', latin: 'Melanocetus johnsonii', home: '100 to 4,500 m', band: [580, 2000], passes: ['clamfield', 'container', 'whalefall'],
+    fact: 'One was filmed in Monterey Canyon in 2014, about 580 m down. Glowing bacteria light the lure on her head.' },
   hake: { name: 'Pacific hake', latin: 'Merluccius productus', home: '50 to 500 m', band: [50, 500], passes: true,
     fact: 'The inside of its mouth is black. At night it rises from the deep to hunt.' },
   armhook: { name: 'Armhook squid', latin: 'Gonatidae', home: 'surface to 2,000 m', band: [100, 2000], passes: true,
@@ -82,10 +84,10 @@ export const SPECIES = {
     fact: 'One tagged off southern California stayed down for 81.7 minutes on a single feeding dive.' },
   phantom: { name: 'Giant phantom jelly', latin: 'Stygiomedusa gigantea', home: 'surface to 6,700 m', band: [1000, 3300], passes: ['container', 'whalefall'],
     fact: 'Four ribbon arms that can grow to more than 10 m long. MBARI\'s robots have seen it only nine times.' },
-  sperm: { name: 'Sperm whale', latin: 'Physeter macrocephalus', home: '300 to 800 m', band: [300, 800], passes: true,
+  sperm: { name: 'Sperm whale', latin: 'Physeter macrocephalus', home: '300 to 800 m', band: [300, 800], passes: ['clamfield', 'container', 'whalefall'],
     fact: 'The loudest animal on Earth. A microphone off Monterey can hear its clicks from as far as 160 km away.' },
   gossamer: { name: 'Gossamer worm', latin: 'Tomopteris', home: 'surface to 3,700 m', band: [500, 3700], passes: ['clamfield', 'container', 'whalefall'],
-    fact: 'It rows through the water with soft paddles, and some kinds let go glowing fluid when threatened.' },
+    fact: 'Most glowing sea animals make blue light. Most of those tested from Monterey Bay glow yellow, from the tips of their paddles.' },
   container: { name: 'Shipping container', latin: 'lost February 2004', target: 'container',
     fact: 'One of 24 lost from the Med Taipei in a storm. It is 12.2 m long and holds 1,159 steel-belted tyres. MBARI found it in June 2004 and surveyed the life on it in 2011.' },
   whale: { name: 'Gray whale skeleton', latin: 'Eschrichtius robustus', target: 'whalefall',
@@ -127,7 +129,7 @@ export function whereToLook(id) {
   // (an animal that is only ever met going past, in the falls of the quick dive, is not on the full dive at all)
   if (sp.passes) {
     const on = SITES.filter((s) => sp.passes === true || sp.passes.includes(s.id));
-    return `in open water, ${sp.home}${/^surface /.test(sp.home) && lo >= 100 ? ` (in this game, below ${lo.toLocaleString('en-US')} m)` : ''}. It goes past the window as the sub falls, on ${on.length === SITES.length ? 'any quick dive' : `the quick dive${on.length > 1 ? 's' : ''} to ${listed(on.map(called))}`}.`;
+    return `in open water, ${sp.home}${(/^surface /.test(sp.home) ? lo >= 100 : lo >= 100 + parseInt(sp.home.replace(/,/g, ''), 10)) ? ` (in this game, below ${lo.toLocaleString('en-US')} m)` : ''}. It goes past the window as the sub falls, on ${on.length === SITES.length ? 'any quick dive' : `the quick dive${on.length > 1 ? 's' : ''} to ${listed(on.map(called))}`}.`;
   }
   const among = SITES.filter((s) => s.targetDepth >= lo && s.targetDepth <= hi), below = SITES.filter((s) => s.targetDepth > hi);
   let go;
