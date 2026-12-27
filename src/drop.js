@@ -44,13 +44,38 @@ export const GLOWS = ['atolla', 'helmet', 'praya', 'vampire'];
 export const MEET = { nettle: 2.7, larvacean: 2.6, nanomia: 1.7, praya: 4.6, comb: 1.3, helmet: 1.8, atolla: 1.7, vampire: 1.9, lampfish: 2.8 };
 // How the picture is framed at a meeting: the animal takes this share of the window's height or of its width,
 // whichever it reaches first, and the lens never closes down past `tight` degrees nor opens past the window's own.
-export const FRAME = { tall: 0.5, wide: 0.62, tight: 22, rush: 9 };
+// On the seabed the picture is the outside camera's, and that has a long lens: it closes down to `zoom` degrees.
+// `ease`: how fast the lens goes to where it is wanted (1/s). `swing`: the lens (degrees) from which the outside
+// camera's head turns at its full rate (see headRate).
+export const FRAME = { tall: 0.5, wide: 0.62, tight: 22, zoom: 6, ease: 3.4, rush: 9, swing: 40 };
 
 // The angle of view (degrees, top to bottom) that frames something `w` by `h` metres, `d` metres off, in a
-// window `aspect` times as wide as it is tall; never wider than `base`, the window's own.
-export function lensFor(w, h, d, aspect, base) {
+// window `aspect` times as wide as it is tall; never wider than `base`, the window's own, nor closer than `tight`.
+export function lensFor(w, h, d, aspect, base, tight = FRAME.tight) {
   const need = Math.max(h / FRAME.tall, w / (FRAME.wide * aspect));
-  return Math.min(base, Math.max(FRAME.tight, (2 * Math.atan(need / (2 * Math.max(d, 0.1))) * 180) / Math.PI));
+  return Math.min(base, Math.max(tight, (2 * Math.atan(need / (2 * Math.max(d, 0.1))) * 180) / Math.PI));
+}
+// The lens `dt` seconds on, on its way from `now` to `want` (degrees). It opens and closes by ratio: the same share
+// of the picture each moment, and the same at any frame rate. (Moved by degrees, a degree is nothing at seventy
+// and a sixth of the picture at six: a long lens let go jumped half open in a single frame.)
+export const easeLens = (now, want, dt) => now * Math.pow(want / now, 1 - Math.exp(-FRAME.ease * dt));
+// How fast the head turns to what it is looking at (1/s), through a lens of `fov` degrees. At a stop, at its full
+// rate. On the move the lens may still be long (the player has just moved on from a close look, and it opens by
+// ratio), and a turn of the head through a long lens is a whip of seabed across the window: it turns in proportion.
+export const headRate = (fov, held) => 3 * (held ? 1 : Math.min(1, fov / FRAME.swing));
+// One thing on the seabed, as the outside camera takes it. Where its middle is: a thing listed with its own size
+// (the wreck's animals, targets.js) has it where it is listed; one with a model of its own on the mud (life.js)
+// says where; for anything else the listed radius is taken for the thing's own, standing on the ground.
+export const middleOf = (j, out) => (j.mid ? out.set(j.mid[0], j.mid[1], j.mid[2]) : out.set(j.x, j.y + (j.size ? 0 : j.r * 0.5), j.z));
+// And the room it takes in the window from where the lens is: [across, up and down], in metres, with a little air
+// round it. Something standing on the mud is looked down on: seen from above, its width is height in the picture too.
+// (From above: along its own up, j.up, which on a cliff points out from the rock. The sub comes at a cliff bows on.)
+export function outlineOf(j, lens, out = [0, 0]) {
+  if (!j.box) { out[0] = out[1] = (j.size || j.r) * 2.3; return out; }
+  const m = middleOf(j, _o), dx = lens.x - m.x, dy = lens.y - m.y, dz = lens.z - m.z, d = Math.max(Math.hypot(dx, dy, dz), 0.1);
+  const u = j.up, s = Math.min(1, Math.abs(u ? dx * u[0] + dy * u[1] + dz * u[2] : dy) / d);
+  out[0] = j.box[0] * 1.15; out[1] = (j.box[1] * Math.sqrt(1 - s * s) + j.box[0] * s) * 1.15;
+  return out;
 }
 
 // The chance an animal turns up on one dive. The common ones nearly always do; the rare ones are a
@@ -121,7 +146,8 @@ export function loadQuick() {
 }
 export function saveQuick(q) { try { localStorage.setItem(KEY, JSON.stringify(q)); } catch (e) { /* the dive still works */ } }
 
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _o = new THREE.Vector3(), _t = new THREE.Vector3();
+const _span = [0, 0];
 const UP = new THREE.Vector3(0, 1, 0);
 const _n = [0, 1, 0];
 const STEEP = 0.45;      // how far the ground's normal leans from upright (0 level, 1 a cliff) before it counts as a face: a slope of about 1 in 2
@@ -219,7 +245,16 @@ export class Drop {
   shoot(ctx) {
     const base = this.mission.shoot(ctx);
     if (base === undefined) return undefined;
-    return this.heroHit(ctx) || base;
+    const hero = this.heroHit(ctx);
+    if (hero || !base) return hero || base;
+    // (what is under the cross-hairs is found by the room given to aim at it, and through a long lens that room is
+    // wider than the window: a thing with no part of it in the picture is not what was photographed)
+    const cam = ctx.camera, real = base.size || base.r, t = Math.tan((cam.fov * Math.PI) / 360) * base.d, m = base.mid;
+    if (m) _b.set(m[0], m[1], m[2]); else _b.set(base.x, base.y, base.z);
+    _b.project(cam);
+    // how far outside the window its middle is, across and up, in metres where it lies: off a corner, both count
+    const ex = Math.max(0, Math.abs(_b.x) - 1) * t * cam.aspect, ey = Math.max(0, Math.abs(_b.y) - 1) * t;
+    return _b.z < 1 && ex * ex + ey * ey < real * real ? base : null;
   }
 
   heroHit(ctx) {
@@ -229,9 +264,10 @@ export class Drop {
     _b.copy(h.at(_a)).project(cam);
     if (!(_b.z < 1 && Math.abs(_b.x) < 0.96 && Math.abs(_b.y) < 0.96)) return null;
     // the camera is told where the animal is listed, as it is for any other photograph: it frames from there
+    // (and, for one of the wreck's own, which says its size, where its middle is: see meet)
     const p = h.pos(_a), d = p.distanceTo(cam.position);
     if (d > 30 || d < 0.2) return null;
-    return { id: h.id, d, r: h.r, x: p.x, y: p.y, z: p.z };
+    return { id: h.id, d, r: h.r, size: h.size, mid: h.mid, x: p.x, y: p.y, z: p.z };
   }
 
   // The camera has fired. hit: what it took (null: nothing); fresh: new to the logbook.
@@ -356,8 +392,10 @@ export class Drop {
       this.hero = { id: t.id, r: t.r, span: null, at, pos: at };
       if (this.cam !== 'still') this.cut = { to: 'still', t: 0 };
     } else if (to.kind === 'close') {
-      const j = to.subject;
-      this.hero = { id: j.id, r: j.r, span: [j.r * 2.3, j.r * 2.3], at: (out) => out.set(j.x, j.y + j.r * 0.5, j.z), pos: (out) => out.set(j.x, j.y, j.z) };
+      const j = to.subject, mid = middleOf(j, new THREE.Vector3());
+      // (mid is for the print: a thing that says its own size is aimed at by its own middle too, where it says one.
+      // The animals of the mud are aimed at as their kind always was: main.js STILL)
+      this.hero = { id: j.id, r: j.r, size: j.size, mid: j.size ? j.mid : undefined, span: (lens) => outlineOf(j, lens, _span), at: (out) => out.copy(mid), pos: (out) => out.set(j.x, j.y, j.z) };
     }
   }
 
@@ -367,7 +405,10 @@ export class Drop {
     if (this.mode === 'fall') return this.calm ? base : base + FRAME.rush;
     const h = this.hero;
     if (!h || !h.span || this.mode !== 'hold') return base;
-    return lensFor(h.span[0], h.span[1], h.at(_a).distanceTo(this.camera.position), this.camera.aspect, base);
+    const span = typeof h.span === 'function' ? h.span(this.camera.position) : h.span;
+    // (the outside camera has the long lens; the pilot's own eyes, at the window, close no further than `tight`.
+    // Nor does the lens for a player who has asked for less motion: no further for them than it ever did.)
+    return lensFor(span[0], span[1], h.at(_a).distanceTo(this.camera.position), this.camera.aspect, base, this.cam === 'still' && !this.calm ? FRAME.zoom : FRAME.tight);
   }
 
   // Let go of the animal of the last meeting: it is left behind in the water where it was.
@@ -394,24 +435,31 @@ export class Drop {
   // kind, and nothing that would mean nosing into the steel or the skeleton.
   survey() {
     const s = this.sub, found = new Map(), special = this.mission ? this.mission.def.special : [];
-    const see = (id, x, y, z, r) => {
+    const see = (id, x, y, z, r, more) => {
       if (id === this.targets.main.id || id === 'rattail' || id === 'lampfish' || !(r > 0)) return;
       const d = Math.hypot(x - s.x, z - s.z);
       if (d > DROP.reach || d < 1.2) return;
       const had = found.get(id);
-      if (!had || d < had.d) found.set(id, { id, x, y, z, r, d });
+      if (!had || d < had.d) found.set(id, { id, x, y, z, r, d, more });
     };
     this.targets.each(see);
     this.life.each(see);
     const list = [...found.values()].sort((a, b) => (special.includes(b.id) - special.includes(a.id)) || (a.d - b.d));
     let px = s.x, pz = s.z, n = 0;
-    for (const j of list) {
+    for (const f of list) {
       if (n >= DROP.closeStops) break;
-      const pose = this.poseFor(j, px, pz);
+      const j = this.shape(f), pose = this.poseFor(j, px, pz);
       if (!pose) continue;
       this.stops.push({ kind: 'close', id: j.id, subject: j, pose, depth: Math.round(-pose.y) });
       px = pose.x; pz = pose.z; n++;
     }
+  }
+
+  // What is known of one thing found on the seabed: where it is listed and the room it is given and, where the sea
+  // or the wreck can say, its own size, its outline and its middle.
+  shape({ id, x, y, z, r, d, more }) {
+    const o = more && this.life.outline ? this.life.outline(more) : null;
+    return { id, x, y, z, r, d, size: more ? more.size : undefined, box: o ? o.box : undefined, mid: o ? o.mid : more ? more.mid : undefined, up: o ? o.up : undefined };
   }
 
   // Where the sub should sit for the still camera to look at one thing on the seabed, coming from (px, pz):
@@ -419,7 +467,7 @@ export class Drop {
   // about 35 degrees, and nothing between the two. It tries the straight way in first (on a slope: straight at the
   // slope), then round to either side and higher. null if no such spot is clear of rock and steel.
   poseFor(j, px, pz) {
-    const k = this.still, ground = this.seabed.height(j.x, j.z), ty = j.y + j.r * 0.5;
+    const k = this.still, ground = this.seabed.height(j.x, j.z), t = middleOf(j, _t), tx = t.x, ty = t.y, tz = t.z;
     // On a steep face it comes in from open water, bows to the rock. The straight way in was as likely to bring it
     // over the top, where the least it may hover is metres above the thing, looking down the face at it from afar.
     const n = this.seabed.normal ? this.seabed.normal(j.x, j.z, _n) : null;
@@ -430,12 +478,12 @@ export class Drop {
         // the lens is k.x to starboard and -k.z ahead of the middle of the sub: find where the middle goes
         const above = Math.max(0.35, ground + phys.SUB.skid + lift + k.y - ty);
         const off = clamp(above / 0.7, 1.2, 3.4);
-        const cx = j.x - dx * off, cz = j.z - dz * off;                               // the lens
+        const cx = tx - dx * off, cz = tz - dz * off;                                 // the lens
         const x = cx + dx * k.z + dz * k.x, z = cz + dz * k.z - dx * k.x;             // the middle of the sub
         const under = this.env.heightAt(x, z);
         if (this.targets.top && this.targets.top(x, z, this.seabed.height(x, z)) > this.seabed.height(x, z) + 0.05) continue;
         const y = Math.max(under, ground - 0.4) + phys.SUB.skid + lift, cy = y + k.y;
-        if (cy < ty + 0.2 || !this.sees(cx, cy, cz, j.x, ty, j.z)) continue;
+        if (cy < ty + 0.2 || !this.sees(cx, cy, cz, tx, ty, tz)) continue;
         return { x, y, z, yaw };
       }
     }
@@ -462,7 +510,7 @@ export class Drop {
       const ahead = dx * sy - dz * cy, right = dx * cy + dz * sy, flat = Math.hypot(ahead, right);
       // only once it is near: a thing still far below would have the pilot staring at the floor all the way down
       if (flat > 0.3 && Math.abs(dy) < Math.max(6, flat * 1.2)) { yaw = clamp(Math.atan2(right, ahead), -0.7, 0.7); pitch = clamp(Math.atan2(dy, flat), -0.95, 0.12); }
-      if (this.aimed) this.aim.lerp(p, Math.min(1, dt * 3)); else { this.aim.copy(p); this.aimed = true; }
+      if (this.aimed) this.aim.lerp(p, Math.min(1, dt * headRate(this.camera.fov, this.mode === 'hold'))); else { this.aim.copy(p); this.aimed = true; }
     } else if (!this.aimed) this.aim.set(s.x + sy * 6, s.y - 1.5, s.z - cy * 6);
     const k = Math.min(1, dt * 2.6);
     this.look.yaw += (yaw - this.look.yaw) * k;

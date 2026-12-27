@@ -20,7 +20,7 @@ import { ClimbGauge, aimLine, wayLine } from '../src/hud.js';
 import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 import { SiltSim } from '../src/silt.js';
 import { profileScale } from '../src/screens.js';
-import { siltDepth, flipper, WORM_CLUSTERS, PAINT, paintPatches, containerPaint, VALVE_REST, restValve } from '../src/targets.js';
+import { Targets, siltDepth, flipper, WORM_CLUSTERS, TANGLE, SHELL, PAINT, paintPatches, containerPaint, VALVE_REST, restValve } from '../src/targets.js';
 import { orbitElevation, FLASH, flashFor, flashStop, flashFires, inDaylight, stillSees, STILL_UP, frameStart, EYE, eyeLimit, litReach, HAZE, hazeShare } from '../src/camera.js';
 import * as THREE from '../vendor/three.module.js';
 import { bakeWear, buildSub, LAMPS, FLASH_POS, skinOver, gazeAt } from '../src/submodel.js';
@@ -2433,3 +2433,192 @@ test('an empty clam shell lies on the mud that is drawn: hollow up it shows its 
   assert.ok(!/smoothstep\(0\.34, 0\.08, shR/.test(look), 'not by the few flat faces');
 });
 
+
+test('what can be photographed says how big it is: the wreck\'s shells by their own models, the tube worms as tangles, and each animal on the mud by its outline', async () => {
+  const { scallop, whelk, osedax } = await import('../src/creatures.js');
+  const { Life } = await import('../src/life.js');
+  const { findSubject } = await import('../src/mission.js');
+  const reach = (geo) => { const p = geo.getAttribute('position'); let m = 0; for (let i = 0; i < p.count; i++) m = Math.max(m, Math.hypot(p.getX(i), p.getZ(i))); return m; };
+  // a shell's size on the list is its model's: how far it reaches from its middle, flat on the steel
+  near(reach(scallop()), SHELL.scallop, 0.0015, 'scallop:'); near(reach(whelk()), SHELL.whelk, 0.0015, 'whelk:'); near(reach(osedax(4)), SHELL.osedax, 0.0015, 'bone worm:');
+  const src = readFileSync(path.join(SRC, 'targets.js'), 'utf8');
+  assert.match(src, /onBox\(scallops, 70, 0\.3, SHELL\.scallop\); onBox\(whelks, 34, 0\.75, SHELL\.whelk\);/, 'the room a shell is given on the steel is the same figure');
+  // a bone worm stands up off the bone: its middle is up its stalk (the sites as they are built are asked below)
+  { const g = osedax(4); g.computeBoundingBox(); const c = g.boundingBox.getCenter(new THREE.Vector3()); assert.ok(c.y > 0.015 && c.y > 4 * Math.hypot(c.x, c.z) * 0.5, `the worm's middle is up its stalk: ${c.toArray()}`); }
+  // the tube worms listed are the tangles, each by its own cluster's reach: a lone worm is not what a camera comes for
+  assert.equal(TANGLE, 5, 'five or more is a tangle');
+  assert.ok(WORM_CLUSTERS.some(([count]) => count >= TANGLE) && WORM_CLUSTERS.some(([count]) => count < TANGLE));
+  assert.ok(WORM_CLUSTERS.filter(([count]) => count >= TANGLE).reduce((a, c) => a + c[2], 0) >= 40, 'no fewer are listed than were');
+  for (const [count, seed] of WORM_CLUSTERS) if (count >= TANGLE) assert.ok(reach(tubeWorm(seed, count)) > 0.06, `a tangle of ${count} is worth a picture`);
+  const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+  cam.lookAt(0, 0, -3); cam.updateMatrixWorld(true);
+  const wreck = (s) => ({ each(fn) { fn(s.id, s.x, s.y, s.z, s.r, s); } }), none = { each() {} };
+  const hit = findSubject(cam, none, wreck({ id: 'scallop', x: 0, y: 0, z: -3, r: 0.15, size: 0.03 }));
+  assert.equal(hit.id, 'scallop'); assert.equal(hit.r, 0.15); assert.equal(hit.size, 0.03, 'the long dive\'s camera is told the size too');
+  assert.equal(findSubject(cam, { each(fn) { fn('crab', 0, 0, -3, 0.3); } }, none).size, undefined);
+  assert.equal(findSubject(cam, { each(fn) { fn('crab', 0, 0, -3, 0.3, { m: 1 }); } }, none).size, undefined);
+
+  // on the mud: each kind's outline is its own model's, at the size it was set down, and its middle is inside it
+  // (level ground in stripes of rock and mud, so that what lives on either is set down)
+  const bed = (deep) => ({ _o: {}, sample(x) { const o = this._o; o.h = -deep; o.rock = Math.floor(x / 16) % 2 ? 1 : 0; o.slope = 0; return o; }, height() { return -deep; }, normal(x, z, out) { out[0] = 0; out[1] = 1; out[2] = 0; return out; } });
+  const kinds = new Map();
+  for (const [site, deep] of [['wall', 900], ['container', 1260]]) {
+    const life = new Life(new THREE.Scene(), new THREE.Scene(), bed(deep), { id: site, lon: -122 }, { main: { x: 900, z: 900 }, blocked: () => false });
+    for (let cx = -2; cx < 2; cx++) for (let cz = -2; cz < 2; cz++) life.addChunk({ cx, cz, key: `${cx},${cz}` });
+    let listed = 0;
+    life.each((id, x, y, z, r, it) => {
+      listed++;
+      assert.ok(it && it.id === id && it.r === r, 'the record is handed over with it');
+      const b = life.benthic[it.di], bb = b.mesh.geometry.boundingBox, sc = r / b.def.radius, o = life.outline(it);
+      near(o.box[0], Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) * sc, 1e-9, `${id} across:`);
+      near(o.box[1], (bb.max.y - bb.min.y) * sc, 1e-9, `${id} tall:`);
+      assert.ok(Math.hypot(o.mid[0] - x, o.mid[2] - z) <= o.box[0] / 2 + 1e-9, `${id}: its middle is over where it is listed`);
+      assert.ok(o.mid[1] > y - 0.05 - o.box[1] * 0.2 && o.mid[1] < y - 0.05 + o.box[1], `${id}: and between the mud and its top (${o.mid[1] - y})`);
+      near(Math.hypot(...o.up), 1, 1e-9); near(o.up[1], 1, 1e-9, `${id}: on level ground its top points up:`);
+      if (!kinds.has(id)) kinds.set(id, o);
+    });
+    assert.ok(listed > 50);
+    assert.equal(life.outline(null), null); assert.equal(life.outline(undefined), null);
+    assert.equal(life.outline({ id: 'scallop', x: 0, y: 0, z: 0, r: 0.15, size: 0.03 }), null, 'the wreck\'s own say their size themselves');
+  }
+  for (const id of ['brittle', 'seapig', 'pompom', 'seapen', 'crab', 'thorny', 'sponge', 'featherstar']) assert.ok(kinds.has(id), `${id} was set down and asked`);
+  // on a slope, what lies on the ground leans with it (its top points out from the rock), and what stands upright nearly does not
+  {
+    const tilt = { _o: {}, sample(x) { const o = this._o; o.h = -900 + x * 0.75; o.rock = Math.floor(x / 16) % 2 ? 1 : 0; o.slope = 0.75; return o; }, height(x, z) { return this.sample(x, z).h; }, normal(x, z, out) { out[0] = -0.6; out[1] = 0.8; out[2] = 0; return out; } };
+    const life = new Life(new THREE.Scene(), new THREE.Scene(), tilt, { id: 'wall', lon: -122 }, { main: { x: 900, z: 900 }, blocked: () => false });
+    for (let cx = -2; cx < 2; cx++) for (let cz = -2; cz < 2; cz++) life.addChunk({ cx, cz, key: `${cx},${cz}` });
+    const ups = {};
+    life.each((id, x, y, z, r, it) => { if (!ups[id]) ups[id] = life.outline(it).up; });
+    assert.ok(ups.crab && ups.seapen, 'a crab and a sea pen are on the slope');
+    near(ups.crab[0], -0.6, 1e-6); near(ups.crab[1], 0.8, 1e-6); near(ups.crab[2], 0, 1e-6);
+    assert.ok(ups.seapen[1] > 0.97, `a sea pen stands nearly straight: ${ups.seapen}`);
+  }
+  // a sea pen stands three times as tall as it is wide; a brittle star lies flat
+  assert.ok(kinds.get('seapen').box[1] > 2.5 * kinds.get('seapen').box[0]);
+  assert.ok(kinds.get('brittle').box[1] < 0.1 * kinds.get('brittle').box[0]);
+});
+
+// The sites as they are built. (The box paints its markings on a canvas: a stand-in that takes the calls and draws nothing.)
+const levelBed = (deep) => ({ height() { return -deep; }, normal(x, z, out) { out[0] = 0; out[1] = 1; out[2] = 0; return out; }, sample() { return { h: -deep, rock: 0, slope: 0 }; } });
+function builtSite(id, deep) {
+  const had = globalThis.document, hadImage = globalThis.ImageData;
+  const ctx = new Proxy({}, { get: (o, k) => (k in o ? o[k] : () => {}), set: (o, k, v) => { o[k] = v; return true; } });
+  globalThis.ImageData = class { constructor(data, w, h) { this.data = data; this.width = w; this.height = h; } };
+  globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
+  try { return new Targets(new THREE.Scene(), levelBed(deep), { id, lon: -122 }); } finally { globalThis.document = had; globalThis.ImageData = hadImage; }
+}
+const listedBy = (t) => { const by = {}; t.each((id, x, y, z, r, s) => { assert.ok(s && s.id === id && s.x === x && s.y === y && s.z === z && s.r === r, 'the record is handed over with it'); (by[id] ||= []).push(s); }); return by; };
+// every small thing's mesh is hung at the site's depth, and what the graphics card is told of each (to seven figures)
+// is where it is to a few thousandths of a millimetre. Told as depths, they would be out by a tenth of a millimetre.
+function hungAtDepth(t, deep) {
+  const M = new THREE.Matrix4(), hung = [];
+  let n = 0;
+  t.group.traverse((m) => {
+    if (!m.isInstancedMesh) return;
+    if (m.parent !== t.group) { assert.equal(m.position.y, 0, 'a thing placed in a frame of its own is left there'); return; }
+    assert.deepEqual(m.position.toArray(), [0, -deep, 0]);
+    for (let i = 0; i < m.count; i++, n++) { m.getMatrixAt(i, M); assert.ok(Math.abs(M.elements[13]) < 6, `a few metres from the site's depth at most: ${M.elements[13]}`); }
+    hung.push(m);
+  });
+  assert.equal(t.deep, -deep);
+  return { hung, n, where(mesh, i) { mesh.getMatrixAt(i, M); return [M.elements[12], M.elements[13] + t.deep, M.elements[14]]; } };
+}
+
+test('the whale fall as it is built: every bone worm listed is its own worm, on the bones, its middle up its own stalk, and told to the graphics card from the site\'s depth', () => {
+  const deep = 2891, t = builtSite('whalefall', deep);
+  const worms = listedBy(t).osedax;
+  assert.ok(worms.length > 100);
+  assert.equal(new Set(worms.map((w) => `${w.x},${w.y},${w.z}`)).size, worms.length, 'no worm is listed twice');
+  for (const w of worms) {
+    assert.ok(w.y > -deep - 0.6 && w.y < -deep + 1.6, `on the skeleton, not ${w.y + deep} m off the mud`);
+    assert.ok(Math.hypot(w.x, w.z) < 9, 'and within the whale');
+    assert.ok(w.size >= SHELL.osedax * 0.6 - 1e-9 && w.size <= SHELL.osedax * 1.9 + 1e-9, `as big as it was set down: ${w.size}`);
+    const off = Math.hypot(w.mid[0] - w.x, w.mid[1] - w.y, w.mid[2] - w.z);
+    assert.ok(off > 0.3 * w.size && off < 1.1 * w.size, `its middle is up its stalk, within its own reach: ${off / w.size}`);
+  }
+  const { hung, where } = hungAtDepth(t, deep);
+  assert.equal(hung.length, 1); assert.ok(hung[0].count > 6 * (worms.length - 1));
+  let worst = 0;
+  worms.forEach((w, k) => { const at = where(hung[0], k * 6); worst = Math.max(worst, Math.abs(at[0] - w.x), Math.abs(at[1] - w.y), Math.abs(at[2] - w.z)); });      // one worm in six is listed
+  assert.ok(worst < 5e-6, `where the card is told a worm is, against where it is: ${worst} m`);
+});
+
+test('the container as it is built: the tube worms listed are the tangles and nothing else, each shell says the size it was set down at and where its middle is', () => {
+  const deep = 1260, t = builtSite('container', deep), by = listedBy(t);
+  assert.equal(by.tubeworm.length, WORM_CLUSTERS.filter(([count]) => count >= TANGLE).reduce((a, c) => a + c[2], 0));
+  assert.equal(new Set(by.tubeworm.map((w) => `${w.x},${w.y},${w.z}`)).size, by.tubeworm.length, 'each tangle once');
+  for (const w of by.tubeworm) assert.ok(w.size > 0.04 && w.size < 0.25 && w.r === 0.25, `a tangle's own reach: ${w.size}`);
+  assert.equal(by.scallop.length, 30); assert.equal(by.whelk.length, 20);
+  for (const s of by.scallop) assert.ok(s.size >= SHELL.scallop * 0.5 && s.size <= SHELL.scallop * 2 && s.size < s.r && s.r === 0.15, `scallop ${s.size}`);
+  for (const s of by.whelk) assert.ok(s.size >= SHELL.whelk * 0.5 && s.size <= SHELL.whelk * 2 && s.size < s.r && s.r === 0.15, `whelk ${s.size}`);
+  assert.ok(new Set(by.scallop.map((s) => s.size.toFixed(5))).size > 5, 'and not one size for all of them');
+  assert.ok(new Set(by.scallop.map((s) => `${s.x},${s.z}`)).size > 15 && new Set(by.whelk.map((s) => `${s.x},${s.z}`)).size > 8, 'nor one shell listed over and over');
+  assert.ok(Math.max(...by.whelk.map((s) => s.size)) > Math.max(...by.scallop.map((s) => s.size)), 'a whelk is the bigger shell');
+  // each says where its middle is: within its own reach of where it is listed, and for a whelk, which stands, well off it
+  for (const s of [...by.tubeworm, ...by.scallop, ...by.whelk]) {
+    const off = Math.hypot(s.mid[0] - s.x, s.mid[1] - s.y, s.mid[2] - s.z);
+    assert.ok(off > 0.1 * s.size && off < 0.5 * s.size, `${s.id}: its middle is ${off / s.size} of its reach from where it is listed`);
+  }
+  for (const s of by.whelk) near(Math.hypot(s.mid[0] - s.x, s.mid[1] - s.y, s.mid[2] - s.z) / s.size, 0.31, 0.03, 'a whelk\'s middle:');
+  // their meshes: eleven kinds of tube cluster, the scallops and the whelks at the site's depth; the box's own beams in the box's frame
+  const { hung, where } = hungAtDepth(t, deep);
+  assert.equal(hung.length, WORM_CLUSTERS.length + 2);
+  for (const s of [...by.scallop, ...by.whelk, ...by.tubeworm]) {
+    let best = Infinity;
+    for (const m of hung) for (let i = 0; i < m.count; i++) { const at = where(m, i); best = Math.min(best, Math.max(Math.abs(at[0] - s.x), Math.abs(at[1] - s.y), Math.abs(at[2] - s.z))); }
+    assert.ok(best < 5e-6, `${s.id}: where the card is told it is, against where it is listed: ${best} m`);
+  }
+  // what a shader reads of where a thing is, it reads in the world and not from the depth its mesh hangs at
+  const src = readFileSync(path.join(SRC, 'targets.js'), 'utf8'), lifeSrc = readFileSync(path.join(SRC, 'life.js'), 'utf8');
+  assert.match(src, /HUG\.at\.value\.setFromMatrixPosition\(group\.matrixWorld\);\r?\n\s+HUG\.at\.value\.y -= this\.deep;/);
+  assert.match(src, /vShellSeed = \(instanceMatrix\[3\]\.xyz \+ vec3\(0\.0, modelMatrix\[3\]\.y, 0\.0\)\) \* 7\.31;/);
+  assert.match(lifeSrc, /vRockSeed = fract\(dot\(instanceMatrix\[3\]\.xyz \+ vec3\(0\.0, modelMatrix\[3\]\.y, 0\.0\), vec3\(0\.7310, 0\.3770, 0\.5130\)\)\) \* 40\.0;/);
+});
+
+test('the seep and the wall as they are built: their small things hang at the site\'s depth too', () => {
+  for (const [id, deep] of [['clamfield', 900], ['wall', 430]]) {
+    const t = builtSite(id, deep), { hung, n } = hungAtDepth(t, deep);
+    if (id === 'clamfield') { assert.ok(hung.length > 20 && n > 2000, 'the clams, patch by patch'); for (const m of hung) { assert.ok(m.boundingSphere && m.boundingSphere.radius < 20 && Math.abs(m.boundingSphere.center.y) < 3, 'each patch is known by where it lies under its mesh'); } }
+  }
+});
+
+test('what lies on the seabed is hung at the site\'s depth: the graphics card is told how far each thing is from there, and that is where it is', async () => {
+  const { Life } = await import('../src/life.js');
+  const deep = 2891;
+  const bed = { _o: {}, sample(x) { const o = this._o; o.h = -deep; o.rock = Math.floor(x / 16) % 2 ? 1 : 0; o.slope = 0; return o; }, height() { return -deep; }, normal(x, z, out) { out[0] = 0; out[1] = 1; out[2] = 0; return out; } };
+  const life = new Life(new THREE.Scene(), new THREE.Scene(), bed, { id: 'whalefall', lon: -122.4 }, { main: { x: 900, z: 900 }, blocked: () => false });
+  for (let cx = -2; cx < 2; cx++) for (let cz = -2; cz < 2; cz++) life.addChunk({ cx, cz, key: `${cx},${cz}` });
+  life.rebuild(0, 0);
+  assert.equal(life.deep, -deep);
+  const all = [...life.chunks.values()].flat(), M = new THREE.Matrix4();
+  let n = 0, worst = 0;
+  life.benthic.forEach((b, di) => {
+    assert.deepEqual(b.mesh.position.toArray(), [0, -deep, 0]);
+    const own = all.filter((it) => it.di === di);
+    for (let i = 0; i < b.mesh.count; i++, n++) {
+      b.mesh.getMatrixAt(i, M);
+      const e = M.elements;
+      assert.ok(Math.abs(e[13]) < 5, `${b.def.id}: a little way from the site's depth, not ${e[13]}`);
+      const it = own.find((o) => Math.abs(o.m.elements[12] - e[12]) < 1e-4 && Math.abs(o.m.elements[14] - e[14]) < 1e-4);
+      assert.ok(it, `${b.def.id}: it is one of the things set down`);
+      worst = Math.max(worst, Math.abs(e[13] + life.deep - it.m.elements[13]));
+      assert.equal(it.m.elements[13] < -deep + 5 && it.m.elements[13] > -deep - 5, true, 'and the record keeps its place in the world');
+    }
+  });
+  assert.ok(n > 100, `things drawn: ${n}`);
+  assert.ok(worst < 5e-6, `where the card is told a thing is, against where it is: ${worst} m`);
+});
+
+test('findSubject: with more than one thing under the cross-hairs, the size and the middle told are the chosen one\'s own', async () => {
+  const { findSubject } = await import('../src/mission.js');
+  const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+  cam.lookAt(0, 0, -3); cam.updateMatrixWorld(true);
+  const none = { each() {} };
+  const both = { each(fn) { fn('whelk', 0, 0, -3, 0.15, { size: 0.05, mid: [9, 9, 9] }); fn('scallop', 0, 0, -3, 0.1, { size: 0.03, mid: [0, 0.01, -3] }); fn('whelk', 0.02, 0, -3, 0.15, { size: 0.07 }); } };
+  const hit = findSubject(cam, none, both);
+  assert.equal(hit.id, 'scallop'); assert.equal(hit.size, 0.03); assert.deepEqual(hit.mid, [0, 0.01, -3]);
+  assert.deepEqual([hit.x, hit.y, hit.z], [0, 0, -3], 'and where it is listed, as ever');
+  const mixed = { each(fn) { fn('whelk', 0, 0, -3, 0.15, { size: 0.05, mid: [1, 1, 1] }); fn('crab', 0, 0, -3, 0.1, { m: 1 }); } };
+  const crab = findSubject(cam, mixed, none);
+  assert.equal(crab.id, 'crab'); assert.equal(crab.size, undefined, 'a crab found after a whelk is not given the whelk\'s size'); assert.equal(crab.mid, undefined, 'nor its middle');
+});

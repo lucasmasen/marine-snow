@@ -160,3 +160,19 @@ export function flashStop(lum, expose) {
   const over = (lum * expose) / FLASH.hot;
   return over > 1.08 ? Math.min(over, 2) : 1;
 }
+
+// What a print is aimed at and how much it takes in, for a thing found (mission.js findSubject, drop.js heroHit)
+// and its kind's own [lift, share] (main.js STILL): [x, y, z, radius]. A thing listed with its own size is framed
+// by that, its radius being the room given to aim at it; and where it says where its middle is, the print is
+// aimed there and not lifted from the spot it is listed at.
+export function printAim(hit, lift = 0, share = 1, out = [0, 0, 0, 0]) {
+  const real = hit.size || hit.r, mid = hit.mid;
+  out[0] = mid ? mid[0] : hit.x; out[1] = mid ? mid[1] : hit.y + real * lift; out[2] = mid ? mid[2] : hit.z;
+  out[3] = real * share;
+  return out;
+}
+
+// How far the picture turns for a pixel of the thumb's drag (radians), through a lens of `fov` degrees in a
+// window whose own is `base`: by as much of the window whatever the lens, so closed down it turns less.
+export const PEEK = 0.003;
+export const peekTurn = (fov, base) => PEEK * Math.min(1, fov / base);

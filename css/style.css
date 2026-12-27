@@ -359,7 +359,7 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
 .q-comma { margin: 0 -0.08em; }
 .q-unit { margin-left: 0.22em; font: 400 0.42em/1 var(--mono); color: var(--amber-dim); letter-spacing: 0; }
 #quick.falling .q-wheel:nth-last-of-type(-n+3) .q-strip { filter: blur(1.4px); }
-.q-zone { margin-top: 6px; font: italic 16px/1.2 var(--serif); color: var(--foam-dim); letter-spacing: 0.01em; }
+.q-zone { margin-top: 6px; font: italic 16px/1.2 var(--serif); color: var(--foam-dim); letter-spacing: 0.01em; text-shadow: 0 1px 8px rgba(1, 7, 9, 0.9); }
 
 .q-side { right: var(--pad-r); top: var(--pad-t); display: flex; align-items: center; gap: 6px; }
 .q-side button { pointer-events: auto; min-width: 44px; height: 44px; border: 1px solid rgba(180, 236, 226, 0.34); background: rgba(2, 8, 10, 0.4); cursor: pointer; border-radius: 0; -webkit-tap-highlight-color: transparent; }

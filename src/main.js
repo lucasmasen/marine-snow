@@ -7,7 +7,7 @@ import { Terrain, terrainMaterial, setStains } from './terrain.js';
 import { createSnow } from './snow.js';
 import { createBubbles } from './bubbles.js';
 import { createSilt } from './silt.js';
-import { orbitElevation, flashFor, flashStop, flashFires, inDaylight, stillSees, frameStart, HAZE, eyeLimit, litReach } from './camera.js';
+import { orbitElevation, flashFor, flashStop, flashFires, inDaylight, stillSees, frameStart, HAZE, eyeLimit, litReach, printAim, peekTurn } from './camera.js';
 import { buildSub } from './submodel.js';
 import { buildShip } from './ship.js';
 import { loadGrid, Seabed } from './bathy.js';
@@ -23,7 +23,7 @@ import { Mission, loadLogbook } from './mission.js';
 import { Chart } from './chart.js';
 import { Screens } from './screens.js';
 import { Audio } from './audio.js';
-import { Drop, dropPoint, loadQuick, saveQuick } from './drop.js';
+import { Drop, dropPoint, loadQuick, saveQuick, easeLens } from './drop.js';
 import { DropUi } from './dropui.js';
 import { rng } from './noise.js';
 
@@ -498,6 +498,7 @@ function flashDone(exposed, sv) {
   if (down > 1) { renderer.exposureBias /= down; renderer.present(sv); }
 }
 const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sf = new THREE.Vector3(), _sh = new THREE.Vector3();
+const _aim = [0, 0, 0, 0];
 const _sray = new THREE.Ray(), _sinv = new THREE.Matrix4();
 function takeStill(hit, view) {
   const w = canvas.width, h = canvas.height;
@@ -505,7 +506,9 @@ function takeStill(hit, view) {
   // the picture is cut from the middle of the frame to its own shape, so nothing is squeezed in a tall window
   const pw = Math.min(w, (h * 16) / 9), ph = (pw * 9) / 16;
   const [lift, size] = STILL[hit.id] || [0, 1];
-  const tx = hit.x, ty = hit.y + hit.r * lift, tz = hit.z, r = hit.r * size;
+  // (where a thing is listed with its own size, that is what is framed, and where it says where its middle is,
+  // that is what is aimed at: camera.js)
+  const [tx, ty, tz, r] = printAim(hit, lift, size, _aim);
   const su = snow.material.uniforms, px = su.uPx.value, bias = renderer.exposureBias, ue = W.uExpose.value;
   const root = G.model.root.matrixWorld;
   _sp.copy(G.model.still).applyMatrix4(root);
@@ -683,9 +686,9 @@ function tick(dt) {
     G.peekYaw -= G.peekYaw * ease; G.peekPitch -= G.peekPitch * ease;
     G.lookYaw = G.quick.look.yaw + G.peekYaw; G.lookPitch = G.quick.look.pitch + G.peekPitch;
     G.view = G.quick.cam; G.fade = G.quick.dip;
-    // and the lens: wide in a fall, closed down on a small animal
+    // and the lens: wide in a fall, closed down on a small animal (it goes there by ratio: drop.js easeLens)
     const lens = G.quick.view(baseFov);
-    if (Math.abs(lens - camera.fov) > 0.02) { camera.fov += (lens - camera.fov) * Math.min(1, dt * 3.4); camera.updateProjectionMatrix(); }
+    if (Math.abs(lens - camera.fov) > 0.02) { camera.fov = easeLens(camera.fov, lens, dt); camera.updateProjectionMatrix(); }
     current(phys.depthOf(s), _cur);
     G.flow.x += _cur[0] * dt; G.flow.z += _cur[1] * dt;
   } else if (!G.paused) {
@@ -1004,8 +1007,10 @@ canvas.addEventListener('pointermove', (e) => {
     const up = drag.y0 - e.clientY, across = Math.abs(e.clientX - drag.x0);
     if (!drag.swiped && up > 44 && up > across * 1.3 && G.state === 'dive' && !G.paused) { drag.swiped = true; G.quick.next(); }
     if (!drag.swiped) {
-      G.peekYaw = Math.max(-0.55, Math.min(0.55, G.peekYaw + dx * 0.003));
-      G.peekPitch = Math.max(-0.4, Math.min(0.4, G.peekPitch - dy * 0.003));
+      // (the picture goes with the thumb by as much whatever the lens: closed down on something small, it turns less)
+      const turn = peekTurn(camera.fov, baseFov);
+      G.peekYaw = Math.max(-0.55, Math.min(0.55, G.peekYaw + dx * turn));
+      G.peekPitch = Math.max(-0.4, Math.min(0.4, G.peekPitch - dy * turn));
     }
     return;
   }

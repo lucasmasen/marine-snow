@@ -55,7 +55,7 @@ function fleshMaterial({ sway = 0, fish = 0, rough = 0.6, side = THREE.FrontSide
         ${rock ? `// where the point is on the block's own axes, in metres, so the rock's grain is the same size on a cobble and on a slab
         #ifdef USE_INSTANCING
           vRockP = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-          vRockSeed = fract(dot(instanceMatrix[3].xyz, vec3(0.7310, 0.3770, 0.5130))) * 40.0;
+          vRockSeed = fract(dot(instanceMatrix[3].xyz + vec3(0.0, modelMatrix[3].y, 0.0), vec3(0.7310, 0.3770, 0.5130))) * 40.0;      // (where it is in the world: its mesh hangs at the site's depth)
         #else
           vRockP = position; vRockSeed = 0.0;
         #endif
@@ -489,19 +489,28 @@ export const BENTHIC = [
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _n = new THREE.Vector3(), _q2 = new THREE.Quaternion(), _col = new THREE.Color();
 const _nrm = [0, 1, 0];
+const _mid = new THREE.Vector3();
 
 export class Life {
   constructor(scene, postScene, seabed, site, targets) {
     this.scene = scene; this.postScene = postScene; this.seabed = seabed; this.site = site; this.targets = targets;
     this.group = new THREE.Group();
     scene.add(this.group);
+    // What lies on the seabed is hung at the site's depth, and each thing says only how far it is from there: a
+    // graphics card's numbers are good to a quarter of a millimetre 2,900 m down, and through the still camera's
+    // long lens that was a pixel or two of shiver in an animal's outline whenever the picture turned.
+    this.deep = Math.round(seabed.height(0, 0));
     this.benthic = BENTHIC.map((def) => {
       const mat = fleshMaterial({ sway: def.sway || 0, rough: def.rough || 0.62, side: def.side || THREE.FrontSide, pores: def.pores || 0, rock: def.id === 'boulder' });
-      const mesh = new THREE.InstancedMesh(def.make(), mat, def.cap);
+      const geo = def.make(), mesh = new THREE.InstancedMesh(geo, mat, def.cap);
       mesh.count = 0; mesh.frustumCulled = false;
       mesh.castShadow = def.shadow !== false; mesh.receiveShadow = true;
+      mesh.position.y = this.deep;
       this.group.add(mesh);
-      return { def, mesh, dirty: false };
+      // the model's own outline, for a camera that comes to take its picture: how wide, how tall, and where its middle is
+      geo.computeBoundingBox();
+      const bb = geo.boundingBox, fit = { w: Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z), h: bb.max.y - bb.min.y, mid: bb.getCenter(new THREE.Vector3()) };
+      return { def, mesh, dirty: false, fit };
     });
     this.chunks = new Map();       // chunk key -> [{ id, x, y, z, r, m: Matrix4, tint }]
     this.swimmers = [];
@@ -596,7 +605,8 @@ export class Life {
       const i = counts[it.di];
       if (i >= b.def.cap) continue;
       if (it.y > this.top) this.top = it.y;
-      b.mesh.setMatrixAt(i, it.m);
+      _m.copy(it.m); _m.elements[13] -= this.deep;      // (from the depth its mesh hangs at; the record keeps its place in the world)
+      b.mesh.setMatrixAt(i, _m);
       b.mesh.setColorAt(i, _col.set(it.tint));
       counts[it.di] = i + 1;
     }
@@ -815,12 +825,26 @@ export class Life {
     if (s.c.distanceTo(cam) > 60 || !inLayer || -s.c.y < LAMPFISH_LAYER[0] + SHOAL_HALF - 0.01) { this.scene.remove(s.mesh); s.mesh.dispose(); this.school = null; }
   }
 
-  // Everything that could be the subject of a photograph: fn(id, x, y, z, radius).
+  // Everything that could be the subject of a photograph: fn(id, x, y, z, radius, record). The record is given
+  // for what lies on the seabed: outline() below says more of it.
   each(fn) {
-    for (const list of this.chunks.values()) for (const it of list) if (it.r > 0) fn(it.id, it.x, it.y, it.z, it.r);
+    for (const list of this.chunks.values()) for (const it of list) if (it.r > 0) fn(it.id, it.x, it.y, it.z, it.r, it);
     for (const s of this.swimmers) fn(s.id, s.mesh.position.x, s.mesh.position.y, s.mesh.position.z, s.r);
     for (const f of this.roamers) fn('rattail', f.mesh.position.x, f.mesh.position.y, f.mesh.position.z, 0.3 * f.mesh.scale.x);
     if (this.school) fn('lampfish', this.school.c.x, this.school.c.y, this.school.c.z, 2.5);
+  }
+
+  // One thing each() listed, as its own model stands: box, how wide and how tall it is (m); mid, where its middle
+  // is; and up, the way its own top points (on a cliff, out from the rock). null for a record that is not one of
+  // the seabed's own (the wreck's animals say their size themselves).
+  outline(it) {
+    const b = it && it.m && it.di !== undefined ? this.benthic[it.di] : null;
+    if (!b || !(b.def.radius > 0)) return null;
+    const sc = it.r / b.def.radius;
+    _mid.setFromMatrixColumn(it.m, 1).normalize();
+    const up = [_mid.x, _mid.y, _mid.z];
+    _mid.copy(b.fit.mid).applyMatrix4(it.m);
+    return { box: [b.fit.w * sc, b.fit.h * sc], mid: [_mid.x, _mid.y, _mid.z], up };
   }
 
   dispose() {

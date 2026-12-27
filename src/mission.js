@@ -53,7 +53,7 @@ export function findSubject(camera, life, targets) {
   camera.getWorldDirection(_f);
   const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
   let best = null;
-  const test = (id, x, y, z, r) => {
+  const test = (id, x, y, z, r, more) => {
     const dx = x - cx, dy = y - cy, dz = z - cz, d2 = dx * dx + dy * dy + dz * dz;
     const reach = Math.min(20, 3.2 + r * 9);
     if (d2 > reach * reach || d2 < 0.04) return;
@@ -62,7 +62,7 @@ export function findSubject(camera, life, targets) {
     const ang = Math.acos(Math.min(1, dot));
     if (ang > Math.max(Math.atan2(r, d) * 1.15, 0.07)) return;
     const score = r * 3 + ang;
-    if (!best || score < best.score) best = { id, d, r, score, x, y, z };
+    if (!best || score < best.score) best = { id, d, r, size: more ? more.size : undefined, mid: more ? more.mid : undefined, score, x, y, z };
   };
   life.each(test);
   targets.each(test);

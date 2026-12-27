@@ -11,9 +11,18 @@ const _eY = new THREE.Euler(0, 0, 0, 'YXZ');      // heading first, then tilt
 const _n = new THREE.Vector3(), _qn = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 const _f = {}, _v = new THREE.Vector3();
 
-function instanced(geo, mat, matrices, tints) {
+// `deep`: the depth (world y) the mesh hangs at, for things set down in the world's own frame. A graphics card
+// counts in numbers good to seven figures, and 2,900 m down that is a quarter of a millimetre: through a long
+// lens, a pixel or two of shiver in an animal's outline whenever the picture turns. So the mesh is hung at the
+// site's depth and each thing in it says only how far it is from there. (0, the default, for things already
+// placed in a frame of their own, like the box's beams.)
+// The middle of a model: of the box that just holds it.
+const heartOf = (geo) => { geo.computeBoundingBox(); return geo.boundingBox.getCenter(new THREE.Vector3()); };
+
+function instanced(geo, mat, matrices, tints, deep = 0) {
   const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
-  matrices.forEach((m, i) => { mesh.setMatrixAt(i, m); if (tints) mesh.setColorAt(i, tints[i]); });
+  mesh.position.y = deep;
+  matrices.forEach((m, i) => { _m.copy(m); _m.elements[13] -= deep; mesh.setMatrixAt(i, _m); if (tints) mesh.setColorAt(i, tints[i]); });
   mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
   return mesh;
 }
@@ -182,7 +191,7 @@ const shellLook = (empty) => {
         vShellSeed = vec3(0.0);
         vShellUp = 1.0;
         #ifdef USE_INSTANCING
-          vShellSeed = instanceMatrix[3].xyz * 7.31;
+          vShellSeed = (instanceMatrix[3].xyz + vec3(0.0, modelMatrix[3].y, 0.0)) * 7.31;      // (where it is in the world: its mesh hangs at the site's depth)
           vShellUp = dot((instanceMatrix * vec4(position, 1.0)).xyz - instanceMatrix[3].xyz, aGround);      // height above the mud it was set in, square to the slope
         #endif`)
       // The lamps look a shadow up a hand's breadth off a surface, along the way the surface faces, so that
@@ -433,6 +442,10 @@ function buildContainer() {
 // Eight shapes, from one worm alone to a tangle of thirteen, each set down at its own turn and size:
 // about 1,300 worms in 520 clusters. (It was 420 copies of one cluster of five.)
 export const WORM_CLUSTERS = [[13, 7, 12], [8, 6, 26], [5, 8, 46], [3, 4, 72], [2, 3, 70], [2, 11, 70], [1, 8, 112], [1, 9, 112]];
+export const TANGLE = 5;      // tube worms: this many or more in a cluster is a tangle, and can be photographed as one
+// How far each of the wrecks' own animals reaches from its middle at its own size (m): the room a shell is given on
+// the steel, and what a camera frames each by.
+export const SHELL = { scallop: 0.032, whelk: 0.05, osedax: 0.05 };
 
 // Tube worms cement their tubes to whatever they settle on, and the container's side walls are
 // corrugated: ribs 3.6 cm proud, one every 28 cm. Each point of a worm cluster carries the spot it is
@@ -844,7 +857,8 @@ export class Targets {
     this.scene = scene; this.seabed = seabed; this.site = site;
     this.group = new THREE.Group();
     scene.add(this.group);
-    this.subjects = [];      // { id, x, y, z, r }
+    this.subjects = [];      // { id, x, y, z, r, size, mid }: size (m) where r is more room than the thing takes up, and mid, where its middle is
+    this.deep = Math.round(seabed.height(0, 0));      // the depth the site's small things are hung at: see instanced
     this.boxes = [];         // solid things: { x, z, yaw, hx, hz, top }
     this.clear = [];         // keep scattered life out: { x, z, r }
     this.stains = [];        // patches painted onto the seabed: { x, z, r, rgb, a }
@@ -937,10 +951,11 @@ export class Targets {
         spots.push({ sz, door: !!rot[2], lx, ly, lz });
       }
     };
-    const worms = [], scallops = [], whelks = [];
+    const worms = [], tangles = [], scallops = [], whelks = [];
     const hug = wallHug(wall, Wd / 2);
     HUG.turn.value.setFromMatrix4(_m.copy(group.matrixWorld).invert());
     HUG.at.value.setFromMatrixPosition(group.matrixWorld);
+    HUG.at.value.y -= this.deep;      // (the tubes say where they are from the site's depth: see instanced)
     const chalk = waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), hug);
     const chalkDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });      // the lamps' shadows fall from where the tubes really lie
     chalkDepth.onBeforeCompile = hug;
@@ -952,18 +967,26 @@ export class Targets {
       let reach = 0;
       for (let i = 0, p = geo.attributes.position; i < p.count; i++) reach = Math.max(reach, Math.hypot(p.getX(i), p.getZ(i)));
       onBox(list, n, 0.62, reach, true, 0.62, settled);
-      const tubes = instanced(geo, chalk, list);
+      const tubes = instanced(geo, chalk, list, null, this.deep);
       tubes.customDepthMaterial = chalkDepth;
       this.group.add(tubes);
       worms.push(...list);
+      if (count >= TANGLE) { const heart = heartOf(geo); for (const m of list) tangles.push([m, reach, heart]); }
     }
-    onBox(scallops, 70, 0.3, 0.032); onBox(whelks, 34, 0.75, 0.05);
+    onBox(scallops, 70, 0.3, SHELL.scallop); onBox(whelks, 34, 0.75, SHELL.whelk);
     const flesh = waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
-    const flat = instanced(C.scallop(), flesh, scallops);
+    const scallopGeo = C.scallop(), whelkGeo = C.whelk();
+    const flat = instanced(scallopGeo, flesh, scallops, null, this.deep);
     flat.castShadow = false;                                   // a scallop lies too flat to throw a shadow worth drawing
-    this.group.add(flat, instanced(C.whelk(), flesh, whelks));
-    const pick = (list, id, n, rad) => { for (let i = 0; i < n; i++) { const m = list[Math.floor(r() * list.length)]; _p.setFromMatrixPosition(m); this.subjects.push({ id, x: _p.x, y: _p.y, z: _p.z, r: rad }); } };
-    pick(worms, 'tubeworm', 40, 0.25); pick(scallops, 'scallop', 30, 0.15); pick(whelks, 'whelk', 20, 0.15);
+    this.group.add(flat, instanced(whelkGeo, flesh, whelks, null, this.deep));
+    // What can be photographed here. r is the room given to aim at it; size is how far the animal itself reaches
+    // from its middle (m), which is what a camera frames: a scallop is 6 cm of shell in 30 cm of aiming room.
+    // The tube worms listed are the tangles: a lone worm is 7 cm of chalk tube, and not what anyone points at.
+    // (and mid is where its middle is: the middle of its own model, set down where it was set down)
+    const note = (id, m, rad, half, heart) => { _p.setFromMatrixPosition(m); this.subjects.push({ id, x: _p.x, y: _p.y, z: _p.z, r: rad, size: half * m.getMaxScaleOnAxis(), mid: _v.copy(heart).applyMatrix4(m).toArray() }); };
+    for (const [m, reach, heart] of tangles) note('tubeworm', m, 0.25, reach, heart);
+    const pick = (list, id, n, rad, half, heart) => { for (let i = 0; i < n; i++) note(id, list[Math.floor(r() * list.length)], rad, half, heart); };
+    pick(scallops, 'scallop', 30, 0.15, SHELL.scallop, heartOf(scallopGeo)); pick(whelks, 'whelk', 20, 0.15, SHELL.whelk, heartOf(whelkGeo));
     // dark, scoured mud around the base
     this.stain(0, 0, 9.5, [0.035, 0.034, 0.03], 0.5, 12);
   }
@@ -996,12 +1019,18 @@ export class Targets {
       const wx = s[0] + (r() - 0.5) * 0.16, wz = s[2] + (r() - 0.5) * 0.16, up = lift(s[0], s[2]);
       worms.push(new THREE.Matrix4().compose(_p.set(wx, (s[3] ? s[3](wx, wz) : s[1]) - 0.012 + up, wz), _q, _s.set(sc, sc, sc)).premultiply(mesh.matrixWorld));
     }
-    const wormMesh = instanced(C.osedax(4), waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide })), worms);
+    const wormGeo = C.osedax(4);
+    const wormMesh = instanced(wormGeo, waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide })), worms, null, this.deep);
     // Plumes a few millimetres wide are finer than a lamp's shadow map can resolve. Drawing them into
     // the three shadow maps cost more than drawing the worms, for a difference too small to see.
     wormMesh.castShadow = false;
     this.group.add(wormMesh);
-    for (let i = 0; i < worms.length; i += 6) { _p.setFromMatrixPosition(worms[i]); this.subjects.push({ id: 'osedax', x: _p.x, y: _p.y, z: _p.z, r: 0.12 }); }
+    // (a worm stands up off the bone: its middle is its model's, not the spot it is rooted at)
+    const heart = heartOf(wormGeo);
+    for (let i = 0; i < worms.length; i += 6) {
+      const m = worms[i], at = _p.setFromMatrixPosition(m).toArray();
+      this.subjects.push({ id: 'osedax', x: at[0], y: at[1], z: at[2], r: 0.12, size: SHELL.osedax * m.getMaxScaleOnAxis(), mid: _p.copy(heart).applyMatrix4(m).toArray() });
+    }
     // oil and rot have blackened the mud; white bacteria grow on it
     this.stain(0, 0, 8.5, [0.02, 0.02, 0.018], 0.72, 3);
     for (let i = 0; i < 16; i++) {
@@ -1093,7 +1122,7 @@ export class Targets {
         // each patch has its own copy of the shell, so each clam can carry the slope it sits on
         const own = geo.clone();
         own.setAttribute('aGround', new THREE.InstancedBufferAttribute(new Float32Array(ups), 3));
-        const mesh = instanced(own, mat, mats, tints);
+        const mesh = instanced(own, mat, mats, tints, this.deep);
         mesh.computeBoundingSphere();
         mesh.frustumCulled = true;
         this.group.add(mesh);
@@ -1133,7 +1162,7 @@ export class Targets {
     return false;
   }
 
-  each(fn) { for (const s of this.subjects) fn(s.id, s.x, s.y, s.z, s.r); }
+  each(fn) { for (const s of this.subjects) fn(s.id, s.x, s.y, s.z, s.r, s); }
 
   dispose() {
     this.scene.remove(this.group);

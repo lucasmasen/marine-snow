@@ -7,11 +7,12 @@ import path from 'node:path';
 
 import * as THREE from '../vendor/three.module.js';
 import {
-  DROP, FRAME, GLOWS, OPEN_WATER, Drop, planDrop, lensFor, chanceOf, gapAt, fallTime, ease, zoneAt, dropPoint, nextSite,
+  DROP, FRAME, GLOWS, OPEN_WATER, Drop, planDrop, lensFor, middleOf, outlineOf, easeLens, headRate, chanceOf, gapAt, fallTime, ease, zoneAt, dropPoint, nextSite,
 } from '../src/drop.js';
 import { wheels, shareLine } from '../src/dropui.js';
 import { SUB, createSub, carry, depthOf } from '../src/subphysics.js';
 import { SITES } from '../src/sites.js';
+import { printAim, peekTurn, PEEK } from '../src/camera.js';
 import { SPECIES } from '../src/species.js';
 import { Life, BED_IN_SIGHT } from '../src/life.js';
 import { hiss, tail, Audio } from '../src/audio.js';
@@ -154,7 +155,7 @@ test('the depth gauge turns like a counter: a wheel stands still until the one b
 });
 
 // ---- one whole dive, with nothing drawn: a sub, a flat seabed, a sea that hands out animals ----
-function rig({ floor = 430, rand = dice(3), book = { species: {} }, calm = false, auto = false, things = [['sponge', 3, 0.4], ['crab', -4, 0.15], ['sponge', 6, 0.4], ['featherstar', 9, 0.2], ['thorny', -8, 0.3], ['seapen', 12, 0.3]] } = {}) {
+function rig({ floor = 430, rand = dice(3), book = { species: {} }, calm = false, auto = false, things = [['sponge', 3, 0.4], ['crab', -4, 0.15], ['sponge', 6, 0.4], ['featherstar', 9, 0.2], ['thorny', -8, 0.3], ['seapen', 12, 0.3]], wreck = [] } = {}) {
   const sub = createSub(0, 0, 0);
   const camera = new THREE.PerspectiveCamera(60, 0.46, 0.05, 200);
   const env = { heightAt: () => -floor }, seabed = { height: () => -floor };
@@ -167,9 +168,10 @@ function rig({ floor = 430, rand = dice(3), book = { species: {} }, calm = false
       swimmers.push({ id, mesh, dir: new THREE.Vector3(0, 1, 0), speed: 0, r: 0.3 * sc, flash: 0 });
       return mesh;
     },
-    each(see) { things.forEach(([id, off, r], i) => see(id, 9 + off, -floor, i % 2 ? off : -off, r)); },
+    each(see) { things.forEach(([id, off, r, more], i) => see(id, 9 + off, -floor, i % 2 ? off : -off, r, more)); },
+    outline: (it) => (it && it.box ? { box: it.box, mid: it.mid, up: it.up } : null),
   };
-  const targets = { main: { id: 'wall', x: 9, y: -floor + 2, z: 0, r: 5 }, each() {} };
+  const targets = { main: { id: 'wall', x: 9, y: -floor + 2, z: 0, r: 5 }, each(see) { for (const s of wreck) see(s.id, s.x, s.y, s.z, s.r, s); } };
   const mission = { def: { special: ['featherstar'] }, cool: 0, shoot() { if (this.cool > 0) return undefined; this.cool = 1.1; return null; } };
   const ended = [], buzz = [], said = [], counts = { left: 0 };
   const ui = { begin() {}, caption(c) { said.push(c); }, mark() {}, frame() {}, leave() { counts.left++; }, banner(t) { said.push({ banner: t }); }, miss(t) { said.push({ miss: t }); }, card(c) { said.push({ card: c }); } };
@@ -572,4 +574,312 @@ test('the noise the sounds are made of is worked out ahead: the right length, ne
   clearTimeout(used.a.wakeT);
   const none = new Audio();
   none.suspend(false); none.suspend(true);        // no engine at all (the browser has none): nothing to do, nothing thrown
+});
+
+test('on the seabed the picture is of the animal: framed by its own size and not by the room given to aim at it, through a lens that closes down further than the eye', () => {
+  const main = readFileSync(path.join(SRC, 'main.js'), 'utf8');
+  // the lens: the outside camera's closes down past what the pilot's eyes do, and never past its own prints
+  assert.ok(FRAME.zoom < FRAME.tight);
+  assert.equal(lensFor(0.01, 0.01, 3, 1, 62), FRAME.tight, 'the eye at the window is as it was');
+  assert.equal(lensFor(0.01, 0.01, 3, 1, 62, FRAME.zoom), FRAME.zoom);
+  assert.equal(lensFor(50, 50, 2, 1, 62, FRAME.zoom), 62);
+  assert.match(main, /const t = Math\.min\(0\.5, Math\.max\(0\.035, r \/ d \/ FILL\)\);/);
+  assert.ok(Math.tan((FRAME.zoom * Math.PI) / 360) >= 0.035, 'what is shown is never closer than the print taken of it');
+
+  // where a thing's middle is, and the room it takes in the window
+  const v = new THREE.Vector3(), lens = new THREE.Vector3();
+  const plain = { x: 3, y: -400, z: 2, r: 0.3 };
+  assert.deepEqual(middleOf(plain, v).toArray(), [3, -400 + 0.15, 2], 'standing on the mud, as it always was');
+  assert.deepEqual(outlineOf(plain, lens), [0.3 * 2.3, 0.3 * 2.3]);
+  const shell = { x: 3, y: -400, z: 2, r: 0.15, size: 0.03 };
+  assert.deepEqual(middleOf(shell, v).toArray(), [3, -400, 2], 'a shell on the steel is where it is listed');
+  near(outlineOf(shell, lens)[0], 0.069, 1e-12); near(outlineOf(shell, lens)[1], 0.069, 1e-12);
+  const pen = { x: 0, y: -2.05, z: -3, r: 0.5, box: [0.26, 0.9], mid: [0.1, -1.6, -3] };
+  assert.deepEqual(middleOf(pen, v).toArray(), [0.1, -1.6, -3], 'a model of its own says where its middle is');
+  // level with it, it is as tall as it stands; from straight above its width is all there is; between, some of each
+  near(outlineOf(pen, new THREE.Vector3(0.1, -1.6, 2))[1], 0.9 * 1.15, 1e-9);
+  near(outlineOf(pen, new THREE.Vector3(0.1, 5, -3))[1], 0.26 * 1.15, 1e-9);
+  const o = outlineOf(pen, new THREE.Vector3(0.1, -1.6 + 3, -3 + 4));      // 3 m up and 4 m back
+  near(o[0], 0.26 * 1.15, 1e-9); near(o[1], (0.9 * 0.8 + 0.26 * 0.6) * 1.15, 1e-9);
+  const kept = [0, 0];
+  assert.equal(outlineOf(pen, lens, kept), kept, 'written where it is asked to be: nothing is made each frame');
+  // on a cliff an animal's top points out from the rock, and the sub comes at the cliff bows on: it is seen from
+  // above its own back, all of its width, though the lens is level with it
+  const clinging = { x: 0, y: -400, z: 0, r: 0.3, box: [0.5, 0.1], mid: [0, -400, 0], up: [1, 0, 0] };
+  near(outlineOf(clinging, new THREE.Vector3(2, -400, 0))[1], 0.5 * 1.15, 1e-9, 'face on:');
+  near(outlineOf(clinging, new THREE.Vector3(0, -400, 2))[1], 0.1 * 1.15, 1e-9, 'from its side:');
+  near(outlineOf({ ...clinging, up: undefined }, new THREE.Vector3(2, -400, 0))[1], 0.1 * 1.15, 1e-9, 'with no word of its lean, it is taken to stand on level ground:');
+  // (a lean with up and along both in it, and seen from behind it: as wide from the far side as from the near)
+  const leaning = { x: 0, y: 0, z: 0, r: 0.3, box: [0.5, 0.1], mid: [0, 0, 0], up: [0, 0.8, 0.6] };
+  near(outlineOf(leaning, new THREE.Vector3(0, 4, 3))[1], 0.5 * 1.15, 1e-9, 'along its own up:');
+  near(outlineOf(leaning, new THREE.Vector3(0, -3, 4))[1], 0.1 * 1.15, 1e-9, 'square to its up:');
+  near(outlineOf(leaning, new THREE.Vector3(5, 0, 0))[1], 0.1 * 1.15, 1e-9, 'from its side:');
+  near(outlineOf(leaning, new THREE.Vector3(0, -4, -3))[1], 0.5 * 1.15, 1e-9, 'from the far side it is as wide:');
+
+  // a dive: a scallop on the wreck, 3 cm of shell in 15 cm of aiming room, and a crab whose model says its own outline
+  const floor = 430, base = 73.7;
+  const scallop = { id: 'scallop', x: 14, y: -floor + 1.2, z: 3, r: 0.15, size: 0.03 };
+  const worm = { id: 'osedax', x: 4, y: -floor + 0.6, z: -6, r: 0.12, size: 0.05, mid: [4.01, -floor + 0.63, -6.01] };
+  const crab = { box: [0.5, 0.1], mid: [5.02, -floor + 0.11, 4.01], up: [0.6, 0.8, 0] };
+  const g = rig({ things: [['crab', -4, 0.3, crab], ['seapen', 12, 0.3]], wreck: [scallop, worm] }), { run } = g;
+  let n = 0;
+  let eyes = 0;
+  while (run.stop === null || run.stop.kind !== 'floor') {
+    assert.ok(n++ < 40); run.next(); g.settle();
+    if (run.cam !== 'pilot' || !run.hero || !run.hero.span) continue;
+    // in open water the eye is as it was: however small the animal, no closer than it ever looked
+    const was = run.hero.span;
+    run.hero.span = [0.01, 0.01];
+    assert.equal(run.view(base), FRAME.tight); eyes++;
+    run.hero.span = was;
+  }
+  assert.ok(eyes >= 2, 'and that was asked at the animals of the open water');
+  const close = run.stops.filter((st) => st.kind === 'close');
+  assert.deepEqual(close.map((c) => c.id).sort(), ['crab', 'osedax', 'scallop', 'seapen']);
+  const by = Object.fromEntries(close.map((c) => [c.id, c.subject]));
+  assert.equal(by.scallop.size, 0.03); assert.equal(by.scallop.box, undefined);
+  assert.deepEqual(by.crab.box, [0.5, 0.1]); assert.deepEqual(by.crab.mid, crab.mid); assert.equal(by.crab.size, undefined);
+  assert.equal(by.seapen.box, undefined, 'and one the sea says nothing more of is framed as it was');
+  assert.equal(by.seapen.size, undefined); assert.equal(by.seapen.mid, undefined);
+  assert.deepEqual(by.osedax.mid, worm.mid, 'the wreck may say where a thing\'s middle is'); assert.equal(by.osedax.size, 0.05);
+  assert.equal(by.scallop.up, undefined); assert.deepEqual(by.crab.up, [0.6, 0.8, 0], 'and the sea, which way a thing leans');
+  const share = {};
+  for (const c of close) {
+    run.next(); g.settle();
+    for (let k = 0; k < 6; k++) g.tick();
+    assert.equal(run.cam, 'still'); assert.equal(run.hero.id, c.id);
+    const at = run.hero.at(new THREE.Vector3()), d = at.distanceTo(g.camera.position), fov = run.view(base);
+    assert.deepEqual(at.toArray(), middleOf(c.subject, v).toArray(), `${c.id}: the camera is trained on its middle`);
+    const room = outlineOf(c.subject, g.camera.position);
+    assert.equal(fov, lensFor(room[0], room[1], d, g.camera.aspect, base, FRAME.zoom), `${c.id}: and the lens is set by its outline`);
+    const across = c.subject.box ? c.subject.box[0] : 2 * (c.subject.size || c.subject.r);
+    share[c.id] = across / (2 * d * Math.tan((fov * Math.PI) / 360) * g.camera.aspect);
+    // what the still camera is told when it fires: the size where there is one, and the aiming room as ever
+    g.camera.lookAt(at); g.camera.updateMatrixWorld(true);
+    const hit = run.heroHit({ camera: g.camera, lampLevel: 1 });
+    assert.equal(hit.id, c.id); assert.equal(hit.r, c.subject.r); assert.equal(hit.size, c.subject.size);
+    assert.deepEqual([hit.x, hit.y, hit.z], [c.subject.x, c.subject.y, c.subject.z], `${c.id}: it is told where the thing is listed`);
+    assert.deepEqual(hit.mid, c.subject.size ? c.subject.mid : undefined, `${c.id}: and its middle only where the thing says its own size`);
+  }
+  // the scallop: through the old lens (22 degrees at the least, round 15 cm of room) it was a tenth of the window across
+  const dS = middleOf(scallop, v).distanceTo(new THREE.Vector3(close.find((c) => c.id === 'scallop').pose.x, close.find((c) => c.id === 'scallop').pose.y, close.find((c) => c.id === 'scallop').pose.z));
+  const old = 0.06 / (2 * dS * Math.tan((lensFor(0.345, 0.345, dS, 0.46, base) * Math.PI) / 360) * 0.46);
+  assert.ok(old < 0.15, `as it was: ${old}`);
+  assert.ok(share.scallop > 0.3 && share.scallop <= FRAME.wide / 1.15 + 1e-9, `the scallop across the window: ${share.scallop}`);
+  assert.ok(share.scallop > 2.5 * old);
+  assert.ok(share.crab > 0.4 && share.crab <= FRAME.wide / 1.15 + 1e-9, `the crab: ${share.crab}`);
+
+  // where the sub is put: the lens is a little way short of the thing's middle, on the line the sub faces along, and
+  // above that middle. Told a middle well away from where the thing is listed, it goes by the middle.
+  {
+    const tall = { id: 'seapen', x: 20, y: -floor, z: 6, r: 0.5, box: [0.3, 1.9], mid: [20.3, -floor + 1.5, 6.4] };
+    const p = run.poseFor(tall, 10, 0), k = run.still, fx = Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    const cx = p.x - fx * k.z - fz * k.x, cz = p.z - fz * k.z + fx * k.x, cy = p.y + k.y;      // the lens
+    near((tall.mid[0] - cx) * fz - (tall.mid[2] - cz) * fx, 0, 1e-9, 'the middle is dead ahead of the lens:');
+    assert.ok((tall.mid[0] - cx) * fx + (tall.mid[2] - cz) * fz > 1, 'ahead, and not on top of it');
+    assert.ok(cy >= tall.mid[1] + 0.2, `and the lens looks down at it: ${cy} over ${tall.mid[1]}`);
+    const same = run.poseFor({ ...tall, box: undefined, mid: undefined }, 10, 0);
+    assert.ok(Math.hypot(same.x - p.x, same.z - p.z) > 0.2 && same.y < p.y - 0.3, 'not where it would have gone for the spot it is listed at');
+  }
+  // a player who has asked their device for less motion gets the framing without the long lens: no closer than it ever was
+  {
+    const c = rig({ things: [['crab', -4, 0.3, crab]], wreck: [scallop], calm: true }), q = c.run;
+    let k = 0;
+    while (q.stop === null || q.stop.id !== 'scallop') { assert.ok(k++ < 40); q.next(); c.settle(); }
+    for (let i = 0; i < 6; i++) c.tick();
+    assert.equal(q.cam, 'still'); assert.equal(q.view(base), FRAME.tight);
+    assert.deepEqual(q.hero.at(new THREE.Vector3()).toArray(), [scallop.x, scallop.y, scallop.z], 'trained on the shell all the same');
+  }
+  // the print: framed by the size where there is one, aimed at the middle where one is told; the aiming room still
+  // says what is small and what may stand in the way
+  assert.deepEqual(printAim({ x: 1, y: 2, z: 3, r: 0.4 }, 0.5, 0.9), [1, 2 + 0.4 * 0.5, 3, 0.4 * 0.9], 'a thing of the mud, as ever');
+  assert.deepEqual(printAim({ x: 1, y: 2, z: 3, r: 0.15, size: 0.03 }, 0.5, 0.9), [1, 2 + 0.03 * 0.5, 3, 0.03 * 0.9], 'by its size, not its room');
+  assert.deepEqual(printAim({ x: 1, y: 2, z: 3, r: 0.12, size: 0.05, mid: [1.01, 2.03, 3.02] }, 0.5, 1), [1.01, 2.03, 3.02, 0.05], 'at its middle, and not lifted from there');
+  assert.deepEqual(printAim({ x: 1, y: 2, z: 3, r: 0.4 }), [1, 2, 3, 0.4]);
+  const kept4 = [0, 0, 0, 0];
+  assert.equal(printAim({ x: 0, y: 0, z: 0, r: 1 }, 0, 1, kept4), kept4, 'written where it is asked to be');
+  assert.match(main, /= printAim\(hit, lift, size, _aim\)/);
+  assert.match(main, /const rPx = \(r \/ hit\.d\) \*/, 'and through the window it is the same radius that is framed');
+  assert.match(main, /const small = hit\.r < 1\.5, margin = Math\.max\(0\.3, hit\.r \* 1\.5\);/);
+  // and a long lens turns less under the thumb: the picture goes with it by as much as ever
+  assert.equal(peekTurn(74, 74), PEEK); assert.equal(peekTurn(90, 74), PEEK, 'never more than it was'); assert.equal(PEEK, 0.003);
+  near(peekTurn(9.25, 74), PEEK / 8, 1e-12);
+  assert.match(main, /const turn = peekTurn\(camera\.fov, baseFov\);\r?\n\s+G\.peekYaw = Math\.max\(-0\.55, Math\.min\(0\.55, G\.peekYaw \+ dx \* turn\)\);\r?\n\s+G\.peekPitch = Math\.max\(-0\.4, Math\.min\(0\.4, G\.peekPitch - dy \* turn\)\);/);
+});
+
+// (for the tests below) dive to the seabed; and where the still camera's lens is for a sub sitting at pose p: the sum poseFor undoes
+const toFloor = (g) => { let n = 0; while (g.run.stop === null || g.run.stop.kind !== 'floor') { assert.ok(n++ < 40); g.run.next(); g.settle(); } };
+const lensAt = (run, p) => { const k = run.still, fx = Math.sin(p.yaw), fz = -Math.cos(p.yaw); return new THREE.Vector3(p.x - fx * k.z - fz * k.x, p.y + k.y, p.z - fz * k.z + fx * k.x); };
+
+test('the lens is set from where the lens is: a tall thing, the camera out on its post, the height worked out by hand', () => {
+  const floor = 430, base = 73.7;
+  const pen = { box: [0.2, 0.5], mid: [5, -floor + 0.25, 4], up: [0, 1, 0] };
+  const g = rig({ things: [['seapen', -4, 0.5, pen]] }), { run } = g;
+  toFloor(g);
+  const c = run.stops.find((st) => st.kind === 'close');
+  assert.equal(c.id, 'seapen');
+  run.next(); g.settle();
+  for (let k = 0; k < 6; k++) g.tick();
+  assert.equal(run.cam, 'still');
+  const lens = lensAt(run, c.pose);
+  g.camera.position.copy(lens);                       // as main.js places it once the picture is the outside camera's
+  const d = lens.distanceTo(new THREE.Vector3(...pen.mid)), s = Math.abs(lens.y - pen.mid[1]) / d;
+  const tallNow = (0.5 * Math.sqrt(1 - s * s) + 0.2 * s) * 1.15, wideNow = 0.2 * 1.15;
+  assert.ok(tallNow / FRAME.tall > wideNow / (FRAME.wide * g.camera.aspect), 'its height is what sets the lens here');
+  const want = (2 * Math.atan(tallNow / FRAME.tall / (2 * d)) * 180) / Math.PI;
+  assert.ok(want > FRAME.zoom + 1 && want < base - 1, 'and neither limit is in the way: ' + want);
+  near(run.view(base), want, 1e-9, 'the lens:');
+  assert.equal(run.hero.span(lens), run.hero.span(lens), 'the same two numbers written over: nothing is made each frame');
+  // the middle is the hero's own: nothing else that works out a middle afterwards moves it
+  const was = run.hero.at(new THREE.Vector3()).toArray();
+  run.poseFor({ id: 'crab', x: 40, y: -floor, z: 40, r: 0.3 }, 10, 0); middleOf({ x: 7, y: 7, z: 7, r: 1 }, new THREE.Vector3());
+  assert.deepEqual(run.hero.at(new THREE.Vector3()).toArray(), was); assert.deepEqual(was, pen.mid);
+  // what the still camera is told: where the thing is listed (it frames from there by its kind's own table), not its middle
+  g.camera.lookAt(...pen.mid); g.camera.updateMatrixWorld(true);
+  const hit = run.heroHit({ camera: g.camera, lampLevel: 1 });
+  assert.deepEqual([hit.x, hit.y, hit.z], [c.subject.x, c.subject.y, c.subject.z]);
+  assert.notDeepEqual([hit.x, hit.y, hit.z], pen.mid);
+  assert.equal(hit.mid, undefined, 'a thing of the mud is aimed at as its kind always was');
+});
+
+test('two of a kind: the nearer is the one gone to, and it is its own record that comes with it', () => {
+  const floor = 430;
+  const far = { box: [0.9, 0.2], mid: [0.03, -floor + 0.1, 9.02], up: [0, 1, 0] }, nearer = { box: [0.5, 0.1], mid: [5.02, -floor + 0.11, -4.01], up: [0.6, 0.8, 0] };
+  for (const things of [[['crab', -9, 0.3, far], ['crab', -4, 0.3, nearer]], [['crab', -4, 0.3, nearer], ['featherstar', 2, 0.2], ['crab', -9, 0.3, far]]]) {
+    const g = rig({ things });
+    toFloor(g);
+    const c = g.run.stops.filter((st) => st.kind === 'close' && st.id === 'crab');
+    assert.equal(c.length, 1);
+    assert.deepEqual(c[0].subject.box, nearer.box); assert.deepEqual(c[0].subject.mid, nearer.mid); assert.deepEqual(c[0].subject.up, nearer.up);
+    assert.deepEqual([c[0].subject.x, Math.abs(c[0].subject.z)], [5, 4], 'and it is the nearer one that is listed');
+  }
+});
+
+test('where the sub is put for a close look: the lens looks down at the middle at about 35 degrees, stands off from the middle, and has a clear line to the middle', () => {
+  const floor = 430, g = rig({ things: [] }), { run } = g;
+  const clampTo = (x, a, b) => Math.min(b, Math.max(a, x));
+  const geom = (j, p) => { const l = lensAt(run, p), m = middleOf(j, new THREE.Vector3()), fx = Math.sin(p.yaw), fz = -Math.cos(p.yaw); return { l, m, ahead: (m.x - l.x) * fx + (m.z - l.z) * fz, rise: l.y - m.y }; };
+  const low = { id: 'crab', x: 20, y: -floor, z: 6, r: 0.3 };
+  const a = geom(low, run.poseFor(low, 10, 0));
+  near(a.rise / a.ahead, 0.7, 1e-9, 'a rise of 0.7 in 1, about 35 degrees:');
+  const tall = { id: 'seapen', x: 20, y: -floor, z: 6, r: 0.5, box: [0.3, 1.9], mid: [20.3, -floor + 1.5, 6.4] };
+  const b = geom(tall, run.poseFor(tall, 10, 0));
+  near(b.ahead, clampTo(b.rise / 0.7, 1.2, 3.4), 1e-9, 'the stand-off is reckoned from the middle:');
+  // a post in the water on the straight line from the lens to the middle, but clear of the line to where the thing is listed
+  const wide = { id: 'sponge', x: 20, y: -floor, z: 6, r: 0.3, box: [1, 0.6], mid: [20.5, -floor + 0.3, 6] };
+  const p0 = run.poseFor(wide, 10, 0), w = geom(wide, p0);
+  const post = { x: w.l.x + (w.m.x - w.l.x) * 0.75, z: w.l.z + (w.m.z - w.l.z) * 0.75 };
+  run.env.heightAt = (x, z) => (Math.hypot(x - post.x, z - post.z) < 0.1 ? -floor + 1 : -floor);
+  assert.ok(!run.sees(w.l.x, w.l.y, w.l.z, w.m.x, w.m.y, w.m.z) && run.sees(w.l.x, w.l.y, w.l.z, wide.x, w.m.y, wide.z), 'the post is where it was meant to be');
+  const p1 = run.poseFor(wide, 10, 0), v = geom(wide, p1);
+  assert.ok(run.sees(v.l.x, v.l.y, v.l.z, v.m.x, v.m.y, v.m.z), 'nothing between the lens and the middle');
+});
+
+test('a thing the sea says nothing more of is framed as it was: no size of its own, aimed half its room above the mud', () => {
+  const floor = 430, g = rig({ things: [['seapen', 12, 0.3]] }), { run } = g;
+  toFloor(g);
+  const c = run.stops.find((st) => st.kind === 'close');
+  assert.equal(c.subject.size, undefined); assert.equal(c.subject.box, undefined); assert.equal(c.subject.mid, undefined);
+  run.next(); g.settle();
+  for (let k = 0; k < 6; k++) g.tick();
+  assert.deepEqual(run.hero.at(new THREE.Vector3()).toArray(), [21, -floor + 0.15, -12]);
+  assert.deepEqual(run.hero.span(g.camera.position).slice(), [0.3 * 2.3, 0.3 * 2.3]);
+  g.camera.lookAt(21, -floor + 0.15, -12); g.camera.updateMatrixWorld(true);
+  const hit = run.heroHit({ camera: g.camera, lampLevel: 1 });
+  assert.equal(hit.size, undefined); assert.equal(hit.mid, undefined);
+});
+
+test('the lens opens and closes by ratio: no jump when a long lens lets go, and the same at any frame rate', () => {
+  const main = readFileSync(path.join(SRC, 'main.js'), 'utf8');
+  assert.equal(FRAME.ease, 3.4);
+  // opening and closing are the same move run backwards: the same share of the picture each moment
+  const out = easeLens(6, 62, 1 / 60), back = easeLens(62, 6, 1 / 60);
+  near(out / 6, 62 / back, 1e-9, 'out against back:');
+  // moved by degrees, a 6 degree lens let go opened past 9 in one frame, half as wide again; by ratio, under a sixth
+  assert.ok(6 + (62 - 6) * (3.4 / 60) > 6 * 1.5, '(as it was)');
+  assert.ok(out / 6 > 1.08 && out / 6 < 1.16, `the first frame from 6 towards 62: ${out / 6}`);
+  // the same at any frame rate: two half steps are one whole one, and a second gets as far at 20 frames a second as at 120
+  near(easeLens(easeLens(6, 62, 1 / 120), 62, 1 / 120), out, 1e-9, 'two halves:');
+  const after = (fps, secs, a, b) => { let f = a; for (let i = 0; i < fps * secs; i++) f = easeLens(f, b, 1 / fps); return f; };
+  near(after(20, 1, 62, 6), after(120, 1, 62, 6), 1e-9, 'a second at 20 against 120:');
+  near(after(60, 1, 62, 6), 6 * Math.pow(62 / 6, Math.exp(-3.4)), 1e-9, 'and it is where the sum says:');
+  // it arrives: a second on, the animal is within a tenth of the size it will be shown at, and the lens never goes past
+  const s = after(60, 1, 62, 6);
+  assert.ok(s > 6 && s < 6.6, `a second on: ${s}`);
+  assert.equal(easeLens(22, 22, 0.05), 22);
+  for (let f = 62, i = 0; i < 400; i++) { const nx = easeLens(f, 6, 0.05); assert.ok(nx <= f && nx >= 6, `closing, never past: ${nx}`); f = nx; }
+  for (let f = 6, i = 0; i < 400; i++) { const nx = easeLens(f, 73.7, 0.05); assert.ok(nx >= f && nx <= 73.7 + 1e-9, `opening, never past: ${nx}`); f = nx; }
+  // and the window's lens is moved by it
+  assert.match(main, /if \(Math\.abs\(lens - camera\.fov\) > 0\.02\) \{ camera\.fov = easeLens\(camera\.fov, lens, dt\); camera\.updateProjectionMatrix\(\); \}/);
+});
+
+test('a tap is not credited with a thing that has no part of it in the window', () => {
+  const g = rig({ things: [] }), { run } = g;
+  run.hero = null;
+  const fov = 9, aspect = 0.46, d = 1.4, t = Math.tan((fov * Math.PI) / 360) * d;      // t: half the window's height at the thing, in metres
+  const cam = new THREE.PerspectiveCamera(fov, aspect, 0.05, 200);
+  cam.position.set(0, 0, 0); cam.lookAt(0, 0, -1); cam.updateMatrixWorld(true); cam.updateProjectionMatrix();
+  // a thing `nx` half-windows across and `ny` up from the middle of the picture
+  const at = (nx, ny, more = {}) => ({ id: 'scallop', d, r: 0.15, size: 0.03, x: nx * t * aspect, y: ny * t, z: -d, ...more });
+  const shot = (hit) => { g.mission.shoot = () => hit; return run.shoot({ camera: cam, lampLevel: 1 }); };
+  assert.equal(shot(undefined), undefined, 'the flash still charging');
+  assert.equal(shot(null), null, 'nothing under the cross-hairs');
+  const mid = at(0, 0);
+  assert.equal(shot(mid), mid, 'in the middle of the picture');
+  // a 3 cm shell: 0.59 of a half-window wide here, 0.27 of one tall
+  const edgeX = 1 + 0.03 / (t * aspect), edgeY = 1 + 0.03 / t;
+  const justIn = at(edgeX - 0.05, 0), justOut = at(edgeX + 0.05, 0);
+  assert.equal(shot(justIn), justIn, 'its edge still in the window'); assert.equal(shot(justOut), null, 'all of it past the side');
+  assert.equal(shot(at(-(edgeX + 0.05), 0)), null); assert.equal(shot(at(0, edgeY + 0.05)), null, 'or over the top'); assert.equal(shot(at(0, -(edgeY + 0.05))), null);
+  const high = at(0, edgeY - 0.05);
+  assert.equal(shot(high), high);
+  // off a corner of the window both count: 2.4 cm out across and 2.4 cm out up is 3.4 cm from the picture, and the shell is 3
+  const off = (k) => at(1 + k * 0.03 / (t * aspect), 1 + k * 0.03 / t);
+  assert.equal(shot(off(0.8)), null, 'past the corner, though not past either edge by its size');
+  assert.equal(shot(at(-(1 + 0.8 * 0.03 / (t * aspect)), -(1 + 0.8 * 0.03 / t))), null, 'the opposite corner');
+  const tip = off(0.6);
+  assert.equal(shot(tip), tip, 'and one whose edge does reach the corner');
+  // it is asked of the thing's middle, where it states one: a shell listed off the picture with its middle in it, and the other way round
+  const leans = at(edgeX + 0.2, 0, { mid: [(edgeX - 0.3) * t * aspect, 0, -d] });
+  assert.equal(shot(leans), leans, 'its middle is in reach of the window');
+  assert.equal(shot(at(edgeX - 0.05, 0, { mid: [(edgeX + 0.3) * t * aspect, 0, -d] })), null, 'listed in reach, its middle not');
+  assert.equal(shot(at(0, 0, { mid: [0, 0, d] })), null, 'its middle behind the lens');
+  // a thing with no size of its own is judged by the room it takes: something big, listed outside, with part of it in view
+  const big = at(3, 0, { id: 'whale', r: 0.25, size: undefined });
+  assert.ok(3 < 1 + 0.25 / (t * aspect));
+  assert.equal(shot(big), big, 'the bones in the window are the whale');
+  assert.equal(shot(at(1 + 0.25 / (t * aspect) + 0.1, 0, { id: 'whale', r: 0.25, size: undefined })), null);
+  // behind the lens is not in the picture
+  assert.equal(shot({ id: 'scallop', d, r: 0.15, size: 0.03, x: 0, y: 0, z: d }), null);
+  // and the animal the sub came to see, in the window, is the answer whatever is under the cross-hairs
+  run.hero = { id: 'crab', r: 0.3, size: undefined, mid: undefined, span: () => [0.6, 0.6], at: (out) => out.set(0, 0, -2), pos: (out) => out.set(0, 0, -2) };
+  const got = shot(justOut);
+  assert.equal(got.id, 'crab');
+});
+
+test('between two close looks the head turns with the lens: a long lens let go is not a whip of seabed across the window', () => {
+  assert.equal(FRAME.swing, 40);
+  // full rate at a stop whatever the lens, and on the move once the lens has opened; in proportion while it is still long
+  assert.equal(headRate(6, true), 3); assert.equal(headRate(74, false), 3); assert.equal(headRate(FRAME.swing, false), 3);
+  near(headRate(6, false), 0.45, 1e-12, 'a 6 degree lens, moving on:'); near(headRate(20, false), 1.5, 1e-12, 'half open:');
+  // in a dive: how much of the way to the next animal the head turns in one tick
+  const dt = 1 / 30;
+  const share = (fov, when) => {
+    const g = rig(), { run } = g;
+    toFloor(g); run.next(); g.settle(); for (let k = 0; k < 60; k++) g.tick();
+    assert.equal(run.cam, 'still'); assert.equal(run.stop.kind, 'close');
+    const first = run.hero.at(new THREE.Vector3()).clone();
+    assert.ok(run.aim.distanceTo(first) < 1e-3, 'at rest the head is on the animal');
+    g.camera.fov = fov;                                // main.js keeps the lens; here it is long, or open, all the way
+    run.next();
+    if (when === 'arrived') g.settle();
+    const was = run.aim.clone(); g.tick(dt);
+    const to = run.hero.at(new THREE.Vector3());
+    assert.ok(to.distanceTo(first) > 1, 'the next one is somewhere else');
+    assert.equal(run.mode, when === 'arrived' ? 'hold' : 'glide');
+    return run.aim.distanceTo(was) / to.distanceTo(was);
+  };
+  near(share(6, 'leaving'), dt * 0.45, 1e-9, 'moving on, the lens still long:');
+  near(share(74, 'leaving'), dt * 3, 1e-9, 'moving on, the lens open:');
+  near(share(6, 'arrived'), dt * 3, 1e-9, 'at the next stop, whatever the lens:');
 });
