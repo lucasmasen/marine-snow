@@ -74,6 +74,10 @@ export const SPECIES = {
     fact: 'It sleeps as it sinks. In naps of under 20 minutes it rolls upside down and drifts down like a falling leaf.' },
   cuvier: { name: 'Cuvier\'s beaked whale', latin: 'Ziphius cavirostris', home: 'surface to 2,992 m', band: [900, 2990], passes: ['container', 'whalefall'],
     fact: 'One off southern California dived to 2,992 m. Another, off North Carolina, held its breath for 3 hours 42 minutes.' },
+  sixgill: { name: 'Bluntnose sixgill shark', latin: 'Hexanchus griseus', home: 'surface to 2,000 m', band: [380, 520], passes: ['wall'], leaving: true,
+    fact: 'Most sharks have five gill slits on each side. It has six. It hunts at night, and also eats dead seals and whales. Up to 4.8 m.' },
+  sleeper: { name: 'Pacific sleeper shark', latin: 'Somniosus pacificus', home: 'surface to 2,000 m', band: [800, 1300], passes: ['clamfield', 'container'], leaving: true,
+    fact: 'It eats whatever it finds: fish, squid, seals, dead whales. In 2022 three were tagged just south of Monterey. One tagged off California went down to 1,323 m.' },
   viperfish: { name: 'Pacific viperfish', latin: 'Chauliodus macouni', home: '200 to 1,500 m', band: [200, 1500], passes: true,
     fact: 'Two fangs rise from its bottom jaw past its own eyes, and its teeth close round prey like a cage.' },
   seadevil: { name: 'Black seadevil', latin: 'Melanocetus johnsonii', home: '100 to 4,500 m', band: [580, 2000], passes: ['clamfield', 'container', 'whalefall'],
@@ -133,7 +137,7 @@ export function whereToLook(id) {
   // (an animal that is only ever met going past, in the falls of the quick dive, is not on the full dive at all)
   if (sp.passes) {
     const on = SITES.filter((s) => sp.passes === true || sp.passes.includes(s.id));
-    return `in open water, ${sp.home}${(/^surface /.test(sp.home) ? lo >= 100 : lo >= 100 + parseInt(sp.home.replace(/,/g, ''), 10)) ? ` (in this game, below ${lo.toLocaleString('en-US')} m)` : ''}. It goes past the window as the sub falls, on ${on.length === SITES.length ? 'any quick dive' : `the quick dive${on.length > 1 ? 's' : ''} to ${listed(on.map(called))}`}.`;
+    return `in open water, ${sp.home}${(/^surface /.test(sp.home) ? lo >= 100 : lo >= 100 + parseInt(sp.home.replace(/,/g, ''), 10)) ? ` (in this game, below ${lo.toLocaleString('en-US')} m)` : ''}. ${sp.leaving ? 'It comes by as the sub leaves the seabed, on' : 'It goes past the window as the sub falls, on'} ${on.length === SITES.length ? 'any quick dive' : `the quick dive${on.length > 1 ? 's' : ''} to ${listed(on.map(called))}`}.`;
   }
   const among = SITES.filter((s) => s.targetDepth >= lo && s.targetDepth <= hi), below = SITES.filter((s) => s.targetDepth > hi);
   let go;

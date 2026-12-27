@@ -13,7 +13,7 @@ import { SPECIES } from './species.js';
 import { SITES } from './sites.js';
 import { MIDWATER, LAMPFISH_LAYER } from './life.js';
 import { ease } from './ease.js';
-import { planRush, whaleFall, PASSERS, RUSH } from './rush.js';
+import { planRush, whaleFall, visitorAt, PASSERS, RUSH } from './rush.js';
 import { FLASH, flashFires } from './camera.js';
 
 export const ZONES = [[0, 'sunlight zone'], [200, 'twilight zone'], [1000, 'midnight zone']];
@@ -47,6 +47,10 @@ export const DROP = {
   closeStops: 4,         // the most things the sub noses up to on the seabed
   reach: 26,             // m: how far from where it came down it will go for one
   expose: 0.3,           // s: from a touch in the dark to the shutter, when the animal's light is at its height
+  home: 5.5, rise: 15,   // s, m: the last of a dive: how long the sub is on its way up before the card, and how far it gets
+  close: 1.45,           // of its own length: from this near it is worth a picture, and the prompt says so
+  iris: 0.6, gone: 0.3,   // how much of the light the lens shuts out with it close by; s: from the last of it to the card
+  homeAfter: 1.4,        // s: a swipe later than this into it goes straight to the card (one before that was a thumb still busy with the seabed)
   lead: 0.35,            // s: a dive that opens by itself waits this long at the surface, about as long as the loading card takes to lift
   rest: 0.45,            // s: the dark between two flashes of an animal that has been touched
 };
@@ -66,7 +70,7 @@ export const MEET = { nettle: 2.7, larvacean: 2.6, nanomia: 1.7, praya: 4.6, com
 // On the seabed the picture is the outside camera's, and that has a long lens: it closes down to `zoom` degrees.
 // `ease`: how fast the lens goes to where it is wanted (1/s). `swing`: the lens (degrees) from which the outside
 // camera's head turns at its full rate (see headRate).
-export const FRAME = { tall: 0.5, wide: 0.62, tight: 22, zoom: 6, ease: 3.4, rush: 9, swing: 40 };
+export const FRAME = { tall: 0.5, wide: 0.62, tight: 22, zoom: 6, ease: 3.4, rush: 9, home: 8, swing: 40 };
 
 // The angle of view (degrees, top to bottom) that frames something `w` by `h` metres, `d` metres off, in a
 // window `aspect` times as wide as it is tall; never wider than `base`, the window's own, nor closer than `tight`.
@@ -212,9 +216,18 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3
 const _span = [0, 0];
 const UP = new THREE.Vector3(0, 1, 0);
 const _n = [0, 1, 0];
+const OPEN = [3, 5, 7, 9, 12, 15].flatMap((a) => [-3, 0, 3].map((b) => [a, b])).concat([[4, -6], [4, 6], [6, -8], [6, 8]]);      // where the last one swims, before the window: ahead and across (m)
 const STEEP = 0.45;      // how far the ground's normal leans from upright (0 level, 1 a cliff) before it counts as a face: a slope of about 1 in 2
 const turn = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+// The photographs as the end card lays them out: the latest one of each kind; the visitor from the end of the dive first,
+// then the big animals by their size, then the rest in the order they were met.
+export function album(photos, visitor) {
+  const last = new Map(); for (const p of photos) { const at = last.has(p.id) ? last.get(p.id).at : last.size; last.set(p.id, { p, at }); }
+  const size = (id) => id === visitor ? 1e3 : PASSERS[id] && (PASSERS[id].form === 'giant' || PASSERS[id].form === 'escort') ? PASSERS[id].len : 0;
+  return [...last.values()].sort((a, b) => size(b.p.id) - size(a.p.id) || a.at - b.at).map((e) => e.p);
+}
 
 export class Drop {
   // ui: the quick dive's own readouts (dropui.js), or null. shake: (pattern) => a buzz in the hand. still: where
@@ -233,6 +246,8 @@ export class Drop {
     // what will pass in each fall is settled now, so that every shape of it can be built before the dive begins
     this.falls = rush ? fallsOf(this.stops, !book.species.sperm || rand() < DROP.huntAgain) : [];
     this.passing = rush ? planRush({ calm, rand, seen: book.species, falls: this.falls }) : [];
+    // and what comes by as it leaves the seabed again
+    this.visitor = rush ? visitorAt(site.id) : null;
     // (with nothing down there to see by its own light, the lamps go out only near the end of the fall)
     this.falls.forEach((f, k) => { if (f.dark && !this.passing[k].some((e) => e.as || PASSERS[e.id].spin)) f.darkAt = DROP.lampsOut; });
     this.i = -1; this.mode = 'hold'; this.move = null; this.queued = false;
@@ -247,7 +262,7 @@ export class Drop {
     // keeping a giant company: how much of its speed the fall has (1: all of it), the thumb that is down, and the giant
     this.slow = 1; this.thumb = null; this.beside = null; this.kept = new Set(); this.stays = 0;
     this.taken = new Set(); this.fresh = []; this.shots = 0; this.photos = [];
-    this.zone = zoneAt(0); this.lampsWere = false; this.ended = false;
+    this.iris = 1; this.zone = zoneAt(0); this.lampsWere = false; this.ended = false;
     sub.lights = 0;
     if (ui) { ui.begin(this); ui.caption({ title: site.name, sub: `${Math.round(this.floor).toLocaleString('en-US')} m down`, hint: auto ? '' : 'swipe up to dive' }); }
   }
@@ -261,8 +276,9 @@ export class Drop {
   next() {
     const held = !!this.thumb; this.leave(); if (held) this.press();
     if (this.ended) return false;
+    if (this.move && this.move.home) { if (this.move.t > DROP.homeAfter) this.finish(); return false; }
     if (this.mode !== 'hold') { if (!(this.move && this.move.opening)) this.queued = true; return false; }
-    if (this.i >= this.stops.length - 1) { this.finish(); return true; }
+    if (this.i >= this.stops.length - 1) { if (!this.rise()) this.finish(); return true; }
     const s = this.sub, to = this.stops[this.i + 1];
     if (this.i < 0) phys.ventBallast(s);
     this.release();
@@ -297,6 +313,44 @@ export class Drop {
     // (the fall a dive opens with keeps the site's name on the glass: it is the only time it is shown)
     if (this.ui && !opening) this.ui.leave();
     return true;
+  }
+
+  // The seabed is done with. The picture goes to the pilot's seat, the sub lifts off with its face to open water, and
+  // something comes to look at it. Returns false where nothing does.
+  rise() {
+    const s = this.sub, d = this.visitor && PASSERS[this.visitor], deep = this.depth;
+    if (!d || deep > d.band[1] || deep - DROP.rise < d.band[0]) return false;
+    this.release();
+    this.move = { home: true, to: { kind: 'home' }, met: true, x0: s.x, y0: s.y, z0: s.z, x1: s.x, y1: s.y + DROP.rise, z1: s.z, yaw0: s.yaw, yaw1: s.yaw + this.openWater(), t: 0, T: DROP.home };
+    this.cut = { to: 'pilot', t: 0, move: this.move }; this.mode = 'glide'; this.idle = 0;
+    if (this.ui) this.ui.leave();
+    return true;
+  }
+  // How far to turn for the most open water: the least turn that has none of the ground, and nothing that stands on it,
+  // where the visitor will swim; or else the way that has the least.
+  openWater() {
+    const s = this.sub; let best = 0, least = 1e9;
+    for (let i = 0; i < 24; i++) {
+      const a = (i % 2 ? -1 : 1) * Math.ceil(i / 2) * (Math.PI / 12), sy = Math.sin(s.yaw + a), cy = Math.cos(s.yaw + a); let up = -1e9;
+      for (const [ahead, side] of OPEN) { const x = s.x + sy * ahead + cy * side, z = s.z - cy * ahead + sy * side, g = this.seabed.height(x, z); up = Math.max(up, (this.targets.top ? this.targets.top(x, z, g) : g) - s.y - ahead * 0.02); }
+      const cost = Math.max(up, 0.4) + Math.abs(a) * 0.05; if (cost < least) { least = cost; best = a; }
+    }
+    return best;
+  }
+  // The black frame of that cut: the sub is turned, the lens opened out, and next tick, from the pilot's own seat, the
+  // water is told what is in it.
+  turnOut(m) { this.rush.clear(); this.sub.yaw = m.yaw0 = m.yaw1; this.look.yaw = 0; this.look.pitch = -0.3; this.mode = 'fall'; m.due = true; if (this.base) { this.camera.fov = this.view(this.base); this.camera.updateProjectionMatrix(); } }
+
+  // While it is there: the lens stops down as it comes near (left to itself the camera makes anything that fills the middle
+  // of the picture as bright as mud, and a dark animal white); and when it has gone, the dive is over.
+  watch(m, dt) {
+    const f = this.rush.visiting, d = f && this.rush.rowOf(f), far = f ? this.rush.at(f, _b).distanceTo(this.camera.position) : 1e9, near = f ? clamp((d.len * 2.4 - far) / (d.len * 1.6), 0, 1) : 0;
+    this.iris += ((1 - DROP.iris * near) - this.iris) * Math.min(1, dt * 6);
+    // (the edges of a wide window are out of the light of the lamps)
+    const wide = this.camera.aspect > 1 ? 0.6 : 1; m.far = far;
+    let seen = false; if (f) for (const a of [-0.5, -0.25, 0, 0.25, 0.5]) { this.rush.at(f, _b, a * d.len).project(this.camera); seen = seen || (_b.z < 1 && Math.abs(_b.x) < wide && Math.abs(_b.y) < 1); }
+    m.near = seen && far < d.len * DROP.close;
+    if (seen) { m.seen = true; m.gone = 0; } else if (m.seen && (m.gone = (m.gone || 0) + dt) > DROP.gone && m.t > m.T * 0.6) m.t = m.T;
   }
 
   // A tap: a photograph, or with the lamps off a nudge that makes the animal light up. Returns true
@@ -376,6 +430,8 @@ export class Drop {
     if (hit.own || PASSERS[hit.id].lure) { this.rush.touch(hit); if (this.audio) this.audio.glow(this.sung = (this.sung || 0) + 1); if (this.taken.has(hit.id)) return false; }
     // every touch lights the hunter up; and a picture from much nearer takes the place of the one before
     if (hit.f.path && hit.f.path.hunt) { if (hit.d > DROP.shot || (this.taken.has(hit.id) && !(hit.along > 4 && (hit.d < this.shotAt * DROP.again || (this.shotDark && !this.stalked))))) { this.wink = hit; return false; } this.snapped = hit; this.shotAt = hit.d; this.shotDark = this.move.t < this.move.T * RUSH.up + 0.08; return true; }
+    // the visitor at the end can be taken whatever was taken on the way down, and again from nearer: the best of them is kept
+    if (hit.f.path && hit.f.path.visit) { const m = this.move, d = this.rush.at(hit.f, _b).distanceTo(this.camera.position); if (m.shotAt && d > m.shotAt * DROP.again) { if (this.audio) this.audio.switch(); return false; } m.shotAt = d; this.snapped = hit; return true; }
     if (this.taken.has(hit.id)) { this.rush.scare(hit); if (this.audio) this.audio.switch(); return false; }
     this.snapped = hit;
     return true;
@@ -394,6 +450,10 @@ export class Drop {
   // and not after the first few falls (it has been read by then).
   get lure() {
     if (this.beside) return 'let go to take its picture';
+    if (this.move && this.move.home) {
+      const m = this.move, d = PASSERS[this.visitor]; if (!m.near || this.mode !== 'fall') return '';
+      return m.shotAt ? (m.shotAt > d.len * 1.15 && m.far < m.shotAt * DROP.again ? 'closer now: tap again' : '') : this.book.species[this.visitor] ? '' : `tap the ${d.call}`;
+    }
     if (this.rush && this.rush.great && !this.stays && this.canStay && this.move) { const f = this.rush.coming(this.camera); return !f || this.taken.has(this.rush.idOf(f)) ? '' : this.waiting ? 'keep holding' : 'hold to stay with it'; }
     if (this.stalked) return this.rush.heard && this.rush.heard.n > 2 && !this.taken.has('sperm') ? 'tap the dark' : '';
     if (this.rush && this.mode === 'fall' && this.move && this.night) return this.rush.lights && !this.sung ? 'tap the lights' : '';
@@ -441,6 +501,7 @@ export class Drop {
     const passing = !!this.fright;
     if (passing) { this.rush.scare(this.fright); this.fright = null; }
     // (a miss winds no film on: the next touch can take its picture as soon as its own light is up)
+    if (!hit && this.move && this.move.home) this.move.shotAt = 0;
     if (!hit) { this.mission.cool = 0; if (this.ui) this.ui.miss(this.ownLight ? 'It went dark. Tap it again' : passing ? 'Something was in the way' : this.sub.lights === 0 && this.depth > FLASH.daylight ? 'Too dark for the camera' : 'Nothing in the frame'); return; }
     this.shots++;
     if (passing) this.going.add(hit.id);      // (counted when there is a picture of it)
@@ -469,6 +530,7 @@ export class Drop {
     let x = s.x, y = s.y, z = s.z;
     if (this.move) {
       const m = this.move;
+      if (m.due) { m.due = false; this.rush.begin([{ id: this.visitor, u: 0.01, visit: true }], m.T, s.yaw, this.camera.position, s.y); if (this.audio) this.audio.rush(m.T, 0.35); }
       // (a move that is a cut waits for the dark: nothing stirs while the picture goes)
       if (!(this.cut && this.cut.move === m && !this.cut.done)) m.t += dt * this.slow;
       const u = ease(m.t / m.T);
@@ -477,6 +539,7 @@ export class Drop {
       if (!m.met && Math.abs(m.y1 - y) < DROP.near) { m.met = true; this.meet(m); }
     }
     phys.carry(s, x, y, z, dt, this.env);
+    if (this.move && this.move.home && !this.move.due) this.watch(this.move, dt);
     if (this.move && this.move.t >= this.move.T) this.arrive();
     // the air leaves the tanks as the sub goes under
     if (s.mbt > s.mbtTarget) s.mbt = Math.max(s.mbtTarget, s.mbt - dt / 3.2);
@@ -504,7 +567,7 @@ export class Drop {
     if (this.cut) {
       const c = this.cut;
       c.t += dt;
-      if (c.t >= CUT.out && !c.done) { c.done = true; c.t = CUT.out; this.cam = c.to; this.aimed = false; if (c.to !== 'pilot' && this.rush) this.rush.leave(); if (c.move && c.move === this.move) this.jump(c.move); }
+      if (c.t >= CUT.out && !c.done) { c.done = true; c.t = CUT.out; this.cam = c.to; this.aimed = false; if (c.to !== 'pilot' && this.rush) this.rush.leave(); if (c.move && c.move === this.move) { if (c.move.home) this.turnOut(c.move); else this.jump(c.move); } }
       this.dip = c.t < CUT.out ? c.t / CUT.out : Math.max(0, 1 - (c.t - CUT.out) / CUT.back);
       if (c.t > CUT.out + CUT.back) { this.cut = null; this.dip = 0; }
     }
@@ -580,6 +643,7 @@ export class Drop {
   // by faster; closed down on a small animal at a meeting, so a thing the size of a fist fills the glass.
   view(base) {
     this.base = base;
+    if (this.mode === 'fall' && this.move && this.move.home) return base - FRAME.home;
     if (this.mode === 'fall') return this.calm ? base : base + FRAME.rush - (1 - this.slow) * (FRAME.rush + DROP.stayLens);
     const h = this.hero;
     // (a swing from one thing to the next opens the lens on the way. A cut keeps it closed: where it is while the
@@ -618,6 +682,7 @@ export class Drop {
   arrive() {
     if (this.ended) { this.move = null; return; }
     const to = this.move.to;
+    if (this.move.home) { this.finish(); return; }
     this.move = null; this.mode = 'hold'; this.i++; this.idle = 0;
     this.mission.cool = 0;      // a cut is quicker than the camera winds on: at a new stop the first touch takes its picture
     if (this.audio) { this.audio.settle(this.i); if (to.kind === 'floor') this.audio.ping(6); }
@@ -719,6 +784,11 @@ export class Drop {
       // (the whale is looked down for as it comes, and up after as it goes)
       const u = this.move.t / this.move.T, idle = this.move.whale ? -0.17 + 0.52 * ease(clamp((u - 0.3) / 0.5, 0, 1)) : 0.04;
       pitch = idle + (pitch - idle) * e; }
+    // (leaving, the pilot watches the seabed go, and then whatever is out there)
+    if (this.move && this.move.home) {
+      const m = this.move, f = this.rush.visiting; pitch = -0.3 + 0.32 * ease(clamp(m.t / 1.5, 0, 1)); yaw = 0;
+      if (f) { const p = this.rush.at(f, _a, this.rush.rowOf(f).len * 0.3), dx = p.x - c.x, dz = p.z - c.z, ahead = dx * sy - dz * cy, right = dx * cy + dz * sy; if (ahead > 0.5) yaw = clamp(Math.atan2(right, ahead), -0.3, 0.3); }
+    }
     // (beside a giant the pilot looks it in the eye)
     if (this.beside) {
       const p = this.rush.at(this.beside.f, _a, this.rush.eyeOf(this.beside.f)), dx = p.x - c.x, dz = p.z - c.z, ahead = dx * sy - dz * cy, right = dx * cy + dz * sy;
@@ -736,10 +806,10 @@ export class Drop {
     if (this.ended) return;
     this.ended = true; this.mode = 'end'; if (this.rush) this.rush.quiet = true;
     this.move = null; this.queued = false; this.cut = null; this.dip = 0;
-    this.release();
+    this.release(); this.iris = 1;
     const came = this.stops.slice(0, this.i + 1);
     const sum = {
-      site: this.site, depth: Math.round(this.sub.maxDepth), shots: this.shots, kinds: [...this.taken], fresh: this.fresh.slice(), photos: this.photos.slice(),
+      site: this.site, depth: Math.round(this.sub.maxDepth), shots: this.shots, kinds: [...this.taken], fresh: this.fresh.slice(), photos: album(this.photos, this.visitor),
       reached: came.some((st) => st.kind === 'floor'),
       passed: this.going.size, met: came.length, caught: came.filter((st) => st.shot).length, logged: Object.keys(this.book.species).length, of: Object.keys(SPECIES).length, next: nextSite(this.site),
     };

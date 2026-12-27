@@ -308,17 +308,14 @@ export class DropUi {
     stat(`${sum.caught}/${sum.met}`, 'photographed');
     stat(String(sum.fresh.length), sum.fresh.length === 1 ? 'new kind' : 'new kinds');
     sheet.append(stats);
-    if (sum.passed) sheet.append(el('p', 'q-passed', `And ${sum.passed} photographed going past in the falls`));
+    if (sum.passed) sheet.append(el('p', 'q-passed', `And ${sum.passed} photographed going past`));
     if (sum.photos.length) {
       const strip = el('div', 'q-strip-row');
-      const seen = new Set();
-      for (const p of sum.photos.slice().reverse()) {
-        if (seen.has(p.id)) continue;
-        seen.add(p.id);
+      for (const p of sum.photos) {
         const f = el('figure'), img = el('img');
         img.src = p.thumb; img.alt = SPECIES[p.id].name;
         f.append(img, el('figcaption', '', SPECIES[p.id].name));
-        strip.prepend(f);
+        strip.append(f);
       }
       sheet.append(strip);
     } else sheet.append(el('p', 'q-none', 'No photographs this time. Tap an animal, at a stop or as it goes past, and the camera takes it.'));

@@ -10,6 +10,7 @@ export { blueWhale, spermWhale, bairdsWhale, seaLion } from './pass-whales.js';
 export { cuviersWhale, elephantSeal } from './pass-divers.js';
 export { whiteSided, risso } from './pass-dolphins.js';
 export { blueShark, viperfish } from './pass-hunters.js';
+export { sixgill, sleeper } from './pass-visitors.js';
 
 // Armhook squid: a torpedo of a mantle, a broad diamond of fin at the tail end, a short head and a bunch of arms.
 // It is drawn arms first (-z) and driven fins first (rush.js, back).

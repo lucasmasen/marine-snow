@@ -4,7 +4,7 @@ import { merge, paint, tubeAlong } from './geo.js';
 import { col, hull, snout, fin } from './hull.js';
 
 // A curve through values that does not pause at each of them, as key does: a long bare flank shows every pause as a step.
-const flow = (k) => (t) => {
+export const flow = (k) => (t) => {
   const x = Math.min(k.length - 1.0001, Math.max(0, t * (k.length - 1))), i = Math.floor(x), f = x - i, a = k[Math.max(0, i - 1)], b = k[i], c = k[i + 1], d = k[Math.min(k.length - 1, i + 2)];
   return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
 };
@@ -12,7 +12,7 @@ const flow = (k) => (t) => {
 // root to tip), it is thickest a third of the way back, and it closes at the tip. (The root is open: it goes inside the
 // body.) th: half that thickness at the root. tint(s, q, side, colour):
 // s runs root to tip, q leading to trailing edge, side is 1 or -1.
-function vane(pairs, th, tint, along = 10, across = 5) {
+export function vane(pairs, th, tint, along = 10, across = 5) {
   const V = (p) => new THREE.Vector3(...p), E = [0, 1].map((e) => new THREE.CatmullRomCurve3(pairs.map((p) => V(p[e])))), m = across * 2;
   const [r0, r1] = pairs[0].map(V), n = V(pairs[pairs.length - 1][0]).sub(r0).cross(r1.sub(r0)).normalize();
   const pos = [], cols = [], idx = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Color();
@@ -30,8 +30,8 @@ function vane(pairs, th, tint, along = 10, across = 5) {
   g.setIndex(idx); g.computeVertexNormals();
   return g;
 }
-const ball = (x, y, z, r, hex, flat = 1, seg = 10) => paint(new THREE.SphereGeometry(r, seg, seg - 2).scale(flat, 1, 1).translate(x, y, z), hex);
-const step = (v, a, b) => { const x = Math.min(1, Math.max(0, (v - a) / (b - a))); return x * x * (3 - 2 * x); };
+export const ball = (x, y, z, r, hex, flat = 1, seg = 10) => paint(new THREE.SphereGeometry(r, seg, seg - 2).scale(flat, 1, 1).translate(x, y, z), hex);
+export const step = (v, a, b) => { const x = Math.min(1, Math.max(0, (v - a) / (b - a))); return x * x * (3 - 2 * x); };
 
 // Blue shark: long and thin, a cone of a snout, a great dark eye, and pectoral fins held out like the wings of a glider.
 // The fin on its back stands well behind them. Indigo above, bright blue along the side, white below.

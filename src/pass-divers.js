@@ -23,11 +23,11 @@ export function cuviersWhale(L) {
   const e = at(0.128, 0.5);
   const parts = [trunk(78, 44, 0.965, at, (t, h, side, c, a) => {
     skin(t, a, Math.cos(h * Math.PI), c).lerp(D, 0.62 * Math.exp(-((t - 0.13) ** 2) / 0.00028 - ((h - 0.5) ** 2) / 0.006));
-    if (Math.abs(h - M) < 0.001) c.lerp(D, 0.85 * step(0.08, 0.068, t));
+    if (Math.abs(h - M) < 0.001) c.lerp(D, 0.85 * step(0.08, 0.068, t) * step(0.01, 0.04, t));      // (seen from the front, the line of the mouth is lost at the tip)
   })], F = (t, a) => (q, u, up, c) => skin(t + u * 0.04, a + q, 0.5, c).lerp(D, 0.25 * q);
   for (const s of [1, -1]) {
     parts.push(bead(s * (e[0] - 0.0012), e[1], e[2], 0.0056, 0x070605));
-    parts.push(thread(at, s, [0.012, 0.66], [0.05, 0.75], 0.003, 0x4a4139));      // one of the pair of creases under the throat
+    parts.push(thread(at, s, [0.02, 0.68], [0.055, 0.76], 0.002, 0x857c70));      // one of the pair of creases under the throat
     parts.push(foil([[[0, 0.001, 0.365], [0, 0.001, 0.478]], [[s * 0.016, 0.001, 0.385], [s * 0.016, 0.001, 0.484]], [[s * 0.055, 0.001, 0.42], [s * 0.055, 0.001, 0.488]], [[s * 0.105, 0.001, 0.456], [s * 0.105, 0.001, 0.496]], [[s * 0.138, 0.001, 0.488], [s * 0.138, 0.001, 0.505]]], [0.14, 0.08], F(0.92, s > 0 ? 1 : 4), 12, 10));
     parts.push(foil([[[s * 0.05, -0.042, -0.272], [s * 0.05, -0.044, -0.232]], [[s * 0.078, -0.06, -0.262], [s * 0.076, -0.062, -0.219]], [[s * 0.096, -0.074, -0.24], [s * 0.092, -0.075, -0.199]], [[s * 0.106, -0.082, -0.212], [s * 0.102, -0.082, -0.182]]], [0.2, 0.13], F(0.42, s > 0 ? 2 : 5), 10, 10));
   }

@@ -56,7 +56,10 @@ export const PASSERS = {
   blueshark: { form: 'escort', band: [2, 350], len: 2.5, n: 1, near: 3.26, far: 6, v: 7, make: P.blueShark, bend: 'x', amp: 0.06, rate: 5, waves: 0.75, rough: 0.6, metal: 0.18, r: 1.3, call: 'shark' },
   risso: { form: 'escort', band: [200, 500], len: 3.3, n: 3, near: 3.26, far: 6, v: 7, gap: 0.26, make: P.risso, bend: 'y', amp: 0.075, rate: 8.5, waves: 0.7, rough: 0.6, metal: 0, r: 1.45, call: 'dolphins' },
   seal: { form: 'escort', band: [450, 1500], len: 3, n: 1, near: 3.5, far: 6, v: 7, make: P.elephantSeal, bend: 'x', amp: 0.09, rate: 7, waves: 0.7, rough: 0.75, metal: 0.8, r: 1.4, call: 'seal' },
-  cuvier: { form: 'escort', band: [900, 2990], len: 6, n: 2, near: 5.6, far: 9, v: 7, gap: 0.5, make: P.cuviersWhale, bend: 'y', amp: 0.06, rate: 5, waves: 0.6, rough: 0.6, metal: 0, r: 2.4, call: 'whales' },
+  cuvier: { form: 'escort', also: ['whalefall'], band: [900, 2990], len: 6, n: 2, near: 5.6, far: 9, v: 7, gap: 0.5, make: P.cuviersWhale, bend: 'y', amp: 0.06, rate: 5, waves: 0.6, rough: 0.6, metal: 0, r: 2.4, call: 'whales' },
+  // last: the dives that one of these comes by at the end of, as the sub leaves the seabed (it is met nowhere else)
+  sixgill: { form: 'escort', last: ['wall'], band: [380, 520], len: 4.5, n: 1, near: 3.5, far: 6, v: 2, make: P.sixgill, bend: 'x', amp: 0.05, rate: 2.6, waves: 0.7, rough: 0.75, metal: 0, r: 1.7, call: 'shark' },
+  sleeper: { form: 'escort', last: ['clamfield', 'container'], band: [800, 1300], len: 4.2, n: 1, near: 3.5, far: 6, v: 2, make: P.sleeper, bend: 'x', amp: 0.05, rate: 2.2, waves: 0.7, rough: 0.8, metal: 0, r: 1.7, call: 'shark' },
   viperfish: { form: 'escort', band: [200, 1500], len: 0.3, n: 1, near: 1.5, far: 2.8, v: 3, level: true, make: P.viperfish, bend: 'x', amp: 0.05, rate: 7, waves: 0.9, rough: 0.7, metal: 0, r: 0.15, call: 'viperfish' },
   hake: { form: 'river', band: [50, 500], len: 0.5, n: 110, near: 2.4, far: 8.5, v: 1.1, long: 11, wide: 4, make: P.hake, bend: 'x', amp: 0.09, rate: 9, waves: 0.9, rough: 1, metal: 0, r: 0.6 },
   armhook: { form: 'pack', band: [100, 2000], len: 0.55, n: 12, near: 1.5, far: 5, v: 1.5, long: 10, wide: 2.2, make: P.armhookSquid, bend: 'y', amp: 0.04, rate: 8, waves: 0.8, rough: 0.35, metal: 0, r: 0.45, back: true },
@@ -127,7 +130,7 @@ export function planRush({ falls, rand = Math.random, calm = false, seen = {}, t
     // the ones that keep pace with the sub. In the first fall always, and later in a fall with no giant in it: one that is
     // not in the logbook yet before one that is; and none that the lamps would go out on
     const guest = (u) => {
-      const l = ids.filter((id) => table[id].form === 'escort' && !table[id].lure && !used[id] && (lit - when(id, u)) * T > 1.5), fresh = l.filter((id) => !seen[id]);
+      const l = ids.filter((id) => table[id].form === 'escort' && !table[id].last && !table[id].lure && !used[id] && (lit - when(id, u)) * T > 1.5), fresh = l.filter((id) => !seen[id]);
       if (l.length) { const id = pick(fresh.length ? fresh : l); out.push({ id, u: when(id, u) }); }
     };
     if (k === 0 && climbs) { guest(0.2); return out.sort((a, b) => a.u - b.u); }
@@ -141,6 +144,13 @@ export function planRush({ falls, rand = Math.random, calm = false, seen = {}, t
   }
 }
 
+// Who comes by at the end of a dive there.
+export const visitorAt = (site) => Object.keys(PASSERS).find((id) => (PASSERS[id].last || PASSERS[id].also || []).includes(site));
+
+// How it comes, as HUNT is told, but its body lies the way it goes: [share of its time, out, up, across (m, for one
+// four metres and a bit long), rolled over]. Out of the dark straight at the window, and at the last it swings aside and
+// all of it goes by. (edge: that much of the way from the middle of the window to clear outside it)
+export const VISIT = [[0, -14, 0.5, 1.6, 0, 0], [0.22, -9.6, 0.2, 0.9, 0, 0], [0.42, -6.2, 0, 0.35, 0, 0], [0.56, -4.4, -0.1, 0.05, 0.08, 0], [0.68, -3.3, 0.1, 0, 0.2, 0.18], [0.82, -2.9, 0.7, 0, 0.25, 0.5], [1, -3.4, 2, 0, 0, 1.06]];
 // How the hunter in the dark comes: at each share of its time, where its middle is (out, up and across, in metres) and how
 // its body lies (nose down, rolled over). Between them it goes smoothly.
 export const HUNT = [[0, -25, 6.6, 2.4, -0.2, 0], [0.24, -18.5, 5.2, 1.6, -0.3, 0.1], [0.42, -12.6, 3.9, 0.8, -0.5, 0.7], [0.56, -8.8, 1.8, 0.4, -0.85, 1.6], [0.68, -7.3, -1.2, 0.2, -1.15, 1.5], [0.8, -7.4, -4.6, 0.2, -1.2, 0.35], [0.9, -7.4, -9.5, 0.2, -1.25, 0.1], [1, -7.4, -15, 0.4, -1.3, 0]];
@@ -213,11 +223,13 @@ export class Rush {
   // A fall begins: what will pass in it.
   // (what was shining in the fall before is left where it is, to go dark there: the lamps may be on by now)
   // The picture goes to the camera outside: whatever was still passing the pilot's window is not in that one.
+  // (and all of it is let go when the pilot next looks out from somewhere else)
+  clear() { this.leave(); for (const k of Object.values(this.kinds)) if (k.live) { k.live = 0; k.mesh.visible = false; k.items.forEach((f, i) => { f.on = false; k.mesh.setMatrixAt(i, _hid); }); k.mesh.instanceMatrix.needsUpdate = true; } }
   leave() { for (const k of Object.values(this.kinds)) for (const f of k.items) if (f.on && f.path && k.d.form === 'escort') f.path.t = 99; this.gusts.length = 0; this.brushed = null; this.shut = true; }
 
   begin(list, T, yaw, eye, subY, dark = false) {
     this.shut = false; this.T = T; this.dark = dark; this.few = list.filter((e) => e.as || PASSERS[e.id].form === 'light').length <= 2;
-    this.due = list.map((e) => ({ id: e.as || e.id, at: e.u * T, climb: e.climb, hunt: e.hunt })); this.t = 0; this.heard = null;
+    this.due = list.map((e) => ({ id: e.as || e.id, at: e.u * T, climb: e.climb, hunt: e.hunt, visit: e.visit })); this.t = 0; this.heard = null;
     for (const k of Object.values(this.kinds)) if (k.d.spin) for (const f of k.items) if (f.on) f.left = true;
     this.settle(yaw, eye, subY);
   }
@@ -232,7 +244,7 @@ export class Rush {
   }
 
   // Sent up from just under the sill. slope: half the window's height at one metre out.
-  send(id, slope, climb = false, hunt = false) {
+  send(id, slope, climb = false, hunt = false, visit = false) {
     // (with two lots of a kind still in the water a third is not sent: it would be one of those, whisked out of sight)
     const first = this.kind(id), k = (first.d.form === 'light' ? [first] : [first, this.kind(id, true)]).find((q) => !q.live || !q.items.some((f) => f.on && this.shows(f, q.d)));
     if (!k) return;
@@ -257,7 +269,8 @@ export class Rush {
       f.bx = f.by = f.bz = 0; f.on = true; f.path = null; f.felt = false; f.was = 99; unlit(f);
       if (climb) { const up = 1.17; f.tilt = up; f.v = 2.2; f.z = -11; f.x = -side * 2.2; f.y = -11 * slope - Math.sin(up) * d.len * 0.5; f.roll = -side * 0.5; }
       if (hunt) { f.path = { hunt: true, t: 0, T: this.T * 0.98 - this.t, side, next: 0.12 }; f.s = 1; f.y = -99; }
-      if (d.form === 'escort') { f.path = { t: -i * (d.gap || 0), side: d.cross && i % 2 ? -side : side, low: d.cross ? i * 0.2 : [0, 0.22, -0.12, 0.12][i % 4], out: i * (d.cross ? 1.5 : 0.9) }; f.y = -99; }      // (each further out than the last: they pass, and not through one another)
+      if (visit) { f.path = { visit: true, t: -i * 0.7, T: this.T * 0.985 - this.t - (k.items.length - 1) * 0.7, side, out: i * 1.9 }; f.felt = true; f.y = -99; }
+      else if (d.form === 'escort') { f.path = { t: -i * (d.gap || 0), side: d.cross && i % 2 ? -side : side, low: d.cross ? i * 0.2 : [0, 0.22, -0.12, 0.12][i % 4], out: i * (d.cross ? 1.5 : 0.9) }; f.y = -99; }      // (each further out than the last: they pass, and not through one another)
     });
     k.climb = climb; k.unheard = true; k.live = k.items.length; k.mesh.visible = true;
     if (this.audio && d.form === 'giant' && !hunt) this.audio.giant(id);
@@ -297,7 +310,7 @@ export class Rush {
     this.t += dt; this.sight = null; this.great = null; this.lights = 0;      // what is in the window, for the prompt: a giant by its name before a shoal
     if (this.halos) this.halos.begin();
     this.wakes.length = 0;
-    while (this.due.length && this.t >= this.due[0].at) { const e = this.due.shift(); this.send(e.id, slope, e.climb, e.hunt); }
+    while (this.due.length && this.t >= this.due[0].at) { const e = this.due.shift(); this.send(e.id, slope, e.climb, e.hunt, e.visit); }
     const up = Math.max(-RUSH.seen, Math.min(RUSH.seen, fall)) * dt, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), slow = Math.exp(-dt * 1.7);
     for (const k of Object.values(this.kinds)) {
       if (!k.live) continue;
@@ -395,6 +408,9 @@ export class Rush {
     if (this.audio && !this.quiet) this.audio.brush(Math.min(1, k), side, Math.max(0.12, lead));
   }
 
+  // The one that has come to look at the sub, if there is one.
+  get visiting() { for (const k of Object.values(this.kinds)) if (k.live) for (const f of k.items) if (f.on && f.path && f.path.visit && f.path.t > 0) return f; return null; }
+
   // Is any of it inside the window? A long body is asked about all along it.
   shows(f, d) {
     if (d.spin && !(f.lit > 0.3)) return false;
@@ -416,6 +432,7 @@ export class Rush {
   // it goes on down at the angle it came at.)
   pace(f, dt, up, slope, d) {
     if (f.path.hunt) return this.stalk(f, dt);
+    if (f.path.visit) return this.visit(f, dt, slope, d);
     const T = 2.3, p = f.path, k = d.near / 3.26; p.t += dt * (f.left ? 3 : this.t > this.T ? 1.7 : 1);      // (it leaves when the sub has stopped for something else)
     if (p.t > T) return false;
     const u = Math.max(0, p.t) / T, s = p.side, at = (u, o) => {
@@ -428,6 +445,17 @@ export class Rush {
     f.h = Math.atan2(vx, -vz); f.tilt = Math.asin(vy / v); f.roll = s * (0.9 - 2.2 * u);
     // (small, and upright it would be one more white streak among the falling snow: it lies across them)
     if (d.level) { f.tilt = -0.3; f.roll = 0; f.h = (Math.sin(f.h) < 0 ? -1 : 1) * (d.lure ? 1.9 : 1.35); if (d.lure) f.y += 0.014 * Math.sin(p.t * 5.2) + 0.006 * Math.sin(p.t * 11); }      // (what fishes with a light is turned a little to the window: the face is what there is to see. And the rod nods)
+    return true;
+  }
+
+  // The last thing a dive meets, with the sub on its way up: it keeps level with the window all the way.
+  visit(f, dt, slope, d) {
+    const p = f.path, k = d.len / 4.2, clear = 3.6 * k * slope * this.wide + d.len * 0.5 + 0.6; p.t += dt;
+    if (p.t > p.T) return false;
+    const lie = (u, o) => { const [z, y, x, roll, edge] = along(VISIT, u); p.roll = roll; return o.set(p.side * (x * k - edge * clear), y * k, z * k - p.out); };
+    const u = Math.max(0, p.t) / p.T, h = 0.015; lie(Math.min(1, u + h), _v); lie(Math.max(0, u - h), _s); lie(u, _p);
+    f.x = _p.x; f.y = _p.y; f.z = _p.z; f.h = Math.atan2(_v.x - _s.x, _s.z - _v.z); f.tilt = Math.atan2(_v.y - _s.y, Math.hypot(_v.x - _s.x, _v.z - _s.z)); f.roll = p.side * p.roll;
+    if (!p.told && u > 0.6) { p.told = true; this.push(Math.min(1, Math.pow(d.len / 6, 0.6)), p.side, 0.74 * p.T - p.t); }      // (heard as it turns, felt as it goes by)
     return true;
   }
 

@@ -25,14 +25,15 @@ the sub disturbs light up, one after another, and go past by their own light. Ta
 your picture of it. And on the three deeper dives something may start to click out there, louder each time: tap the
 dark, and the camera's flash shows what is coming. The dive stops in the dark once, for an animal that makes its own
 light. The dive ends on the seabed at the thing the site is named for, with a few close looks at what lives around
-it. On a computer: `Space` or the scroll wheel to fall, click to photograph, hold the button to stay beside a giant.
+it. Then the sub lifts off, turns to the open water, and something big comes out of the dark to look at it: a shark,
+or on the deepest dive a pair of whales. On a computer: `Space` or the scroll wheel to fall, click to photograph, hold the button to stay beside a giant.
 
 **The full dive** is the whole descent, flown from a keyboard: ballast, trim, weights, sonar, lamps. At
 the real pace it takes from about 12 minutes (the canyon wall) to about 85 (the whale fall), or a couple
 with the clock run fast.
 
-Both are the same water and the same seabed, and an animal met on both is met at the same depths. Sixteen of
-the twenty-one kinds that go past in the falls are on the quick dive only.
+Both are the same water and the same seabed, and an animal met on both is met at the same depths. Eighteen of
+the twenty-three kinds that go past the window are on the quick dive only.
 
 ## Controls (the full dive)
 
@@ -116,6 +117,12 @@ Drag the mouse to look around.
 - The rush of water as an animal swims by, the patter of a shoal, and the roll a passing animal gives the sub are the
   game's own, and far stronger than a real sub of several tonnes would hear or feel. Asking your device for less motion
   turns the roll off.
+- The visitor at the end of every quick dive is staged: that one comes at all, that it swims straight at the window, and
+  how close it turns. The sixgill shark, the Pacific sleeper shark and Cuvier's beaked whale are each sent only to dives
+  within the depths printed for them. The sharks are drawn at 4.5 m and 4.2 m, near the largest on record (4.8 m and
+  4.65 m); the three sleeper sharks tagged south of Monterey were 1.5 to 1.8 m. None of them comes that fast: the same paper
+  gives a sleeper shark about 0.2 m a second, and none would keep level with a sub on its way up. The camera also darkens as they come near.
+- The falling snow is drawn out into streaks, and swept along by passing animals, much more than the eye would see.
 - With the lamps out there are far more animals, and far closer, than a sub would meet, and they light one after another
   for the eye. In the dives this is drawn from, most of the light was glowing clouds let go by animals nobody could name.
 - The sperm whale that comes clicking out of the dark is staged. Sperm whales are heard off Monterey in every month
@@ -208,6 +215,9 @@ Places and animals:
   California. Blue shark: [Florida Museum](https://www.floridamuseum.ufl.edu/discover-fish/species-profiles/blue-shark/),
   [its litters](https://www.marlin.ac.uk/species/detail/2183), and
   [seen off Monterey](https://montereybaywhalewatch.com/other-species/blue-shark/).
+  Bluntnose sixgill shark: [Florida Museum](https://www.floridamuseum.ufl.edu/discover-fish/species-profiles/bluntnose-sixgill-shark/).
+  Pacific sleeper shark: [tagged south of Monterey](https://journal.wildlife.ca.gov/2024/06/06/short-term-movement-patterns-of-the-pacific-sleeper-shark-off-california/)
+  (California Fish and Wildlife Journal, 2024), [the seals and whales it eats](https://doi.org/10.1111/j.1095-8649.2006.01096.x), and [its size](https://en.wikipedia.org/wiki/Pacific_sleeper_shark).
   NOAA Fisheries: [blue whale](https://www.fisheries.noaa.gov/species/blue-whale),
   [sperm whale](https://www.fisheries.noaa.gov/species/sperm-whale),
   [Baird's beaked whale](https://www.fisheries.noaa.gov/species/bairds-beaked-whale) and
