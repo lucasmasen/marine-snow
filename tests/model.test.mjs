@@ -20,7 +20,7 @@ import { ClimbGauge, aimLine, wayLine } from '../src/hud.js';
 import { BubbleSim, riseSpeed } from '../src/bubbles.js';
 import { SiltSim } from '../src/silt.js';
 import { profileScale } from '../src/screens.js';
-import { Targets, siltDepth, flipper, WORM_CLUSTERS, TANGLE, SHELL, PAINT, paintPatches, containerPaint, VALVE_REST, restValve } from '../src/targets.js';
+import { Targets, near as nearBone, rootOn, siltDepth, flipper, WORM_CLUSTERS, TANGLE, SHELL, PAINT, paintPatches, containerPaint, VALVE_REST, restValve } from '../src/targets.js';
 import { orbitElevation, FLASH, flashFor, flashStop, flashFires, inDaylight, stillSees, STILL_UP, frameStart, EYE, eyeLimit, litReach, HAZE, hazeShare } from '../src/camera.js';
 import * as THREE from '../vendor/three.module.js';
 import { bakeWear, buildSub, LAMPS, FLASH_POS, skinOver, gazeAt } from '../src/submodel.js';
@@ -2562,6 +2562,29 @@ test('the whale fall as it is built: every bone worm listed is its own worm, on 
   let worst = 0;
   worms.forEach((w, k) => { const at = where(hung[0], k * 6); worst = Math.max(worst, Math.abs(at[0] - w.x), Math.abs(at[1] - w.y), Math.abs(at[2] - w.z)); });      // one worm in six is listed
   assert.ok(worst < 5e-6, `where the card is told a worm is, against where it is: ${worst} m`);
+});
+
+test('an animal that moves is drawn where it has gone: the right one of its kind, and still there when the drawing is made up again; and a worm knows its neighbours', async () => {
+  const { Life } = await import('../src/life.js');
+  const life = new Life(new THREE.Scene(), new THREE.Scene(), levelBed(1200), { id: 'container', lon: -122 }, { main: { x: 900, z: 900 }, blocked: () => false }), M = new THREE.Matrix4();
+  for (let cx = -1; cx <= 0; cx++) for (let cz = -1; cz <= 0; cz++) life.addChunk({ key: cx + ',' + cz, cx, cz });
+  life.rebuild(0, 0);
+  const all = [...life.chunks.values()].flat(), crabs = all.filter((it) => it.id === 'thorny' && it.ix >= 0), far = all.find((it) => it.ix < 0); assert.ok(crabs.length > 1 && far);
+  const it = crabs[1], mesh = life.benthic[it.di].mesh, other = crabs[0], drawn = (q) => { mesh.getMatrixAt(q.ix, M); return [M.elements[12], M.elements[14]]; }, still = drawn(other);
+  it.m.elements[12] += 1.5; it.x += 1.5; life.put(it);
+  near(drawn(it)[0], it.m.elements[12], 1e-5); assert.deepEqual(drawn(other), still, 'and no other');
+  life.rebuild(1, 1); near(drawn(it)[0], it.m.elements[12], 1e-5, 'made up again:');
+  const version = life.benthic[far.di].mesh.instanceMatrix.version; life.rebuild(0, 0); far.ix = -1; const v2 = life.benthic[far.di].mesh.instanceMatrix.version; life.put(far); assert.equal(life.benthic[far.di].mesh.instanceMatrix.version, v2, 'one too far off to be drawn is left be'); assert.ok(v2 > version);
+  const stone = all.find((q) => q.id === 'boulder'); assert.ok(stone); assert.ok(life.stones(stone.x, stone.z, 0.1).some(([x, z, k]) => x === stone.x && z === stone.z && k > 0)); assert.equal(life.stones(stone.x + 500, stone.z, 1).length, 0);
+
+  const t = builtSite('whalefall', 2891), worms = listedBy(t).osedax, w = worms[4], kin = t.kin(w, 0.45);
+  assert.equal(kin[0], w); assert.ok(kin.length > 3, 'nine to a spot: ' + kin.length); assert.equal(new Set(kin.map((q) => q.ix)).size, kin.length, 'itself once');
+  assert.ok(kin.every((q) => Math.hypot(q.x - w.x, q.y - w.y, q.z - w.z) < 0.45));
+  w.m.elements[13] += 0.2; t.put(w); w.mesh.getMatrixAt(w.ix, M); near(M.elements[13] + t.deep, w.m.elements[13], 1e-4);
+  // and every worm of them is rooted on bone: none stands in the water beside it
+  const bone = t.group.children.find((c) => c.isMesh && !c.isInstancedMesh && c.geometry.attributes.position.count > 5000), inv = bone.matrixWorld.clone().invert(), p = new THREE.Vector3(); w.m.elements[13] -= 0.2;
+  let worst = 0; for (const q of t.worms) { p.setFromMatrixPosition(q.m).applyMatrix4(inv); worst = Math.max(worst, rootOn(nearBone(bone.geometry, p.x, p.y, p.z, 0.05), p.clone())); }
+  assert.ok(worst < 0.0101, 'the worst of them stands off the bone by ' + worst);
 });
 
 test('the container as it is built: the tube worms listed are the tangles and nothing else, each shell says the size it was set down at and where its middle is', () => {

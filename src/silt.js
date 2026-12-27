@@ -94,7 +94,7 @@ void main() {
   vec3 e = lampE(wp) + spill * 0.04 + uAmbE * 0.3;
   // mud in the water sends the lamps back at any angle, where the flat seabed under a low beam only
   // catches a glancing share: so a thick cloud in the beams is as bright as the bottom it hides
-  vCol = e * vec3(0.30, 0.42, 0.40) * uGain * exp(-uExt * d);      // the grey-green of the bottom it came off, as the lamps show it
+  vCol = e * vec3(0.42, 0.42, 0.33) * uGain * exp(-uExt * d);      // the colour of the bottom it came off, as the lamps show it
   vThick = iInfo.y * clear;
   vSeed = iInfo.z;
   mv.xy += position.xy * r;

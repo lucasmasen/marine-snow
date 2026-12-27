@@ -19,6 +19,28 @@ const _f = {}, _v = new THREE.Vector3();
 // The middle of a model: of the box that just holds it.
 const heartOf = (geo) => { geo.computeBoundingBox(); return geo.boundingBox.getCenter(new THREE.Vector3()); };
 
+// The triangles of a shape that come within `r` metres of a point; and a point brought to the nearest place on any of them,
+// if it stands more than `gap` off. Returns how far off it was.
+const LONGEST = 0.5;      // m: no side of any triangle of the whale's bones is as long
+export function near(geo, x, y, z, r) {
+  const p = geo.attributes.position.array, ix = geo.index && geo.index.array, n = ix ? ix.length : p.length / 3, out = [];
+  for (let i = 0; i < n; i += 3) {
+    const a = 3 * (ix ? ix[i] : i), ax = p[a] - x, az = p[a + 2] - z;
+    if (ax > r + LONGEST || ax < -r - LONGEST || az > r + LONGEST || az < -r - LONGEST) continue;
+    const b = 3 * (ix ? ix[i + 1] : i + 1), c = 3 * (ix ? ix[i + 2] : i + 2), bx = p[b] - x, cx = p[c] - x, bz = p[b + 2] - z, cz = p[c + 2] - z, ay = p[a + 1] - y, by = p[b + 1] - y, cy = p[c + 1] - y;
+    if (Math.min(ax, bx, cx) > r || Math.max(ax, bx, cx) < -r || Math.min(az, bz, cz) > r || Math.max(az, bz, cz) < -r || Math.min(ay, by, cy) > r || Math.max(ay, by, cy) < -r) continue;
+    out.push(new THREE.Triangle(new THREE.Vector3().fromArray(p, a), new THREE.Vector3().fromArray(p, b), new THREE.Vector3().fromArray(p, c)));
+  }
+  return out;
+}
+const _on = new THREE.Vector3(), _best = new THREE.Vector3();
+export function rootOn(tris, p, gap = 0) {
+  let d = Infinity;
+  for (const t of tris) { t.closestPointToPoint(p, _on); const e = _on.distanceTo(p); if (e < d) { d = e; _best.copy(_on); } }
+  if (d > gap && d < Infinity) p.copy(_best);
+  return d;
+}
+
 function instanced(geo, mat, matrices, tints, deep = 0) {
   const mesh = new THREE.InstancedMesh(geo, mat, matrices.length);
   mesh.position.y = deep;
@@ -1013,23 +1035,27 @@ export class Targets {
     this.clear.push({ x: 0, z: 0, r: 5.2 });
     this.boxes.push({ x: skullX, z: skullZ, yaw, hx: 1.2, hz: 0.45, top: sb.height(skullX, skullZ) - SUNK + 0.7 });
     const r = rng(17), worms = [];
-    for (const s of spots) for (let k = 0; k < 9; k++) {
+    for (const s of spots) { const bone = near(geo, s[0], (s[3] ? s[3](s[0], s[2]) : s[1]) + lift(s[0], s[2]), s[2], 0.16); for (let k = 0; k < 9; k++) {
       const sc = 0.6 + r() * 1.3;
       _q.setFromEuler(_e.set((r() - 0.5) * 0.9, r() * 6.28, (r() - 0.5) * 0.9));
       const wx = s[0] + (r() - 0.5) * 0.16, wz = s[2] + (r() - 0.5) * 0.16, up = lift(s[0], s[2]);
-      worms.push(new THREE.Matrix4().compose(_p.set(wx, (s[3] ? s[3](wx, wz) : s[1]) - 0.012 + up, wz), _q, _s.set(sc, sc, sc)).premultiply(mesh.matrixWorld));
-    }
+      _p.set(wx, (s[3] ? s[3](wx, wz) : s[1]) - 0.012 + up, wz);
+      // (scattered a hand's width round the spot some had their roots in the water beside the bone: those are brought to it)
+      rootOn(bone, _p, 0.01);
+      worms.push(new THREE.Matrix4().compose(_p, _q, _s.set(sc, sc, sc)).premultiply(mesh.matrixWorld));
+    } }
     const wormGeo = C.osedax(4);
     const wormMesh = instanced(wormGeo, waterize(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide })), worms, null, this.deep);
     // Plumes a few millimetres wide are finer than a lamp's shadow map can resolve. Drawing them into
     // the three shadow maps cost more than drawing the worms, for a difference too small to see.
     wormMesh.castShadow = false;
     this.group.add(wormMesh);
+    this.worms = worms.map((m, ix) => { _p.setFromMatrixPosition(m); return { m, mesh: wormMesh, ix, x: _p.x, y: _p.y, z: _p.z }; });
     // (a worm stands up off the bone: its middle is its model's, not the spot it is rooted at)
     const heart = heartOf(wormGeo);
     for (let i = 0; i < worms.length; i += 6) {
       const m = worms[i], at = _p.setFromMatrixPosition(m).toArray();
-      this.subjects.push({ id: 'osedax', x: at[0], y: at[1], z: at[2], r: 0.12, size: SHELL.osedax * m.getMaxScaleOnAxis(), mid: _p.copy(heart).applyMatrix4(m).toArray() });
+      this.subjects.push({ m, mesh: wormMesh, ix: i, id: 'osedax', x: at[0], y: at[1], z: at[2], r: 0.12, size: SHELL.osedax * m.getMaxScaleOnAxis(), mid: _p.copy(heart).applyMatrix4(m).toArray() });
     }
     // oil and rot have blackened the mud; white bacteria grow on it
     this.stain(0, 0, 8.5, [0.02, 0.02, 0.018], 0.72, 3);
@@ -1161,6 +1187,11 @@ export class Targets {
     for (const c of this.clear) if ((x - c.x) * (x - c.x) + (z - c.z) * (z - c.z) < c.r * c.r) return true;
     return false;
   }
+
+  // One of the worms has moved (startle.js): draw it where its record says it is now.
+  put(s) { _m.copy(s.m); _m.elements[13] -= this.deep; s.mesh.setMatrixAt(s.ix, _m); s.mesh.instanceMatrix.needsUpdate = true; }
+  // The worms within `r` metres of one of them, itself with them.
+  kin(s, r) { return [s, ...(this.worms || []).filter((w) => w.ix !== s.ix && Math.hypot(w.x - s.x, w.y - s.y, w.z - s.z) < r)]; }
 
   each(fn) { for (const s of this.subjects) fn(s.id, s.x, s.y, s.z, s.r, s); }
 

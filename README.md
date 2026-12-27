@@ -132,6 +132,11 @@ Drag the mouse to look around.
   are drawn for the eye: small life does flash where the water is stirred, but no source here describes it on a
   whale at this depth. The clicks are what a microphone on the hull would pick up. Lights worn by tagged whales had
   no clear effect on how they dive; what they make of a sub's lamps or a camera's flash is not known.
+- In the quick dive's close looks four kinds take fright at the camera's flash: thornyheads, Tanner crabs, brittle stars
+  and bone worms. Bone worms do pull back into their tubes when they are disturbed, and brittle stars do row themselves
+  along with their arms. The rest is the game's own: that a flash sets them off, that it runs from one worm to the next,
+  and how far and how fast each animal goes. A real thornyhead would most likely have stayed where it was: off central
+  California none of 70 moved for a crewed sub, and 10 of 246 did for a robot one. No study of Tanner crabs was found.
 - Holding a thumb down beside a giant slows the fall to a tenth of itself for about two seconds, and the giant with it,
   though its tail beats as before. No sub can do that with a whale; it is there so that you can look.
 - In the quick dive a thumb dragged across the dark leaves blue sparks. Small animals that flash when the
@@ -186,6 +191,10 @@ Places and animals:
   in this canyon in 1985:
   Widder and others, "Bioluminescence in the Monterey Submarine Canyon", *Marine Biology* 100, 1989:
   https://www.polarpelagic.com/wp-content/uploads/2016/05/Widder-et-al.-1989.pdf
+- What the seabed's animals do when disturbed: bone worms, the MBARI page above and
+  [Smithsonian Ocean](https://ocean.si.edu/ocean-life/invertebrates/zombie-worms-crave-bone); how a brittle star rows:
+  [Astley, 2012](https://archive2.news.brown.edu/2007-2015/articles/2012/05/brittlestar.html); thornyheads and subs: Laidig,
+  Krigsman and Yoklavich, *Fishery Bulletin* 111, 2013: https://spo.nmfs.noaa.gov/sites/default/files/laidig.pdf
 - Light that runs over crown jellies and helmet jellies: Herring and Widder, 2004: https://nora.nerc.ac.uk/id/eprint/114887/
 - The gossamer worm's yellow light: *Luminescence*, 2014: https://doi.org/10.1002/bio.2671
 - What goes past in the falls. MBARI: [giant phantom jelly](https://www.mbari.org/animal/giant-phantom-jelly/),

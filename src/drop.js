@@ -14,6 +14,7 @@ import { SITES } from './sites.js';
 import { MIDWATER, LAMPFISH_LAYER } from './life.js';
 import { ease } from './ease.js';
 import { planRush, whaleFall, visitorAt, PASSERS, RUSH } from './rush.js';
+import { Startle, chooseLooks } from './startle.js';
 import { FLASH, flashFires } from './camera.js';
 
 export const ZONES = [[0, 'sunlight zone'], [200, 'twilight zone'], [1000, 'midnight zone']];
@@ -44,7 +45,7 @@ export const DROP = {
   fallMin: 2.2, fallMax: 3.6,      // s: the shortest and the longest fall: long enough for what passes in it to be met and touched
   snow: 7,               // m/s: the fastest the snow is seen to pass the window, however fast the fall
   near: 24,              // m: an animal is put in the water when the sub is this close to its depth
-  closeStops: 4,         // the most things the sub noses up to on the seabed
+  closeStops: 3,         // the most things the sub noses up to on the seabed
   reach: 26,             // m: how far from where it came down it will go for one
   expose: 0.3,           // s: from a touch in the dark to the shutter, when the animal's light is at its height
   home: 5.5, rise: 15,   // s, m: the last of a dive: how long the sub is on its way up before the card, and how far it gets
@@ -235,7 +236,7 @@ export class Drop {
   // auto: the first fall is not waited for. The dive opens on the surface and goes under by itself, so that the
   // first thing anyone is asked to do is touch an animal, not read how to start. (A page that opened on empty
   // water and a line of instructions had nothing alive on it until its visitor had worked out what to do.)
-  constructor({ site, sub, seabed, life, targets, mission, camera, audio, env, ui = null, book, rand = Math.random, shake = () => {}, onEnd = () => {}, still = new THREE.Vector3(0.7, -0.6, -2.2), calm = false, auto = false, rush = null }) {
+  constructor({ site, sub, seabed, life, targets, mission, camera, audio, env, ui = null, book, rand = Math.random, silt = null, groundAt = null, shake = () => {}, onEnd = () => {}, still = new THREE.Vector3(0.7, -0.6, -2.2), calm = false, auto = false, rush = null }) {
     this.rush = rush; this.snapped = null;      // what goes past in the falls (rush.js), and what of it was caught
     this.calm = calm;      // the player has asked their device for less motion: no streaked snow, no widening of the view in a fall
     this.auto = auto; this.lead = auto ? DROP.lead : 0;
@@ -246,6 +247,7 @@ export class Drop {
     // what will pass in each fall is settled now, so that every shape of it can be built before the dive begins
     this.falls = rush ? fallsOf(this.stops, !book.species.sperm || rand() < DROP.huntAgain) : [];
     this.passing = rush ? planRush({ calm, rand, seen: book.species, falls: this.falls }) : [];
+    this.startle = new Startle({ life, targets, seabed, silt, groundAt, rand, calm });
     // and what comes by as it leaves the seabed again
     this.visitor = rush ? visitorAt(site.id) : null;
     // (with nothing down there to see by its own light, the lamps go out only near the end of the fall)
@@ -515,6 +517,9 @@ export class Drop {
     const step = [0, 2, 4, 7, 9][(this.taken.size - 1) % 5] + 12 * Math.min(1, Math.floor((this.taken.size - 1) / 5));
     if (this.audio && first) this.audio.snap(step, fresh);
     this.shake(fresh ? [14, 40, 22] : 14); this.buzzed = this.t;
+    // and what the flash went off in front of, if it is one that can, goes
+    const at = !passing && this.mode === 'hold' && this.stop && this.stop.kind === 'close' && this.stop.id === hit.id ? this.stop.subject : null;
+    if (at && !at.bolt) { at.bolt = this.startle.begin(at.own, at.id, this.camera.position); if (at.bolt && this.audio) this.audio.fright(at.bolt.f.way); }
     if (this.ui) {
       const sp = SPECIES[hit.id];
       this.ui.card({ thumb, title: sp.name, latin: sp.latin, fact: sp.fact, fresh, passing, note: this.ownLight || hit.own ? 'Taken by its own light' : '', logged: Object.keys(this.book.species).length, of: Object.keys(SPECIES).length });
@@ -571,6 +576,7 @@ export class Drop {
       this.dip = c.t < CUT.out ? c.t / CUT.out : Math.max(0, 1 - (c.t - CUT.out) / CUT.back);
       if (c.t > CUT.out + CUT.back) { this.cut = null; this.dip = 0; }
     }
+    this.startle.step(dt);
     this.gaze(dt);
     // the camera's shutter, set going by a touch in the dark, opens when the light is at its height
     if (this.expose > 0) { this.expose -= dt; if (this.expose <= 0) { this.expose = 0; this.fire = this.mode === 'hold'; } }
@@ -635,7 +641,7 @@ export class Drop {
       const j = to.subject, mid = middleOf(j, new THREE.Vector3());
       // (mid is for the print: a thing that says its own size is aimed at by its own middle too, where it says one.
       // The animals of the mud are aimed at as their kind always was: main.js STILL)
-      this.hero = { id: j.id, r: j.r, size: j.size, mid: j.size ? j.mid : undefined, span: (lens) => outlineOf(j, lens, _span), at: (out) => out.copy(mid), pos: (out) => out.set(j.x, j.y, j.z) };
+      this.hero = { id: j.id, r: j.r, size: j.size, mid: j.size ? j.mid : undefined, span: (lens) => outlineOf(j, lens, _span), own: j.own, at: (out) => { out.copy(mid); if (j.bolt) out.add(j.bolt.off); return out; }, pos: (out) => { out.set(j.x, j.y, j.z); if (j.bolt) out.add(j.bolt.off); return out; } };
     }
   }
 
@@ -697,9 +703,9 @@ export class Drop {
     if (this.queued) { this.queued = false; this.next(); }
   }
 
-  // On the seabed: what is within reach that the sub has not come to see already. The things the dive is
-  // for come first (the worms on the bones, the clams at the seep), then whatever is nearest, one of each
-  // kind, and nothing that would mean nosing into the steel or the skeleton.
+  // On the seabed: what is within reach that the sub has not come to see already. One of the things the dive
+  // is for comes first (the worms on the bones, the clams at the seep), then the rest as startle.js chooses, one of
+  // each kind (the nearest), and nothing that would mean nosing into the steel or the skeleton.
   survey() {
     const s = this.sub, found = new Map(), special = this.mission ? this.mission.def.special : [];
     const see = (id, x, y, z, r, more) => {
@@ -711,7 +717,7 @@ export class Drop {
     };
     this.targets.each(see);
     this.life.each(see);
-    const list = [...found.values()].sort((a, b) => (special.includes(b.id) - special.includes(a.id)) || (a.d - b.d));
+    const list = chooseLooks([...found.values()].sort((a, b) => a.d - b.d), special, this.book.species, this.rand);
     let px = s.x, pz = s.z, n = 0;
     for (const f of list) {
       if (n >= DROP.closeStops) break;
@@ -726,7 +732,7 @@ export class Drop {
   // or the wreck can say, its own size, its outline and its middle.
   shape({ id, x, y, z, r, d, more }) {
     const o = more && this.life.outline ? this.life.outline(more) : null;
-    return { id, x, y, z, r, d, size: more ? more.size : undefined, box: o ? o.box : undefined, mid: o ? o.mid : more ? more.mid : undefined, up: o ? o.up : undefined };
+    return { id, x, y, z, r, d, own: more, size: more ? more.size : undefined, box: o ? o.box : undefined, mid: o ? o.mid : more ? more.mid : undefined, up: o ? o.up : undefined };
   }
 
   // Where the sub should sit for the still camera to look at one thing on the seabed, coming from (px, pz):
@@ -777,7 +783,7 @@ export class Drop {
       const ahead = dx * sy - dz * cy, right = dx * cy + dz * sy, flat = Math.hypot(ahead, right);
       // only once it is near: a thing still far below would have the pilot staring at the floor all the way down
       if (flat > 0.3 && Math.abs(dy) < Math.max(6, flat * 1.2)) { yaw = clamp(Math.atan2(right, ahead), -0.7, 0.7); pitch = clamp(Math.atan2(dy, flat), -0.95, 0.12); }
-      if (this.aimed) this.aim.lerp(p, Math.min(1, dt * headRate(this.camera.fov, this.mode === 'hold'))); else { this.aim.copy(p); this.aimed = true; }
+      if (this.aimed) this.aim.lerp(p, Math.min(1, dt * headRate(this.camera.fov, this.mode === 'hold') * (h.own && this.stop && this.stop.subject && this.stop.subject.bolt && this.stop.subject.bolt.f.lag || 1))); else { this.aim.copy(p); this.aimed = true; }
     } else if (!this.aimed) this.aim.set(s.x + sy * 6, s.y - 1.5, s.z - cy * 6);
     // (while things are going past, the pilot watches them: the eyes go down to the next meeting only as it comes up)
     if (this.rush && this.mode === 'fall' && this.move) { const e = this.move.dark && this.sub.lights === 0 ? 0 : clamp((this.move.t / this.move.T - 0.74) / 0.26, 0, 1); yaw *= e;

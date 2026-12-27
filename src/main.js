@@ -347,7 +347,7 @@ async function startDive(site, opts = {}) {
   camera.fov = baseFov; camera.updateProjectionMatrix();
   if (rush) rush.dispose();
   rush = quick ? new Rush(scene, { calm, audio, post: postScene }) : null;
-  G.quick = quick ? new Drop({ rush, site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0', rand: params.has('seed') ? rng(Number(params.get('seed')) || 1) : undefined }) : null;
+  G.quick = quick ? new Drop({ silt, groundAt, rush, site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0', rand: params.has('seed') ? rng(Number(params.get('seed')) || 1) : undefined }) : null;
   // the animals this dive starts among are built behind the veil, and their program compiled with the rest below:
   // on the quick dive every one it will stop at, so no fall waits on a shape being made; on the long dive the
   // first kind that lives where it begins

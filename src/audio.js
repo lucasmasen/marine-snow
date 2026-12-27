@@ -185,6 +185,13 @@ export class Audio {
     src.start(t, Math.random()); src.stop(t + end + 0.05);
     if (k > 0.5) this.tone(110, 0.8, 0.13 * k, { to: 42, attack: 0.16, when: Math.max(0, lead - 0.12), wet: 0.3 });
   }
+  // An animal of the seabed takes fright (startle.js): a kick of a tail, the patter of a crab's feet.
+  fright(way) {
+    if (way === 'dart') { this.burst(420, 0.7, 0.34, 0.42, { type: 'lowpass', to: 110, attack: 0.02, wet: 0.35, when: 0.14 }); this.tone(130, 0.3, 0.2, { to: 48, attack: 0.02, when: 0.14, wet: 0.3 }); for (let i = 1; i < 4; i++) this.burst(700 - 120 * i, 0.9, 0.12, 0.16 / i, { when: 0.14 + i * 0.13, wet: 0.4, attack: 0.03 }); }
+    else if (way === 'scuttle') for (let i = 0; i < 13; i++) this.burst(2300 + 900 * Math.random(), 3, 0.018, 0.12 * (1 - i / 15), { when: 0.16 + i * 0.075 + Math.random() * 0.03, wet: 0.35 });
+    else if (way === 'hide') for (let i = 0; i < 6; i++) this.tone(900 - 70 * i, 0.09, 0.03, { to: 420, when: 0.16 + i * 0.045, wet: 0.5 });
+    else if (way === 'row') for (let i = 0; i < 4; i++) this.burst(900, 1.2, 0.16, 0.05, { when: 0.2 + i * 0.45, wet: 0.4, attack: 0.06 });
+  }
   // A shoal goes by: many small tails, a patter of them all across.
   flurry() { for (let i = 0; i < 9; i++) this.burst(1500 + 1900 * Math.random(), 1.6, 0.18, 0.2 + 0.14 * Math.sin((i / 8) * Math.PI), { when: i * 0.11 + Math.random() * 0.06, wet: 0.5, attack: 0.04, to: 900 }); }
   // The sub falls in beside something huge: the rush of the water drops away.

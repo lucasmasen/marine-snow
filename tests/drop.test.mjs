@@ -155,7 +155,7 @@ test('the depth gauge turns like a counter: a wheel stands still until the one b
 });
 
 // ---- one whole dive, with nothing drawn: a sub, a flat seabed, a sea that hands out animals ----
-function rig({ floor = 430, rand = dice(3), book = { species: {} }, calm = false, auto = false, things = [['sponge', 3, 0.4], ['crab', -4, 0.15], ['sponge', 6, 0.4], ['featherstar', 9, 0.2], ['thorny', -8, 0.3], ['seapen', 12, 0.3]], wreck = [] } = {}) {
+function rig({ floor = 430, rand = dice(3), book = { species: {} }, calm = false, auto = false, things = [['sponge', 3, 0.4], ['crab', -4, 0.15], ['sponge', 6, 0.4], ['featherstar', 9, 0.2], ['thorny', -8, 0.3], ['seapen', 12, 0.3]], wreck = [], special = ['featherstar'] } = {}) {
   const sub = createSub(0, 0, 0);
   const camera = new THREE.PerspectiveCamera(60, 0.46, 0.05, 200);
   const env = { heightAt: () => -floor }, seabed = { height: () => -floor };
@@ -169,10 +169,11 @@ function rig({ floor = 430, rand = dice(3), book = { species: {} }, calm = false
       return mesh;
     },
     each(see) { things.forEach(([id, off, r, more], i) => see(id, 9 + off, -floor, i % 2 ? off : -off, r, more)); },
+    moved: [], put(it) { this.moved.push(it); },
     outline: (it) => (it && it.box ? { box: it.box, mid: it.mid, up: it.up } : null),
   };
   const targets = { main: { id: 'wall', x: 9, y: -floor + 2, z: 0, r: 5 }, each(see) { for (const s of wreck) see(s.id, s.x, s.y, s.z, s.r, s); } };
-  const mission = { def: { special: ['featherstar'] }, cool: 0, shoot() { if (this.cool > 0) return undefined; this.cool = 1.1; return null; } };
+  const mission = { def: { special }, cool: 0, shoot() { if (this.cool > 0) return undefined; this.cool = 1.1; return null; } };
   const ended = [], buzz = [], said = [], counts = { left: 0 };
   const ui = { begin() {}, caption(c) { said.push(c); }, mark() {}, frame() {}, hush() {}, leave() { counts.left++; }, banner(t) { said.push({ banner: t }); }, miss(t) { said.push({ miss: t }); }, card(c) { said.push({ card: c }); } };
   const site = SITES[0];
@@ -635,12 +636,13 @@ test('on the seabed the picture is of the animal: framed by its own size and not
   }
   assert.ok(eyes >= 2, 'and that was asked at the animals of the open water');
   const close = run.stops.filter((st) => st.kind === 'close');
-  assert.deepEqual(close.map((c) => c.id).sort(), ['crab', 'osedax', 'scallop', 'seapen']);
+  assert.deepEqual(close.map((c) => c.id).sort(), ['crab', 'osedax', 'scallop']);
   const by = Object.fromEntries(close.map((c) => [c.id, c.subject]));
   assert.equal(by.scallop.size, 0.03); assert.equal(by.scallop.box, undefined);
   assert.deepEqual(by.crab.box, [0.5, 0.1]); assert.deepEqual(by.crab.mid, crab.mid); assert.equal(by.crab.size, undefined);
-  assert.equal(by.seapen.box, undefined, 'and one the sea says nothing more of is framed as it was');
-  assert.equal(by.seapen.size, undefined); assert.equal(by.seapen.mid, undefined);
+  const bare = run.shape({ id: 'seapen', x: 1, y: -floor, z: 1, r: 0.3, d: 3, more: undefined });
+  assert.equal(bare.box, undefined, 'and one the sea says nothing more of is framed as it was');
+  assert.equal(bare.size, undefined); assert.equal(bare.mid, undefined);
   assert.deepEqual(by.osedax.mid, worm.mid, 'the wreck may say where a thing\'s middle is'); assert.equal(by.osedax.size, 0.05);
   assert.equal(by.scallop.up, undefined); assert.deepEqual(by.crab.up, [0.6, 0.8, 0], 'and the sea, which way a thing leans');
   const share = {};
@@ -887,6 +889,22 @@ test('between two close looks the head turns with the lens: a long lens let go i
   near(share(6, 'arrived'), dt * 3, 1e-9, 'at the next stop, whatever the lens:');
 });
 
+test('a close look that is photographed takes fright: the animal goes, the eye and the next picture go with it, and it does so once', () => {
+  for (const calm of [false, true]) {
+    const floor = 430, crab = { di: 1, x: 5, y: -floor + 0.05, z: 4, r: 0.3, m: new THREE.Matrix4().makeTranslation(5, -floor, 4), box: [0.5, 0.1], mid: [5, -floor + 0.1, 4] };
+    const g = rig({ things: [['crab', -4, 0.3, crab]], special: ['crab'], calm }), { run } = g, a = new THREE.Vector3(), b = new THREE.Vector3();
+    toFloor(g); run.next(); g.settle(); for (let k = 0; k < 60; k++) g.tick();
+    assert.equal(run.hero.id, 'crab'); const at0 = run.hero.at(a).clone(), pos0 = run.hero.pos(b).clone();
+    const hit = { id: 'crab', d: 3, r: 0.3, x: pos0.x, y: pos0.y, z: pos0.z };
+    run.shot(hit, null, true); const e = run.stop.subject.bolt; assert.ok(e && e.far > 0, 'off it goes');
+    for (let k = 0; k < 75; k++) g.tick();
+    const by = Math.hypot(crab.x - 5, crab.z - 4); near(by, e.far, 1e-6, 'the record is where it went:'); if (calm) assert.ok(by < 0.4);
+    near(run.hero.at(a).distanceTo(at0), e.off.length(), 1e-9, 'the eye is on it:'); near(run.hero.pos(b).distanceTo(pos0), e.off.length(), 1e-9, 'and so is the camera:');
+    assert.ok(g.life.moved.length > 20 && g.life.moved.every((m) => m === crab), 'and it is drawn there');
+    run.shot(hit, null, false); assert.equal(run.stop.subject.bolt, e); assert.equal(run.startle.list.length, 0, 'once');
+  }
+});
+
 test('from one close look to the next a big turn of the head is a cut: out on the one, back on the other', () => {
   assert.deepEqual(CUT, { out: 0.13, back: 0.3, turn: 45 });
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -901,7 +919,7 @@ test('from one close look to the next a big turn of the head is a cut: out on th
   const shell = (id, x, z, size = 0.03) => ({ id, x, y: -floor + 0.05, z, r: Math.max(0.15, size), size, mid: [x, -floor + 0.06, z] });
   // at the first of two close looks, the head at rest on it: what the next one is, and how far round it lies
   const move = (wreck, opts = {}) => {
-    const g = rig({ things: [], wreck, ...opts }), { run } = g;
+    const g = rig({ things: [], wreck, special: ['scallop'], ...opts }), { run } = g;
     toFloor(g); run.next(); g.settle(); for (let k = 0; k < 150; k++) g.tick();
     assert.equal(run.cam, 'still'); assert.equal(run.stop.kind, 'close'); assert.equal(run.hero.id, 'scallop');
     const to = run.stops[run.i + 1];
@@ -1015,6 +1033,7 @@ test('from one close look to the next a big turn of the head is a cut: out on th
 
   // moved on again before the last cut is over: the swipe waits, and is a cut of its own when the sub is there
   const e = move([shell('scallop', 5, 5), shell('whelk', 6, -7, 0.25), shell('brittle', -7, 6)]);
+  const at = e.run.i + 1; if (e.run.stops[at].id !== 'whelk') e.run.stops.splice(at, 2, e.run.stops[at + 1], e.run.stops[at]);      // (which of the two comes first is as the dice fall)
   e.run.next();
   assert.equal(e.run.next(), false, 'a second swipe waits its turn');
   let en = 0; while (e.run.stop.id !== 'whelk') { e.g.tick(dt); en++; assert.ok(en < 30); }

@@ -601,9 +601,11 @@ export class Life {
     for (const list of this.chunks.values()) for (const it of list) {
       const b = this.benthic[it.di];
       const dx = it.x - px, dz = it.z - pz, see = b.def.see + 3;
+      it.ix = -1;      // its place among those drawn: see put()
       if (dx * dx + dz * dz > see * see) continue;
       const i = counts[it.di];
       if (i >= b.def.cap) continue;
+      it.ix = i;
       if (it.y > this.top) this.top = it.y;
       _m.copy(it.m); _m.elements[13] -= this.deep;      // (from the depth its mesh hangs at; the record keeps its place in the world)
       b.mesh.setMatrixAt(i, _m);
@@ -616,6 +618,16 @@ export class Life {
       if (b.mesh.instanceColor) b.mesh.instanceColor.needsUpdate = true;
     });
   }
+
+  // One animal of the seabed has moved (startle.js): its record says where to, and it is drawn there.
+  put(it) {
+    if (!(it.ix >= 0)) return;
+    const mesh = this.benthic[it.di].mesh; _m.copy(it.m); _m.elements[13] -= this.deep;
+    mesh.setMatrixAt(it.ix, _m); mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // The boulders within `r` metres of a spot: [x, z, how far each reaches].
+  stones(x, z, r) { const out = []; for (const list of this.chunks.values()) for (const it of list) if (it.id === 'boulder') { const k = it.m.getMaxScaleOnAxis(); if (Math.hypot(it.x - x, it.z - z) < r + k) out.push([it.x, it.z, k]); } return out; }
 
   // ---- midwater ----
   jelly(id) {
