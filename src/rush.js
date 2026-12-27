@@ -23,19 +23,23 @@ export const RUSH = {
 };
 
 // id -> how it passes. band: the depths it is sent past in (m). len: its length (m). n: how many. near, far: how far out
-// (m). v: how fast it swims (m/s). form: a 'river' of fish, a loose 'pack', or one 'giant'.
+// (m). v: how fast it swims (m/s). form: a 'river' of fish, a loose 'pack', one 'giant', or an
+// 'escort': a few that keep pace with the sub and cross close by the window (gap: s between two of them).
 export const PASSERS = {
-  anchovy: { form: 'river', band: [2, 200], len: 0.13, n: 570, near: 1.2, far: 6.5, v: 1.6, long: 10, wide: 2.2, make: P.anchovy, bend: 'x', amp: 0.1, rate: 24, waves: 0.9, rough: 0.3, metal: 0.35, r: 1.5 },
-  sealion: { form: 'escort', band: [2, 74], len: 2.1, n: 2, near: 3, far: 6, v: 7, make: P.seaLion, bend: 'y', amp: 0.05, rate: 9, waves: 0.7, rough: 0.35, metal: 0, r: 0.8, call: 'sea lion' },
-  hake: { form: 'river', band: [50, 500], len: 0.5, n: 110, near: 2, far: 8.5, v: 1.1, long: 11, wide: 4, make: P.hake, bend: 'x', amp: 0.09, rate: 9, waves: 0.9, rough: 0.4, metal: 0.2, r: 0.6 },
+  anchovy: { form: 'river', band: [2, 200], len: 0.13, n: 640, near: 1.2, far: 6.5, v: 1.6, long: 10, wide: 2.2, make: P.anchovy, bend: 'x', amp: 0.1, rate: 24, waves: 0.9, rough: 0.6, metal: 0, r: 1.5 },
+  sealion: { form: 'escort', band: [2, 74], len: 2.1, n: 2, near: 3.26, far: 6, v: 7, gap: 0.55, cross: true, make: P.seaLion, bend: 'y', amp: 0.05, rate: 9, waves: 0.7, rough: 0.35, metal: 0, r: 0.8, call: 'sea lion' },
+  whitesided: { form: 'escort', band: [2, 100], len: 2.3, n: 4, near: 3.26, far: 6, v: 7, gap: 0.24, make: P.whiteSided, bend: 'y', amp: 0.075, rate: 13, waves: 0.7, rough: 0.35, metal: 0, r: 1.2, call: 'dolphins' },
+  blueshark: { form: 'escort', band: [2, 350], len: 2.5, n: 1, near: 3.26, far: 6, v: 7, make: P.blueShark, bend: 'x', amp: 0.06, rate: 5, waves: 0.75, rough: 0.6, metal: 0.18, r: 1.3, call: 'shark' },
+  risso: { form: 'escort', band: [200, 500], len: 3.3, n: 3, near: 3.26, far: 6, v: 7, gap: 0.26, make: P.risso, bend: 'y', amp: 0.075, rate: 8.5, waves: 0.7, rough: 0.6, metal: 0, r: 1.45, call: 'dolphins' },
+  viperfish: { form: 'escort', band: [200, 1500], len: 0.3, n: 1, near: 1.5, far: 2.8, v: 3, level: true, make: P.viperfish, bend: 'x', amp: 0.05, rate: 7, waves: 0.9, rough: 0.7, metal: 0, r: 0.15, call: 'viperfish' },
+  hake: { form: 'river', band: [50, 500], len: 0.5, n: 110, near: 2.4, far: 8.5, v: 1.1, long: 11, wide: 4, make: P.hake, bend: 'x', amp: 0.09, rate: 9, waves: 0.9, rough: 1, metal: 0, r: 0.6 },
   armhook: { form: 'pack', band: [100, 2000], len: 0.55, n: 12, near: 1.5, far: 5, v: 1.5, long: 10, wide: 2.2, make: P.armhookSquid, bend: 'y', amp: 0.04, rate: 8, waves: 0.8, rough: 0.35, metal: 0, r: 0.45, back: true },
-  lampfish: { form: 'river', band: [700, 1000], len: 0.095, n: 420, near: 1.05, far: 4, v: 0.9, long: 9, wide: 1.7, make: P.lanternfish, bend: 'x', amp: 0.1, rate: 18, waves: 0.9, rough: 0.35, metal: 0.25, r: 0.5 },
-  balloon: { form: 'river', filler: true, band: [500, 2500], len: 0.029, n: 90, near: 1, far: 2.4, v: 0.02, long: 4, wide: 1.3, make: P.balloonWorm, bend: 'y', amp: 0.05, rate: 1.5, waves: 0.5, rough: 0.6, metal: 0, r: 0.12 },
-  gossamer: { form: 'pack', filler: true, band: [500, 3700], len: 0.45, n: 8, near: 1.2, far: 3.2, v: 0.4, long: 11, wide: 1.5, make: P.gossamerWorm, bend: 'x', amp: 0.16, rate: 5, waves: 1.4, rough: 0.3, metal: 0, r: 0.2 },
+  lampfish: { form: 'river', band: [700, 1000], len: 0.095, n: 420, near: 1.4, far: 4, v: 0.9, long: 9, wide: 1.7, make: P.lanternfish, bend: 'x', amp: 0.1, rate: 18, waves: 0.9, rough: 0.8, metal: 0.9, r: 0.5 },
+  gossamer: { form: 'pack', band: [500, 3700], len: 0.45, n: 8, near: 1.2, far: 3.2, v: 0.4, long: 11, wide: 1.5, make: P.gossamerWorm, bend: 'y', amp: 0.1, rate: 5, waves: 1.4, rough: 0.8, metal: 0.9, r: 0.2 },
   blue: { form: 'giant', band: [2, 200], len: 24, n: 1, near: 9.5, far: 10.5, v: 4.6, make: P.blueWhale, call: 'whale', bend: 'y', amp: 0.06, rate: 1.4, waves: 0.55, rough: 0.55, metal: 0, r: 4.5 },
   baird: { form: 'giant', band: [760, 1220], len: 11, n: 5, near: 7.5, far: 8, v: 3, make: P.bairdsWhale, call: 'whales', bend: 'y', amp: 0.06, rate: 2.1, waves: 0.55, rough: 0.55, metal: 0, r: 2 },
-  phantom: { form: 'giant', hang: true, once: true, band: [1000, 3300], len: 9, n: 1, near: 4.4, far: 4.8, v: 0.25, make: P.phantomJelly, call: 'jelly', bend: 'y', amp: 0.035, rate: 1.1, waves: 1.3, rough: 1, metal: 0, r: 1.2 },
-  sperm: { form: 'giant', band: [300, 800], len: 14, n: 1, near: 8, far: 9.5, v: 2.6, make: P.spermWhale, call: 'whale', bend: 'y', amp: 0.07, rate: 1.7, waves: 0.55, rough: 0.6, metal: 0, r: 3 },
+  phantom: { form: 'giant', hang: true, once: true, band: [1000, 3300], len: 9, n: 1, near: 4.1, far: 4.4, v: 0.25, make: P.phantomJelly, call: 'jelly', bend: 'y', amp: 0.045, rate: 1, waves: 1.4, rough: 1, metal: 0.9, r: 1.2 },
+  sperm: { form: 'giant', band: [300, 800], len: 14, n: 1, near: 8, far: 9.5, v: 3.6, make: P.spermWhale, call: 'whale', bend: 'y', amp: 0.07, rate: 1.7, waves: 0.55, rough: 0.6, metal: 0, r: 3 },
 };
 
 // What passes in each fall of a dive. falls: [{ from, to, T }], depths in metres. Returns one list per fall of
@@ -45,7 +49,10 @@ export const PASSERS = {
 // is a grey slab. (The angle is the game's staging.)
 export const whaleFall = (k, from, to) => k === 1 && from >= 8 && to <= PASSERS.blue.band[1];
 
-export function planRush({ falls, rand = Math.random, calm = false, table = PASSERS }) {
+// How long it is in the window from when it is sent (s).
+export const stay = (d) => (d.form === 'escort' ? 2 + (d.n - 1) * (d.gap || 0) : d.form === 'giant' && !d.hang ? 2.1 : 1.2);
+
+export function planRush({ falls, rand = Math.random, calm = false, seen = {}, table = PASSERS }) {
   const climbs = falls.some((f, k) => whaleFall(k, f.from, f.to));
   const used = {}, ids = Object.keys(table);
   let since = 9;
@@ -57,29 +64,35 @@ export function planRush({ falls, rand = Math.random, calm = false, table = PASS
     return id;
   };
   let before = [];
-  return falls.map(({ from, to, T, until = to }, k) => {
-    const out = plan(from, to, T, until, k); before = out.map((e) => e.id); return out;
+  return falls.map(({ from, to, T, until = to, lit = 9 }, k) => {
+    const out = plan(from, to, T, until, k, lit); before = out.map((e) => e.id); return out;
   });
-  function plan(from, to, T, until, k) {
+  function plan(from, to, T, until, k, lit) {
     if (whaleFall(k, from, to)) { used.blue = 1; since = 0; return [{ id: 'blue', u: 0.02, climb: true }]; }
     const depth = (u) => from + (to - from) * ease(u);
     let out = [];
     // it is in its own water from when it comes over the sill till it is well past the middle of the window
-    const lives = (id, u) => { const [lo, hi] = table[id].band, a = depth(u), b = depth(Math.min(1, u + (table[id].form === 'giant' && !table[id].hang ? 2.1 : 1.2) / T)); return (a >= lo || lo <= RUSH.top) && b <= hi; };
+    const lives = (id, u) => { const [lo, hi] = table[id].band, a = depth(u), b = depth(Math.min(1, u + stay(table[id]) / T)); return (a >= lo || lo <= RUSH.top) && b <= hi; };
     // a long fall goes through an animal's whole water in a second: one that is not at home at the moment asked for is
     // given the nearest moment when it is
     const when = (id, u) => [0, 0.06, -0.06, 0.12, 0.18, 0.24, 0.3, 0.36].map((d) => u + d).find((w) => w > 0.01 && w <= 0.6 && lives(id, w));
-    // (a filler is sent only where no shoal lives)
-    const crowd = (u) => { let l = ids.filter((id) => !['giant', 'escort'].includes(table[id].form) && when(id, u) !== undefined && !out.some((e) => e.id === id)); if (l.some((id) => !table[id].filler)) l = l.filter((id) => !table[id].filler); if (l.some((id) => !before.includes(id))) l = l.filter((id) => !before.includes(id)); if (l.length) { const id = pick(l); out.push({ id, u: when(id, u) }); } };
+    const crowd = (u) => { let l = ids.filter((id) => !['giant', 'escort'].includes(table[id].form) && when(id, u) !== undefined && !out.some((e) => e.id === id)); if (l.some((id) => !before.includes(id))) l = l.filter((id) => !before.includes(id)); if (l.length) { const id = pick(l); out.push({ id, u: when(id, u) }); } };
     crowd(0.12);
     if (T > 2.9 && !calm) crowd(0.5);
     since++;
-    if (k === 0 && climbs) { out.push({ id: 'sealion', u: 0.22 }); return out; }
+    // the ones that keep pace with the sub. In the first fall always, and later in a fall with no giant in it: one that is
+    // not in the logbook yet before one that is; and none that the lamps would go out on
+    const guest = (u) => {
+      const l = ids.filter((id) => table[id].form === 'escort' && !used[id] && (lit - when(id, u)) * T > 1.5), fresh = l.filter((id) => !seen[id]);
+      if (l.length) { const id = pick(fresh.length ? fresh : l); out.push({ id, u: when(id, u) }); }
+    };
+    if (k === 0 && climbs) { guest(0.2); return out.sort((a, b) => a.u - b.u); }
     // (the first of the dive is on its way up as the sub goes under; and so is one that would else be cut short by the landing)
     const fits = (at) => ids.filter((id) => table[id].form === 'giant' && !((table[id].once || (climbs && id === 'blue')) && used[id]) && when(id, at) !== undefined && depth(Math.min(1, when(id, at) + 1.7 / T)) <= until);
     let at = k === 0 ? 0.05 : 0.2, l = fits(at);
     if (!l.length) l = fits(at = 0.03);
     if (l.length && (k === 0 || (since > RUSH.giantGap && rand() < RUSH.giantOdds))) { const id = pick(l); out.push({ id, u: when(id, at) }); since = 0; }
+    else guest(0.03);
     return out.sort((a, b) => a.u - b.u);
   }
 }
@@ -151,7 +164,7 @@ export class Rush {
     k.items.forEach((f, i) => {
       const u = k.items.length > 1 ? r() : 0, out = d.near + (d.far - d.near) * Math.pow(r(), d.form === 'river' ? 0.7 : 1);
       f.z = -out;
-      f.s = d.form === 'giant' ? 1 : 0.8 + r() * 0.45;
+      f.s = d.form === 'giant' || d.n === 1 ? 1 : d.form === 'escort' ? 0.88 + r() * 0.14 : 0.8 + r() * 0.45;
       f.v = d.v * (0.85 + r() * 0.3);
       const sill = -out * slope;
       if (d.hang) { f.x = side * 0.7; f.y = sill - d.len * 0.5 - 0.3; }      // upright, its arms trailing down after it
@@ -164,8 +177,8 @@ export class Rush {
       }
       f.h = h0 + (r() - 0.5) * (d.form === 'giant' ? 0 : 0.3); f.tilt = d.hang ? Math.PI / 2 : d.form === 'giant' ? 0.1 : (r() - 0.35) * 0.4; f.roll = d.form === 'giant' ? side * -0.14 : 0;
       f.bx = f.by = f.bz = 0; f.on = true; f.path = null;
-      if (climb) { const up = 1.17; f.tilt = up; f.v = 2.2; f.z = -11; f.x = -side * 2.2; f.y = -11 * slope - Math.sin(up) * d.len * 0.5; f.roll = -side * 1.0; }
-      if (d.form === 'escort') { f.path = { t: -i * 0.55, side: i % 2 ? -side : side, low: i * 0.2, out: i * 1.5 }; f.y = -99; }      // (each further out than the last: they cross, and not through one another)
+      if (climb) { const up = 1.17; f.tilt = up; f.v = 2.2; f.z = -11; f.x = -side * 2.2; f.y = -11 * slope - Math.sin(up) * d.len * 0.5; f.roll = -side * 0.5; }
+      if (d.form === 'escort') { f.path = { t: -i * (d.gap || 0), side: d.cross && i % 2 ? -side : side, low: d.cross ? i * 0.2 : [0, 0.22, -0.12, 0.12][i % 4], out: i * (d.cross ? 1.5 : 0.9) }; f.y = -99; }      // (each further out than the last: they pass, and not through one another)
     });
     k.climb = climb; k.live = k.items.length; k.mesh.visible = true;
     if (this.audio && d.form === 'giant') this.audio.giant(id);
@@ -187,7 +200,7 @@ export class Rush {
       for (let i = 0; i < k.items.length; i++) {
         const f = k.items[i];
         if (!f.on) continue;
-        if (f.path) { if (!this.pace(f, dt, up / dt, slope)) { f.on = false; k.mesh.setMatrixAt(i, _hid); continue; } }
+        if (f.path) { if (!this.pace(f, dt, up / dt, slope, d)) { f.on = false; k.mesh.setMatrixAt(i, _hid); continue; } }
         else {
         if (d.form !== 'giant') {
           // out of its own water by now: what has not come up into the window yet does not, and what is in it hurries off
@@ -239,17 +252,19 @@ export class Rush {
 
   // One that keeps pace with the sub: swimming down as fast as the sub is seen to fall, it crosses the window slowly
   // while the water streams up, in from one side, close by the glass, and off the other.
-  pace(f, dt, up, slope) {
-    const T = 2.3, p = f.path; p.t += dt;
+  pace(f, dt, up, slope, d) {
+    const T = 2.3, p = f.path, k = d.near / 3.26; p.t += dt * (this.t > this.T ? 1.7 : 1);      // (it leaves when the sub has stopped for something else)
     if (p.t > T) return false;
     const u = Math.max(0, p.t) / T, s = p.side, at = (u, o) => {
       const z = -(6 - 9.6 * u + 8.4 * u * u + p.out), hw = -z * slope * this.wide;
-      return o.set(s * (1.75 - 3.5 * u) * (hw * 0.75 + 0.6), -z * slope * (0.55 - 1.5 * u + 0.85 * u * u - p.low), z);
+      return o.set(s * (1.75 - 3.5 * u) * (hw * 0.75 + 0.6), -z * slope * (0.55 - 1.5 * u + 0.85 * u * u - p.low), z).multiplyScalar(k);
     };
     at(Math.min(1, u + 0.02), _v); at(u, _p);
     f.x = _p.x; f.y = _p.y; f.z = _p.z;
     const vx = (_v.x - _p.x) / (0.02 * T), vy = (_v.y - _p.y) / (0.02 * T) - up, vz = (_v.z - _p.z) / (0.02 * T), v = Math.hypot(vx, vy, vz) + 1e-6;
     f.h = Math.atan2(vx, -vz); f.tilt = Math.asin(vy / v); f.roll = s * (0.9 - 2.2 * u);
+    // (small, and upright it would be one more white streak among the falling snow: it lies across them)
+    if (d.level) { f.tilt = -0.3; f.roll = 0; f.h = (Math.sin(f.h) < 0 ? -1 : 1) * 1.35; }
     return true;
   }
 
@@ -270,24 +285,26 @@ export class Rush {
       for (const f of k.items) {
         if (!f.on) continue;
         // a long body is asked about all along it, not only at its middle
-        for (const a of d.form === 'giant' ? [-0.4, -0.25, -0.1, 0.05, 0.2, 0.35] : [0]) {
+        for (const a of d.form === 'giant' ? [-0.4, -0.25, -0.1, 0.05, 0.2, 0.35] : d.form === 'escort' ? [-0.36, -0.18, 0, 0.18, 0.36] : [0]) {
           this.at(f, _p, a * d.len);
           const dist = _p.distanceTo(camera.position);
           _v.copy(_p).project(camera);
           if (_v.z > 1 || Math.abs(_v.x) > 1 || Math.abs(_v.y) > 1) continue;
-          const wide = (d.form === 'giant' ? d.len * 0.08 : d.len * 0.5) / (dist * t);
+          const wide = (d.form === 'giant' ? d.len * 0.08 : d.form === 'escort' ? d.len * 0.15 : d.len * 0.5) / (dist * t);
           const off = Math.hypot((_v.x - nx) * camera.aspect, _v.y - ny) - wide;
           if (off > (this.calm ? RUSH.calmReach : RUSH.reach)) continue;
-          const s = Math.max(0, off) + dist * 0.004 + (want(k.id) ? 0 : 1) + (d.form === 'giant' ? -0.1 : 0);
+          const s = Math.max(0, off) + dist * 0.004 + (want(k.id) ? 0 : 1) + (d.form === 'giant' ? -0.1 : d.form === 'escort' ? -0.05 : 0);
           if (s < score) { score = s; best = { id: k.id, d: dist, r: d.r, x: _p.x, y: _p.y, z: _p.z, f, along: a * d.len }; }
         }
       }
     }
     // a giant is known by its head, or failing that by its tail: wherever it was tapped, that is what the picture is of
-    if (best && PASSERS[best.id].form === 'giant') for (const a of [-0.36, 0.42]) {
+    if (best && PASSERS[best.id].form === 'giant') for (const a of [0.42, -0.36]) {
       const l = a * PASSERS[best.id].len; this.at(best.f, _p, l); const dist = _p.distanceTo(camera.position); _v.copy(_p).project(camera);
       if (_v.z < 1 && Math.abs(_v.x) < 0.95 && _v.y < 0.95 && _v.y > -0.4) { best = { ...best, d: dist, x: _p.x, y: _p.y, z: _p.z, along: l }; break; }
     }
+    // (one that keeps pace with the sub swims steeply down: aimed at its middle, the picture would lose its head)
+    if (best && PASSERS[best.id].form === 'escort') { const l = 0.2 * PASSERS[best.id].len; this.at(best.f, _p, l); best = { ...best, d: _p.distanceTo(camera.position), x: _p.x, y: _p.y, z: _p.z, along: l }; }
     // one fish of a shoal is as good as the next to a thumb: the picture is of the one near it that shows best, close by
     // and against the light
     if (best && PASSERS[best.id].form === 'river') {

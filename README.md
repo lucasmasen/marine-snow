@@ -28,8 +28,8 @@ what lives around it. On a computer: `Space` or the scroll wheel to fall, click 
 the real pace it takes from about 12 minutes (the canyon wall) to about 85 (the whale fall), or a couple
 with the clock run fast.
 
-Both are the same water and the same seabed, and an animal met on both is met at the same depths. Ten of
-the eleven kinds that go past in the falls are on the quick dive only.
+Both are the same water and the same seabed, and an animal met on both is met at the same depths. Thirteen of
+the fourteen kinds that go past in the falls are on the quick dive only.
 
 ## Controls (the full dive)
 
@@ -156,8 +156,21 @@ Places and animals:
   [deep-sea crown jelly](https://www.mbari.org/animal/deep-sea-crown-jelly/),
   [common siphonophore](https://www.mbari.org/animal/common-siphonophore/)
 - What goes past in the falls. MBARI: [giant phantom jelly](https://www.mbari.org/animal/giant-phantom-jelly/),
-  [balloon worm](https://www.mbari.org/animal/balloon-worm/), [gossamer worm](https://www.mbari.org/animal/gossamer-worm/),
-  [armhook squid](https://www.mbari.org/animal/armhook-squid/), [sperm whales heard off Monterey](https://www.mbari.org/?p=127855).
+  [gossamer worm](https://www.mbari.org/animal/gossamer-worm/),
+  [armhook squid](https://www.mbari.org/animal/armhook-squid/), [sperm whales heard off Monterey](https://www.mbari.org/?p=127855),
+  [Pacific viperfish](https://www.mbari.org/animal/pacific-viperfish/) (records of it from the bay:
+  [GBIF](https://api.gbif.org/v1/occurrence/search?scientificName=Chauliodus%20macouni&decimalLatitude=36.5,37&decimalLongitude=-122.6,-121.8&occurrenceStatus=PRESENT&limit=20)).
+  Pacific white-sided dolphin: [NOAA](https://www.fisheries.noaa.gov/species/pacific-white-sided-dolphin),
+  [how deep](https://oceana.ca/en/marine-life/pacific-white-sided-dolphin/),
+  with killer whales ([the university](https://news.ubc.ca/2025/12/orcas-and-dolphins-seen-hunting-together-for-the-first-time/),
+  [the paper](https://www.nature.com/articles/s41598-025-22718-4)), and
+  [when it is in the bay](https://montereybay.noaa.gov/visitor/seasons.html). Risso's dolphin:
+  [NOAA](https://www.fisheries.noaa.gov/species/rissos-dolphin),
+  [the Aquarium](https://www.montereybayaquarium.org/animals/animals-a-to-z/rissos-dolphin), and
+  [the deepest tagged dive](https://www.frontiersin.org/articles/10.3389/fmars.2022.873548/full), off southern
+  California. Blue shark: [Florida Museum](https://www.floridamuseum.ufl.edu/discover-fish/species-profiles/blue-shark/),
+  [its litters](https://www.marlin.ac.uk/species/detail/2183), and
+  [seen off Monterey](https://montereybaywhalewatch.com/other-species/blue-shark/).
   NOAA Fisheries: [blue whale](https://www.fisheries.noaa.gov/species/blue-whale),
   [sperm whale](https://www.fisheries.noaa.gov/species/sperm-whale),
   [Baird's beaked whale](https://www.fisheries.noaa.gov/species/bairds-beaked-whale) and

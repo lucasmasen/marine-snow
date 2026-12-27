@@ -148,11 +148,12 @@ export function planDrop({ floor, seen = {}, rand = Math.random }) {
 }
 
 // The falls between those stops, as what goes past is planned by them (rush.js): from, to, how long each lasts, and how
-// deep it is watched from the pilot's seat (the last one is left for the camera outside, near the bottom).
+// deep it is watched from the pilot's seat (the last one is left for the camera outside, near the bottom). lit: how far
+// through it the lamps stay on.
 export function fallsOf(stops) {
   let from = 0;
   return stops.filter((st) => st.kind !== 'close').map((st, k) => {
-    const whale = whaleFall(k, from, st.depth), f = { from, to: st.depth, whale, until: st.kind === 'floor' ? st.depth - DROP.near : st.depth, T: whale ? DROP.whale : fallTime(st.depth - from) };
+    const whale = whaleFall(k, from, st.depth), f = { from, to: st.depth, whale, lit: st.kind === 'glow' ? DROP.lampsOut : 9, until: st.kind === 'floor' ? st.depth - DROP.near : st.depth, T: whale ? DROP.whale : fallTime(st.depth - from) };
     from = st.depth; return f;
   });
 }
@@ -201,7 +202,7 @@ export class Drop {
     this.stops.push({ kind: 'floor', id: targets.main.id, depth: Math.round(this.floor - phys.SUB.skid - DROP.hover) });
     // what will pass in each fall is settled now, so that every shape of it can be built before the dive begins
     this.falls = rush ? fallsOf(this.stops) : [];
-    this.passing = rush ? planRush({ calm, rand, falls: this.falls }) : [];
+    this.passing = rush ? planRush({ calm, rand, seen: book.species, falls: this.falls }) : [];
     this.i = -1; this.mode = 'hold'; this.move = null; this.queued = false;
     this.going = new Set();      // the kinds photographed as they went past in a fall
     this.hero = null; this.look = { yaw: 0, pitch: 0 };
@@ -322,7 +323,7 @@ export class Drop {
   // under the cross-hairs. undefined while the flash is still charging; null for nothing at all.
   shoot(ctx) {
     // (where it has got to by now, not where it was under the thumb; and they take fright at the flash, not before it)
-    if (this.snapped) { const h = this.snapped, p = this.rush.at(h.f, _b, h.along); this.snapped = null; this.fright = h; this.going.add(h.id); return { id: h.id, d: p.distanceTo(ctx.camera.position), r: h.r, x: p.x, y: p.y, z: p.z }; }
+    if (this.snapped) { const h = this.snapped, p = this.rush.at(h.f, _b, h.along); this.snapped = null; this.fright = h; return { id: h.id, d: p.distanceTo(ctx.camera.position), r: h.r, x: p.x, y: p.y, z: p.z }; }
     const base = this.mission.shoot(ctx);
     if (base === undefined) return undefined;
     const hero = this.heroHit(ctx);
@@ -357,6 +358,7 @@ export class Drop {
     // (a miss winds no film on: the next touch can take its picture as soon as its own light is up)
     if (!hit) { this.mission.cool = 0; if (this.ui) this.ui.miss(this.ownLight ? 'It went dark. Tap it again' : this.sub.lights === 0 && this.depth > FLASH.daylight ? 'Too dark for the camera' : 'Nothing in the frame'); return; }
     this.shots++;
+    if (passing) this.going.add(hit.id);      // (counted when there is a picture of it)
     const first = !this.taken.has(hit.id);
     this.taken.add(hit.id);
     if (thumb) this.photos.push({ id: hit.id, thumb });

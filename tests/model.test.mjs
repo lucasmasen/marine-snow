@@ -1546,7 +1546,7 @@ test('the logbook says where to look: every hint names the dives the game really
   const { SITES } = await import('../src/sites.js');
   const { BENTHIC, MIDWATER, LAMPFISH_LAYER, RATTAIL } = await import('../src/life.js');
   const ids = Object.keys(SPECIES), sites = SITES.map((s) => s.id);
-  assert.equal(ids.length, 38);
+  assert.equal(ids.length, 41);
 
   // every entry is one of three kinds: on the seabed at named sites, adrift in a band of depths, or a dive's own target
   for (const id of ids) {
@@ -1613,7 +1613,7 @@ test('the logbook keeps to what its sources say: no animal is met outside the de
   const readme = read('README.md'), mission = read('src', 'mission.js'), sites = read('src', 'sites.js');
   // the range the logbook prints is the one its source gives; the band the game keeps the animal to is never wider
   const printed = (home) => {
-    const m = home.match(/^(?:about )?(surface|[\d,]+) to ([\d,]+) m$/);
+    const m = home.match(/^(?:about )?(surface|[\d,]+) to (?:more than )?([\d,]+) m$/);
     return m && [m[1] === 'surface' ? 0 : Number(m[1].replace(/,/g, '')), Number(m[2].replace(/,/g, ''))];
   };
   const drifters = Object.keys(SPECIES).filter((id) => SPECIES[id].band);
@@ -1631,13 +1631,16 @@ test('the logbook keeps to what its sources say: no animal is met outside the de
     // what goes past in the falls of the quick dive, checked page by page on 27 December 2026
     anchovy: 'near the surface',         // NOAA gives no figure
     sealion: 'near the surface',         // SeaWorld: feeds at about 26 to 74 m
+    whitesided: 'surface to more than 100 m',      // Oceana: deeper than 100 metres
+    blueshark: 'surface to 350 m',       // Florida Museum
+    risso: 'surface to 656 m',           // the deepest dive of any tagged
+    viperfish: '200 to 1,500 m',         // MBARI's page for the animal
     hake: '50 to 500 m',                 // NOAA: most common between 164 and 1,640 feet
     armhook: 'surface to 2,000 m',       // MBARI's page for the animal
     blue: 'near the surface',            // NOAA gives no figure
     baird: '760 to 1,220 m',             // NOAA: feeds between 2,500 and 4,000 feet
     phantom: 'surface to 6,700 m',       // MBARI's page for the animal
     sperm: '300 to 800 m',               // Wikipedia
-    balloon: '300 to 2,500 m',           // MBARI's page for the animal
     gossamer: 'surface to 3,700 m',      // MBARI's page for the animal
   };
   assert.deepEqual(Object.fromEntries(drifters.map((id) => [id, SPECIES[id].home])), PRINTED);

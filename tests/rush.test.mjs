@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from '../vendor/three.module.js';
-import { PASSERS, RUSH, Rush, planRush, passerMaterial, whaleFall } from '../src/rush.js';
+import { PASSERS, RUSH, Rush, planRush, passerMaterial, whaleFall, stay } from '../src/rush.js';
 import { Drop, DROP, FRAME, planDrop, fallsOf, fallTime, ease } from '../src/drop.js';
 import { SPECIES, whereToLook } from '../src/species.js';
 import { LAMPFISH_LAYER } from '../src/life.js';
@@ -43,7 +43,7 @@ test('nothing is ever sent past outside its own water: from the moment it comes 
       for (const { id, u } of list) {
         const [lo, hi] = PASSERS[id].band;
         assert.ok(u > 0 && u <= 0.6, `${id} comes in time to be seen (${u})`);
-        for (let t = 0; t <= 1.2; t += 0.1) { const d = depth(Math.min(1, u + t / T)); assert.ok(d <= hi + 1e-6 && (d >= lo - 1e-6 || lo <= RUSH.top), `${id} at ${d.toFixed(0)} m, kept to ${lo}-${hi}`); n++; }
+        for (let t = 0; t <= stay(PASSERS[id]); t += 0.1) { const d = depth(Math.min(1, u + t / T)); assert.ok(d <= hi + 1e-6 && (d >= lo - 1e-6 || lo <= RUSH.top), `${id} at ${d.toFixed(0)} m, kept to ${lo}-${hi}`); n++; }
       }
     });
   }
@@ -58,7 +58,10 @@ test('no fall is empty, every dive opens on a whale and a school, and giants are
     for (const d of DIVES.filter((x) => x.site === site)) {
       const plan = planRush(d);
       const climbs = whaleFall(1, d.falls[1].from, d.falls[1].to); owned += climbs;
-      assert.deepEqual(plan[0].map((e) => e.id).sort(), climbs ? ['anchovy', 'sealion'] : ['anchovy', 'blue'], 'the first fall');
+      if (climbs) { assert.equal(plan[0].length, 2, 'the first fall'); assert.equal(plan[0][0].id, 'anchovy'); assert.ok(['sealion', 'whitesided', 'blueshark'].includes(plan[0][1].id), 'one that keeps pace with the sub'); }
+      else assert.deepEqual(plan[0].map((e) => e.id).sort(), ['anchovy', 'blue'], 'the first fall');
+      const guests = plan.flat().filter((e) => PASSERS[e.id].form === 'escort').map((e) => e.id);
+      assert.equal(new Set(guests).size, guests.length, 'none of those twice in a dive'); assert.ok(guests.length >= 2);
       if (climbs) assert.deepEqual(plan[1].map((e) => [e.id, e.climb]), [['blue', true]], 'and the second is the whale\'s alone');
       if (climbs) assert.equal(plan.flat().filter((e) => e.id === 'blue').length, 1, 'and it is not met again');
       let last = -9;
@@ -163,12 +166,12 @@ test('a sea lion keeps pace: in from one side and off the other, close by the gl
 });
 
 test('what is passing stays in the water, not on the glass: when the sub stops, and when it moves off along the seabed', () => {
-  const g = sea({ ids: ['balloon'] }), p = new THREE.Vector3(), q = new THREE.Vector3();
-  g.rush.begin([{ id: 'balloon', u: 0 }], 3, 0.6, g.eye, g.s.y);
+  const g = sea({ ids: ['gossamer'] }), p = new THREE.Vector3(), q = new THREE.Vector3();
+  g.rush.begin([{ id: 'gossamer', u: 0 }], 3, 0.6, g.eye, g.s.y);
   g.run(0.8, -50);
-  const f = live(g.rush, 'balloon').find((x) => x.y > -0.5);
+  const f = live(g.rush, 'gossamer').find((x) => x.y > -0.5);
   g.rush.at(f, p); g.run(1, 0); g.rush.at(f, q);
-  assert.ok(p.distanceTo(q) < 0.1, 'the sub holds, and so does a drifting worm');
+  assert.ok(p.distanceTo(q) < 0.55, 'the sub holds, and it only swims');
   g.rush.at(f, p); g.run(0.5, 0.6); g.rush.at(f, q);
   assert.ok(Math.abs(q.y - p.y) < 0.1, 'the sub rises a little, and it is left where it was');
   // a new fall, the sub turned and moved: what is still in sight is where it was
@@ -468,3 +471,46 @@ test('a thumb takes the animal it came down on, though it lifts later, somewhere
   g.until(() => run.mode === 'hold');
   assert.equal(run.catch(on), false, 'not once the sub has stopped'); assert.equal(run.under(0, 0), null);
 });
+
+test('one not in the logbook yet is sent before one that is, and in time a dive has brought them all', () => {
+  const kinds = IDS.filter((id) => PASSERS[id].form === 'escort'), first = DIVES.filter((d) => whaleFall(1, d.falls[1].from, d.falls[1].to)).slice(0, 60);
+  for (const { falls } of first) {
+    const plan = planRush({ falls, rand: dice(9), seen: { sealion: {}, blueshark: {} } });
+    assert.equal(plan[0][1].id, 'whitesided');
+  }
+  const seen = {}; let n = 0;
+  for (const d of DIVES.filter((x) => x.site.id === 'container')) { if (kinds.every((id) => seen[id])) break; n++; for (const e of planRush({ ...d, seen }).flat()) seen[e.id] = {}; }
+  assert.ok(kinds.every((id) => seen[id]) && n <= 8, `${n} dives`);
+});
+
+test('a pod goes by together, on one side, never through one another; the viperfish lies across the falling snow', () => {
+  for (const id of ['whitesided', 'risso', 'sealion']) for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const g = sea({ ids: [id], seed }), d = PASSERS[id]; g.rush.begin([{ id, u: 0 }], 3, 0, g.eye, g.s.y);
+    let least = 9, all = 0;
+    for (let n = 0; n < 240; n++) {
+      g.run(1 / 60, -60); const up = live(g.rush, id).filter((f) => g.rush.shows(f, d)); all = Math.max(all, up.length);
+      for (const a of up) for (const b of up) if (a !== b) for (const s of [-0.35, 0, 0.35]) for (const t of [-0.35, 0, 0.35]) least = Math.min(least, g.rush.at(a, new THREE.Vector3(), s * d.len).distanceTo(g.rush.at(b, new THREE.Vector3(), t * d.len)));
+    }
+    assert.ok(all === d.n, `${id}: ${all} of ${d.n} in the window together`);
+    assert.ok(least > d.len * 0.13, `${id} seed ${seed}: ${least.toFixed(2)} m between two of them`);
+    if (!d.cross) assert.equal(new Set(Object.values(g.rush.kinds).flatMap((k) => k.items).filter((f) => f.path).map((f) => f.path.side)).size, 1);
+  }
+  const g = sea({ ids: ['viperfish'] }); g.rush.begin([{ id: 'viperfish', u: 0 }], 3, 0, g.eye, g.s.y); let seen = 0;
+  for (let n = 0; n < 130; n++) { g.run(1 / 60, -60); for (const f of live(g.rush, 'viperfish')) if (f.y > -90) { assert.ok(Math.abs(f.tilt) < 0.4); assert.equal(f.s, 1, 'no longer than its source says'); if (g.rush.shows(f, PASSERS.viperfish)) seen++; } }
+  assert.ok(seen > 50);
+});
+
+test('the dive itself is told the logbook: a first fall brings the one guest not in it yet', () => {
+  for (let seed = 1; seed < 25; seed++) assert.ok(rig({ seed, book: { species: { sealion: {}, whitesided: {} } } }).run.passing[0].some((e) => e.id === 'blueshark'), String(seed));
+});
+
+test('an old logbook drops a kind the game no longer has', async () => {
+  globalThis.localStorage = { getItem: () => JSON.stringify({ species: { balloon: {}, anchovy: {} }, dives: [] }), setItem() {} };
+  const { loadLogbook } = await import('../src/mission.js'); assert.deepEqual(Object.keys(loadLogbook().species), ['anchovy']); delete globalThis.localStorage;
+});
+const alone = (id, after = 0) => { const r = new Rush(new THREE.Scene(), { rand: () => 0.4 }), cam = new THREE.PerspectiveCamera(74, 0.46, 0.05, 200); cam.updateMatrixWorld(true); r.begin([{ id, u: 0 }], after || 60, 0, new THREE.Vector3(), 0); return { r, cam, step: () => r.update(1 / 60, 0, 7, Math.tan(41 * Math.PI / 180), 0.46), on: () => r.kinds[id].items.filter((f) => f.on) }; };
+test('the viperfish passes close, and a tap on an escort a third along its body takes it', () => {
+  const v = alone('viperfish'); let near = 9; for (let i = 0; i < 150; i++) { v.step(); for (const f of v.on()) if (f.y > -50) near = Math.min(near, -f.z); } assert.ok(near > 1.2 && near < 1.8, String(near));
+  const s = alone('blueshark'); let n = 0; for (let i = 0; i < 150; i++) { s.step(); for (const f of s.on()) { if (f.y < -50) continue; const p = s.r.at(f, new THREE.Vector3(), 0.35 * PASSERS.blueshark.len).project(s.cam), m = s.r.at(f, new THREE.Vector3()).project(s.cam); if (Math.abs(p.x) < 0.9 && Math.abs(p.y) < 0.9 && Math.abs(m.x) < 0.95) { n++; assert.equal(s.r.catchAt(p.x, p.y, s.cam)?.id, 'blueshark'); } } } assert.ok(n > 10);
+});
+test('an escort is gone sooner once the sub has stopped', () => { const go = (T) => { const e = alone('blueshark', T); let i = 0; do { e.step(); i++; } while (e.on().length && i < 400); return i / 60; }; assert.ok(go(0.5) < 1.9 && go(60) > 2.2, go(0.5) + ' ' + go(60)); });

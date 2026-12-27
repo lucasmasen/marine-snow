@@ -8,7 +8,13 @@ import { FLASH, flashFires } from './camera.js';
 
 const KEY = 'marine-snow-logbook-v1';
 export function loadLogbook() {
-  try { const b = JSON.parse(localStorage.getItem(KEY)); if (b && b.species && b.dives) return b; } catch (e) { /* first visit, or storage is off */ }
+  try {
+    const b = JSON.parse(localStorage.getItem(KEY));
+    if (b && b.species && b.dives) {
+      for (const id of Object.keys(b.species)) if (!SPECIES[id]) delete b.species[id];      // (a kind the game no longer has is not counted)
+      return b;
+    }
+  } catch (e) { /* first visit, or storage is off */ }
   return { species: {}, dives: [] };
 }
 export function saveLogbook(book) { try { localStorage.setItem(KEY, JSON.stringify(book)); } catch (e) { /* full or blocked: the dive still works */ } }
