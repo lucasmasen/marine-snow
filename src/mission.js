@@ -20,6 +20,54 @@ export function loadLogbook() {
 export function saveLogbook(book) { try { localStorage.setItem(KEY, JSON.stringify(book)); } catch (e) { /* full or blocked: the dive still works */ } }
 
 export const SHIP = 'Tidewater';
+// The clock. The sub sinks at its own pace, about half a metre a second, and at that pace the open water over the
+// shallowest site is a quarter of an hour and over the deepest an hour and a half, with nothing asked of the pilot in
+// it. So the dive runs its clock fast through open water by itself (Clock, below), and gives the real pace back near
+// the seabed, near the surface, and whenever the pilot has a hand on the sub.
+// WARPS: the speeds the clock can run at. CLOCK: real: m above the seabed, below which it is real time; call: m above
+// it, where the ship asks for the descent weights; top: m below the surface, above which it is real time; home: the
+// same on the way up; sink: m/s the sub falls at with its tanks vented and both descent weights on; rise: m/s it comes
+// up at with no ascent weight left, and with one (each is the slowest it is found to go, ballasted as the page
+// launches it, between the surface and each site's seabed: tests/clock.test.mjs measures them, so a leg is not longer
+// than it is reckoned here); within: s of the pilot's time a leg of open water is let take; hands: s of real pace
+// after a flight key is let go; shot: and after a photograph, so that what was photographed can be looked at;
+// weights: and after the weights key, so that a press too many is a press too many and no more.
+export const WARPS = [1, 4, 16, 64];
+export const CLOCK = { real: 25, call: 15, top: 8, home: 45, sink: 0.62, rise: [0.46, 0.2], within: 60, hands: 2, shot: 6, weights: 4 };
+// The slowest of those speeds at which `metres` of water, crossed at `speed` m/s, takes no longer than that.
+export const paceFor = (metres, speed) => WARPS.find((w) => metres / (speed * w) <= CLOCK.within) ?? WARPS[WARPS.length - 1];
+
+// The clock of one dive. auto: the dive runs it (a pilot who has asked their device for less motion runs it by hand,
+// as every pilot did before: the faster the clock, the faster the water goes by).
+//   tick(dt, mission, busy): once a tick, before the sub is stepped. busy: a flight key is down. Returns how many
+//     steps of the sub this tick takes. A flight key gives the real pace while it is down and for a moment after,
+//     whoever set the clock: the keys are read on every step, so at 64 times a key held down turned the sub 64 times
+//     as fast and flew it at 38 m/s.
+//   key(mission): the pilot's key (T). The first press while the dive is running it fast gives the real pace back;
+//     after that it goes round the speeds, and the clock is the pilot's for the rest of the dive. False where the
+//     clock cannot be run fast.
+//   shot(): a photograph was taken.
+export class Clock {
+  constructor(auto = true) { this.auto = auto; this.set = 1; this.warp = 1; this.hands = 0; }
+  tick(dt, mission, busy = false) {
+    this.hands = Math.max(busy ? CLOCK.hands : 0, this.hands - dt);      // (a key never cuts a photograph's time short)
+    const max = mission.maxWarp();
+    if (max === 1) this.set = 1;      // a clock set by hand is real time again once it has had to be, and stays so
+    this.warp = this.hands > 0 ? 1 : Math.min(max, this.auto ? mission.autoWarp() : this.set);
+    return this.warp;
+  }
+  key(mission) {
+    if (mission.maxWarp() === 1) return false;
+    // (the first press: by what the dive would be running the clock at, not by the moment's pace, which a hand on
+    // the keys or a photograph may be holding at the real one)
+    this.set = this.auto ? (mission.autoWarp() > 1 ? 1 : WARPS[1]) : WARPS[(WARPS.indexOf(this.set) + 1) % WARPS.length];
+    this.auto = false;
+    return true;
+  }
+  shot() { this.hold(CLOCK.shot); }
+  hold(secs) { this.hands = Math.max(this.hands, secs); }
+}
+
 const TARGET = {
   wall: { label: 'the canyon wall', special: ['sponge', 'featherstar'], specialText: 'Photograph a sponge or a feather star',
     found: 'Bare rock. On a seabed that is nearly all mud, anything that needs a hard place to hold on crowds onto it.' },
@@ -84,6 +132,8 @@ export class Mission {
     this.queue = []; this.gap = 0.8;
     this.noteIndex = atBottom ? NOTES.length : 0;
     this.flags = {};
+    this.pace = {};      // how fast the dive runs its clock on each of the long legs, once it is settled (autoWarp)
+    this.downT = 0;      // s of the pilot's own time since the sub came to the bottom (the dive's time is no measure of it once the clock has run fast)
     this.done = { bottom: atBottom, found: false, target: false, special: false, three: false, surface: false };
     this.photos = [];
     this.shots = 0;
@@ -121,8 +171,22 @@ export class Mission {
   maxWarp() {
     const s = this.sub, d = phys.depthOf(s);
     if (this.phase === 'surface' || this.phase === 'done') return 1;
-    if (s.altitude < 85 || (this.phase === 'ascent' && d < 45) || d < 8) return 1;
-    return 64;
+    if (s.altitude < CLOCK.real || (this.phase === 'ascent' && d < CLOCK.home) || d < CLOCK.top) return 1;
+    return WARPS[WARPS.length - 1];
+  }
+
+  // The speed the dive would run its own clock at right now (Clock.tick): fast on the two long legs, at a speed
+  // settled once for each as it begins. Down: all the way. Up: once a weight has been dropped for home (rising
+  // without that is a pilot going over a cliff, who has not asked to be anywhere else). Not while the sub is held
+  // at a depth, nor on the ground.
+  autoWarp() {
+    const s = this.sub, leg = this.phase === 'descent' ? 'down' : this.phase === 'ascent' && s.ascentWeights < 2 ? 'up' : null;
+    if (!leg || s.hover || s.grounded || this.maxWarp() === 1) return 1;
+    if (!this.pace[leg]) {
+      const d = phys.depthOf(s), under = Number.isFinite(s.altitude) ? s.altitude : this.site.targetDepth - d;
+      this.pace[leg] = leg === 'down' ? paceFor(under - CLOCK.real, CLOCK.sink) : paceFor(d - CLOCK.home, CLOCK.rise[s.ascentWeights]);
+    }
+    return this.pace[leg];
   }
 
   tasks() {
@@ -145,7 +209,10 @@ export class Mission {
     else if (e.type === 'blow') this.say(SHIP, 'Tanks blowing. You will ride high on the surface.');
     else if (e.type === 'blowRefused') this.say(SHIP, 'Too deep to blow the tanks: the air cannot push the water out below 40 metres. Drop weights to come up.');
     else if (e.type === 'weight') {
-      if (e.kind === 'descent' && e.left === 0) this.say(SHIP, 'Descent weights away. You are trimmed a little heavy, so you will settle slowly. Press H to hold your depth when you can see the bottom.');
+      // (how the sub is left depends on how deep it is: the hull is squeezed less than the water, so without its weights
+      // it is a little heavy near the surface and a little light below about 600 m, where it has to be driven down)
+      if (e.kind === 'descent' && e.left === 0) this.say(SHIP, phys.netBuoyancyKg(s) < 0 ? 'Descent weights away. You are trimmed a little heavy, so you will settle slowly. Press H to hold your depth when you can see the bottom.'
+        : 'Descent weights away. You are a little light this deep: hold F to drive down, and press H to hold your depth when you can see the bottom.');
       if (e.kind === 'ascent' && e.left === 1) this.say(SHIP, 'One ascent weight away. You are light now and coming up.');
     } else if (e.type === 'impact') {
       if (!(this.flags.hitT > s.t - 6)) this.say(SHIP, e.damage > 8 ? 'That was a hard knock, Otter. Watch your hull.' : 'Easy. You touched something.');
@@ -172,7 +239,7 @@ export class Mission {
         if (NOTES[this.noteIndex][0] < this.site.targetDepth - 60) this.queue.push({ who: null, text: NOTES[this.noteIndex][1](d), by: NOTES[this.noteIndex][0] + NOTE_LATE });
         this.noteIndex++;
       }
-      if (s.altitude < 75 && s.descentWeights > 0 && !this.flags.dropCall) {
+      if (s.altitude < CLOCK.call && s.descentWeights > 0 && !this.flags.dropCall) {
         this.flags.dropCall = 1;
         this.say(SHIP, `Otter, the bottom is ${metres(s.altitude)} metres below you. Drop both descent weights now.`);
       }
@@ -198,6 +265,9 @@ export class Mission {
       }
     }
     if (this.phase === 'bottom') {
+      this.downT += dt;
+      // (low: the sub has been brought down to the seabed, or held over it. Till then the pilot is told how: see the hints)
+      if (!this.flags.low && (this.atBottomStart || s.altitude < 5 || s.hover || s.grounded)) this.flags.low = 1;
       if (s.ascentWeights < 2 || (s.altitude > 150 && s.vy > 0.25)) { this.phase = 'ascent'; this.flags.ascentT = s.t; }
       if (s.battery / phys.SUB.batteryKWh < 0.2 && !this.flags.lowBatt) { this.flags.lowBatt = 1; this.say(SHIP, 'Battery is at 20 percent. Time to start your ascent.'); }
       // lamps off in the dark: tell them what to look for, once
@@ -207,8 +277,9 @@ export class Mission {
       // the time home depends on how many weights have gone, so wait a moment for the second one
       if (!this.flags.etaCall && s.t - this.flags.ascentT > 6 && s.vy > 0.05 && d > 60) {
         this.flags.etaCall = 1;
+        // (minutes of the dive's own time: with the dive running the clock they are not the pilot's, and are not said)
         const mins = Math.max(1, Math.round(d / (s.ascentWeights === 0 ? 32 : 16)));
-        this.say(SHIP, `Otter is off the bottom. About ${mins} minutes to the surface at this rate.`);
+        this.say(SHIP, ctx.auto ? `Otter is off the bottom, with ${metres(d)} metres to climb.` : `Otter is off the bottom. About ${mins} minutes to the surface at this rate.`);
       }
       if (d < 38 && s.mbtTarget !== 1 && !this.flags.blowCall) { this.flags.blowCall = 1; this.say(SHIP, 'Forty metres. You can blow the tanks now.'); }
       if (d < 1.6) {
@@ -230,14 +301,17 @@ export class Mission {
 
     // one prompt at a time, for whatever matters most right now
     if (this.phase === 'surface') hud.setHint('V', 'vent the ballast tanks and dive');
-    else if (this.phase === 'descent' && s.altitude < 75 && s.descentWeights > 0) hud.setHint('G', s.descentWeights === 2 ? 'drop a descent weight (press twice for both)' : 'drop the second descent weight');
+    else if (this.phase === 'descent' && s.altitude < CLOCK.call && s.descentWeights > 0) hud.setHint('G', s.descentWeights === 2 ? 'drop a descent weight (press twice for both)' : 'drop the second descent weight');
     else if (this.phase === 'descent' && s.descentWeights === 0 && s.altitude > 12) hud.setHint('F', 'drive down to the seabed, then H to hold your depth');
     else if (this.phase === 'descent' && s.lights === 0 && d > 110) hud.setHint('L', 'switch on the lamps');
     else if (this.phase === 'ascent' && s.hover && d > 2) hud.setHint('H', 'let go of depth hold to carry on up');
     else if (this.phase === 'ascent' && s.ascentWeights === 1 && this.workDone() && d > 60 && !s.hover) hud.setHint('G', 'drop the second ascent weight to come up twice as fast');
-    else if ((this.phase === 'descent' || this.phase === 'ascent') && ctx.warp === 1 && this.maxWarp() > 1 && s.t > 14) hud.setHint('T', 'run the clock faster');
+    else if ((this.phase === 'descent' || this.phase === 'ascent') && ctx.auto && ctx.warp > 1) hud.setHint('T', `the clock is running ${ctx.warp} times fast: T or any flight key for the real pace`);
+    else if ((this.phase === 'descent' || this.phase === 'ascent') && !ctx.auto && ctx.warp === 1 && this.maxWarp() > 1 && s.t > 14) hud.setHint('T', 'run the clock faster');
+    // (the weights go this near the seabed that the dive is "at the bottom" as they do, with the last metres still to fly)
+    else if (this.phase === 'bottom' && !this.flags.low && s.descentWeights === 0) hud.setHint('F', 'drive down to the seabed, then H to hold your depth');
     else if (this.phase === 'bottom' && this.workDone() && s.ascentWeights === 2) hud.setHint('G', 'drop an ascent weight and head for the surface');
-    else if (this.phase === 'bottom' && !this.flags.flown && s.t < 40) hud.setHint('W A S D', 'to fly, R and F for up and down, drag to look around');
+    else if (this.phase === 'bottom' && !this.flags.flown && this.downT < 40) hud.setHint('W A S D', 'to fly, R and F for up and down, drag to look around');
     else if (this.phase === 'ascent' && d < 38 && s.mbtTarget !== 1) hud.setHint('B', 'blow the ballast tanks');
     else hud.setHint(null);
     if (Math.hypot(s.vx, s.vz) > 0.25) this.flags.flown = 1;

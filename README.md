@@ -2,8 +2,11 @@
 
 Pilot a three-person research submersible into Monterey Canyon, off the coast of California.
 
-**Play it:** https://lucasmasen.github.io/marine-snow/ (needs WebGL 2). On a phone it opens straight into
-the quick dive, played with one thumb. On a computer it opens on the chart, with both dives.
+**Play it:** https://lucasmasen.github.io/marine-snow/ (needs WebGL 2). It opens straight into
+the quick dive, on a phone and on a computer: one thumb, or a mouse and the space bar, and the seabed in under a
+minute. The chart, with all four dives and the full dive flown from a keyboard, is behind "Leave for the chart" on
+the pause sheet and "The chart" on the card at the end of a dive (on a computer that one says "Chart and full
+dive"), or add `?chart` to the address.
 
 You launch from a chart of the bay, vent your ballast tanks, and sink through the sunlight, twilight and
 midnight zones to one of four places: a stretch of canyon wall, and three spots scientists have
@@ -15,14 +18,16 @@ There are no enemies and no timer. The point is to be there.
 
 ## Two ways to dive
 
-**The quick dive** is about two minutes and needs one thumb. It goes under by itself, into a ball of anchovies:
+**The quick dive** is about a minute and needs one thumb. It goes under by itself, into a ball of anchovies:
 drag a thumb across the glass and the fish make way along the line you are looking down. Sea lions, dolphins or a
 shark come through them, and then a humpback whale comes up from underneath with its mouth open. Tap it for its
 picture, or hold to stay beside it. (Once that whale is in your logbook the dive opens this way seven times in
 ten; add `?frenzy=0` to the address and it never does.) The sub stops at the first animal;
 tap and the camera takes its picture, which goes into your logbook. At some of the stops the flash brings something:
 a whale, a seal, a shark or dolphins swim round behind the animal, and a tap on one is its picture too. Swipe up and
-the sub falls to the next one.
+the sub falls to the next one. Swipe again while it is falling and the rest of that fall goes half as fast again,
+straight through the next stop (not the fall in the dark, the one with the sperm whale or the last one onto the seabed, which keep
+their own time).
 Things go past on the way down, shoals, squid, whales: tap one as it goes and you have its picture too. When it is a
 giant, hold your thumb down: for two seconds the sub falls beside it instead of past it, and lifting your thumb
 takes the picture. (If your device is set to reduce motion, it waits at the surface for a swipe or a tap instead.)
@@ -39,8 +44,15 @@ costs a graphics chip no more than a laptop does (a 1440p window used to be draw
 `?pixels=4` to the address for up to four million.
 
 **The full dive** is the whole descent, flown from a keyboard: ballast, trim, weights, sonar, lamps. At
-the real pace it takes from about 12 minutes (the canyon wall) to about 85 (the whale fall), or a couple
-with the clock run fast.
+the sub's real pace the way down takes from about 11 minutes (the canyon wall) to about 70 (the whale fall), with
+nothing to do in most of it. So the clock runs fast by itself through the open water, 16 times on the wall dive
+and 64 on the others, and drops back to the real pace 25 metres above the seabed: about a minute and a half to
+two from venting the tanks to holding over the mud. The way up is run fast the same way once an ascent
+weight has been dropped: one to three minutes to the last 45 metres, which are at the real pace. Any flight key
+gives you the real pace while it is down and for two seconds after, a photograph gives you six and the weights key
+four. `T` gives the real pace back for good; after that it runs the clock at 4, 16 or 64 times, and the dive leaves
+the clock to you. (If your device is set to reduce motion, the clock is yours from the
+start, as it used to be for everyone.)
 
 Both are the same water and the same seabed, and an animal met on both is met at the same depths. Twenty of
 the twenty-six kinds that go past the window are on the quick dive only.
@@ -62,7 +74,7 @@ the twenty-six kinds that go past the window are on the quick dive only.
 | `P` or click | photograph what is in the brackets |
 | `N`, `O` | sonar range, sonar on and off |
 | `C` | outside camera |
-| `T` | run the clock faster (open water only) |
+| `T` | change how fast the clock runs: 1, 4, 16 or 64 times (open water only) |
 | `M`, `Esc` | sound, pause |
 
 Drag the mouse to look around.
@@ -112,20 +124,26 @@ Drag the mouse to look around.
   more often than they would on a real dive.
 - The water-column strip on the left shows sunlight on a compressed (logarithmic) scale so it can be
   read. Real sunlight is gone much sooner than the strip suggests.
-- The clock can be run faster. A real descent to the whale takes about an hour and a half.
-- The quick dive carries the sub down in falls of two and a half to five seconds (six for the one in the ball of fish), most of them
-  hundreds of metres at a time, and puts
+- The clock runs fast through the open water unless you set it yourself. A real descent to the whale takes well
+  over an hour, and a real pilot sits through all of it.
+- The ship asks for the descent weights 15 metres above the seabed, so that the slow last stretch is short. A real
+  pilot drops them higher up.
+- The quick dive carries the sub down in falls of about two to four seconds (four and a half for the one in the
+  ball of fish), most of them hundreds of metres at a time, and puts
   each animal in front of the window. No sub moves like that and no dive is that lucky. The depths the
   animals are met at are depths they really keep to.
+- Each of those falls but the last, onto the seabed, is played 1.3 times as fast as it was laid out, the sub and
+  everything swimming past it together, and twice as fast when you swipe again. Nothing in the sea speeds up because you are in a hurry.
 - What goes past in those falls is real and is sent past only between the depths printed for it, but it is brought
   close, slowed to a speed the eye can follow, and far more often than the sea would. Giants most of all: a real
   sub can go years without meeting one. The northern anchovy, the blue whale and the humpback whale are kept above
   200 m; that line is the game's choice. So is the whale's steep climb past the window, and the roll its wake gives the sub; the speed
-  it climbs at is the one NOAA gives for a blue whale travelling.
+  it is laid out to climb at is the one NOAA gives for a blue whale travelling, and it is then played 1.3 times as
+  fast with the rest of the fall.
 - The ball of fish the quick dive opens in is staged. Humpback whales do lunge through schools of anchovies off
   California, Monterey Bay included, and the fish do react too late (the Cade paper below). That it comes from
   straight below, rolled on its side, is the game's choice. But a real school would
-  not keep level with a sinking sub, as this one does for three or four seconds, and would not sit a few metres from its
+  not keep level with a sinking sub, as this one does for about three seconds, and would not sit a few metres from its
   window. Fish do not part for a thumb. The hunters and the whale come on cue, the whale five or six metres off.
   A real humpback opens its jaws only at the last moment, which is why it catches fish at all; this one is drawn
   with its mouth open all the way up, because the model cannot move its jaw. It takes about a fifth of the school;
@@ -151,8 +169,9 @@ Drag the mouse to look around.
   for the eye. In the dives this is drawn from, most of the light was glowing clouds let go by animals nobody could name.
 - The sperm whale that comes clicking out of the dark is staged. Sperm whales are heard off Monterey in every month
   and seldom seen, and no record was found of one coming up to a crewed sub. It comes faster than a sperm whale
-  cruises (about 1.5 m/s), its clicks come every half second, the quick end of what is measured (half a second to
-  two) and the pace of a smaller whale; a big male's are nearly a second apart or more. The sparks along its skin
+  cruises (about 1.5 m/s), its clicks are laid out half a second apart, the quick end of what is measured (half a
+  second to two) and the pace of a smaller whale, and are then played 1.3 times as fast with the rest of the fall,
+  about 0.4 seconds apart, quicker than anything measured; a big male's are nearly a second apart or more. The sparks along its skin
   are drawn for the eye: small life does flash where the water is stirred, but no source here describes it on a
   whale at this depth. The clicks are what a microphone on the hull would pick up. Lights worn by tagged whales had
   no clear effect on how they dive; what they make of a sub's lamps or a camera's flash is not known.

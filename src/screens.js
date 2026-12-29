@@ -9,7 +9,7 @@ const KEYS = [
   ['W S', 'forward and back'], ['A D', 'turn'], ['Q E', 'slide sideways'], ['R F', 'up and down (Space and Shift also work)'],
   ['H', 'hold this depth'], ['[ ]', 'pump the trim tank: lighter, heavier'], ['V', 'vent the ballast tanks to dive'], ['B', 'blow the tanks (above 40 m only)'],
   ['G', 'drop a weight'], ['L', 'lamps: off, floods, floods and spot'], ['P', 'photograph what is in the brackets'], ['N', 'sonar range'], ['O', 'sonar on and off'],
-  ['C', 'outside camera'], ['T', 'run the clock faster'], ['M', 'sound on and off'], ['Esc', 'pause'],
+  ['C', 'outside camera'], ['T', 'change how fast the clock runs'], ['M', 'sound on and off'], ['Esc', 'pause'],
 ];
 
 // the quick dive: one thumb, or a couple of keys

@@ -206,7 +206,9 @@ test('a quick dive, start to seabed: each swipe is one fall to the next meeting,
     assert.equal(run.mode, 'hold'); assert.equal(run.i, i);
     near(depthOf(sub), run.stops[i].depth, 0.01, `stop ${i}:`);
     near(sub.vy, 0, 0.2, 'at rest:');
-    assert.ok(n / 30 >= DROP.fallMin - 0.05 && n / 30 <= DROP.fallMax + 0.1, `a fall of ${n / 30} s`);
+    // (played DROP.pace times as fast as it is planned: the plan's seconds are not the player's)
+    const pace = run.stops[i].kind === 'floor' ? 1 : DROP.pace;      // (the landing keeps the pace it was planned at)
+    assert.ok(n / 30 >= DROP.fallMin / pace - 0.05 && n / 30 <= DROP.fallMax / pace + 0.15, `a fall of ${n / 30} s`);
     assert.ok(peak > 1, 'and it did fall');
     const st = run.stops[i];
     if (st.kind === 'swim' || st.kind === 'glow') {

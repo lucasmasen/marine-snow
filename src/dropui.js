@@ -256,7 +256,7 @@ export class DropUi {
   }
   words(hint) {
     if (!hint || !this.mouse) return hint || '';
-    return hint.replace('swipe up', 'press space').replace('tap the dark', 'click the dark').replace('tap', 'click').replace('sweep the fish aside', 'drag across the fish');
+    return hint.replace('swipe up', 'press space').replace('swipe again', 'press space again').replace('tap the dark', 'click the dark').replace('tap', 'click').replace('sweep the fish aside', 'drag across the fish');
   }
 
   leave() { this.cap.classList.remove('in'); this.cardEl.classList.add('gone'); this.cardT = 0; }
@@ -319,7 +319,7 @@ export class DropUi {
         strip.append(f);
       }
       sheet.append(strip);
-    } else sheet.append(el('p', 'q-none', 'No photographs this time. Tap an animal, at a stop or as it goes past, and the camera takes it.'));
+    } else sheet.append(el('p', 'q-none', `No photographs this time. ${this.mouse ? 'Click' : 'Tap'} an animal, at a stop or as it goes past, and the camera takes it.`));
     const bar = el('div', 'q-book');
     const fill = el('i'); fill.style.width = `${Math.round((sum.logged / sum.of) * 100)}%`;
     bar.append(fill);
@@ -344,7 +344,7 @@ export class DropUi {
     else go.append(el('span', '', 'This dive again'), el('small', '', `${num(sum.site.targetDepth)} m`));
     go.addEventListener('click', sum.reached ? toNext : toSame);
     const row = el('div', 'q-row');
-    const again = el('button', 'q-quiet', sum.reached ? 'This dive again' : onward), chart = el('button', 'q-quiet', 'The chart');
+    const again = el('button', 'q-quiet', sum.reached ? 'This dive again' : onward), chart = el('button', 'q-quiet', this.mouse ? 'Chart and full dive' : 'The chart');      // (where there are keys to fly it with, the chart is also the way to the full dive, and says so)
     again.type = chart.type = 'button';
     again.addEventListener('click', sum.reached ? toSame : toNext);
     chart.addEventListener('click', () => this.on.chart && this.on.chart());

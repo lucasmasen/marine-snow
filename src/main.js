@@ -19,7 +19,7 @@ import { SURFACE_VERT, SURFACE_FRAG } from './shaders.js';
 import { Life, BED_IN_SIGHT } from './life.js';
 import { Targets } from './targets.js';
 import { Hud } from './hud.js';
-import { Mission, loadLogbook } from './mission.js';
+import { Mission, loadLogbook, Clock, CLOCK } from './mission.js';
 import { Chart } from './chart.js';
 import { Screens } from './screens.js';
 import { Audio } from './audio.js';
@@ -185,11 +185,15 @@ async function boot() {
   G.terrainMat = terrainMaterial(G.textures);
   requestAnimationFrame(frame);
   const id = params.get('site'), q = params.get('quick');
-  // A phone opens straight into the water: the quick dive is the one a thumb can fly. ?quick=<site> asks
-  // for it anywhere, ?chart for the chart. (&auto=0 has a quick dive wait at the surface to be swiped, as it
-  // does for a player who has asked for less motion: the automated checks use it. &seed=<number> deals the
-  // same animals at the same depths every time, so that two versions can be photographed side by side.)
-  if (!id && (q !== null ? q !== '0' : coarse && !params.has('chart'))) {
+  // The page opens straight into the water, on a phone and on a computer alike: the quick dive is on the seabed in
+  // under a minute, and whoever has just arrived is shown an animal before a chart and a choice. (Till now only a
+  // phone did. A computer opened on the chart, and a visitor who took "Dive from the surface" there was eleven
+  // minutes above the shallowest seabed and eighty above the deepest.) ?chart asks for the chart, and the pause
+  // sheet and the card at the end of a dive both lead to it. ?quick=<site> asks for one dive. (&auto=0 has a quick
+  // dive wait at the surface to be swiped, as it does for a player who has asked for less motion: the automated
+  // checks use it. &seed=<number> deals the same animals at the same depths every time, so that two versions can be
+  // photographed side by side.)
+  if (!id && (q !== null ? q !== '0' : !params.has('chart'))) {
     // It does not wait for the chart's survey (see canyon): that is sent for a second and a half after the dive has begun.
     await startDive(quickSite(q), { quick: true });
     setTimeout(() => canyon().catch((err) => console.warn(err)), CHART_AFTER);
@@ -329,9 +333,7 @@ async function startDive(site, opts = {}) {
   } else {
     // Ballasted before launch for this dive: with the descent weights gone at the bottom, the sub
     // should be a few kilograms heavy, so it settles instead of floating back up.
-    const probe = { ...s, y: -site.targetDepth, descentWeights: 0, mbt: 0 };
-    for (let i = 0; i < 40; i++) probe.vb = Math.min(phys.SUB.vbCapacity, Math.max(0, probe.vb + phys.netBuoyancyKg(probe)));
-    s.vb = Math.min(phys.SUB.vbCapacity, probe.vb + 26);
+    phys.ballastFor(s, site.targetDepth);
     s.lights = 0;
   }
   if (!G.model) G.model = buildSub({ lean: coarse });          // the same sub every dive: built once, so nothing piles up in memory
@@ -343,7 +345,7 @@ async function startDive(site, opts = {}) {
   G.ship.follow(s.x, phys.depthOf(s), s.z);
   G.terrain.prime(s.x, s.z);
   G.weightT = null;
-  G.warp = 1; G.paused = false; G.view = 'pilot'; G.lookYaw = 0; G.lookPitch = opts.atBottom ? -0.2 : 0; G.endT = 0; G.shot = false;
+  G.warp = 1; G.clock = new Clock(!calm); G.paused = false; G.view = 'pilot'; G.lookYaw = 0; G.lookPitch = opts.atBottom ? -0.2 : 0; G.endT = 0; G.shot = false;
   hud.setSite(site, -G.seabed.height(0, 0));
   // on the quick dive the ship's radio and the task list are not on the glass, so their sounds are left out too
   G.mission = new Mission({ site, hud, sub: s, targets: G.targets, life: G.life, seabed: G.seabed, atBottom: !!opts.atBottom, book, audio: quick ? null : audio });
@@ -763,7 +765,11 @@ function tick(dt) {
     current(phys.depthOf(s), _cur);
     G.flow.x += _cur[0] * dt; G.flow.z += _cur[1] * dt;
   } else if (!G.paused) {
-    G.warp = Math.min(G.warp, G.mission.maxWarp());
+    // the dive runs its own clock fast through open water, and gives the real pace back to a hand on the keys (mission.js Clock)
+    const was = G.warp;
+    G.warp = G.clock.tick(dt, G.mission, !!(input.fwd || input.side || input.vert || input.yaw || input.pump));
+    if (G.clock.auto && G.warp > 1 && was === 1 && !G.clock.told) { G.clock.told = true; hud.say(null, `The clock is running ${G.warp} times fast through the open water. T or any flight key gives you the real pace.`); }
+    renderer.adaptRate = G.warp > 4 ? 3 : 1;      // and the eye is hurried with it: at 64 times the light falls faster than an eye at its own pace can follow
     const steps = G.warp;
     const air = s.mbt;
     for (let i = 0; i < steps; i++) {
@@ -917,7 +923,7 @@ function tick(dt) {
   // (a touch that takes no picture still sets the flash off at what is out there)
   if (G.quick && G.quick.wink) { const h = G.quick.wink; G.quick.wink = null; if (!G.glimpse && flashDue(flashes, performance.now(), true)) { G.glimpse = { t: 0, f: h.f, along: h.along }; audio.shutter(); } }
   if (!G.paused) {
-    const ctx = { camera, lampLevel: G.model._level, warp: G.warp, view: G.view };
+    const ctx = { camera, lampLevel: G.model._level, warp: G.warp, auto: G.clock.auto, view: G.view };
     if (G.shot) {
       G.shot = false;
       const q = G.quick;
@@ -967,7 +973,6 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-const WARPS = [1, 4, 16, 64];
 // One key press. Also what the automated checks call.
 function press(code) {
   const s = G.sub;
@@ -993,18 +998,20 @@ function press(code) {
   else if (code === 'KeyV') phys.ventBallast(s);
   else if (code === 'KeyB') phys.blowBallast(s);
   else if (code === 'KeyG') {
-    // one press too many while dropping the descent weights must not start the ascent
+    // one press too many while dropping the descent weights must not start the ascent. (Three seconds of the
+    // dive's, which are three of the pilot's own: a hand on the weights is a hand on the sub, so the clock is held
+    // at the real pace for longer than that from each press. Run fast, three of the dive's seconds are no time at all.)
     if (s.descentWeights > 0) { phys.dropDescentWeight(s); G.weightT = s.t; }
     else if (s.t - (G.weightT ?? -99) > 3) phys.dropAscentWeight(s);
+    G.clock.hold(CLOCK.weights);
   }
   else if (code === 'KeyN') { hud.sonar.cycleRange(); audio.switch(); }
   else if (code === 'KeyO') { s.sonarOn = !s.sonarOn; audio.switch(); }
-  else if (code === 'KeyP') G.shot = true;
+  else if (code === 'KeyP') { G.shot = true; G.clock.shot(); }
   else if (code === 'KeyM') { settings.muted = !settings.muted; audio.setMuted(settings.muted); }
   else if (code === 'KeyT') {
-    const max = G.mission.maxWarp(), i = WARPS.indexOf(G.warp);
-    G.warp = max === 1 ? 1 : WARPS[(i + 1) % WARPS.length];
-    if (max === 1) hud.say(null, 'The clock only runs fast in open water, well clear of the bottom and the surface.');
+    // (the clock's speed itself is set at the next tick: Clock.tick)
+    if (!G.clock.key(G.mission)) hud.say(null, 'The clock only runs fast in open water, clear of the bottom and the surface.');
   }
 }
 G.press = press;
@@ -1089,7 +1096,7 @@ canvas.addEventListener('pointerup', (e) => {
       // (held for a giant, and let go before the sub was beside it: its picture as it is)
       else if (!quick) { const hit = missed && rush && rush.great ? rush.face(rush.great, camera, behindGear) : null; if (hit && G.quick.catch(hit)) G.shot = true; }
       else if (still) { quickUi.ring(e.clientX, e.clientY); if (drag.on && G.quick.mode === 'fall' ? G.quick.catch(drag.on) : G.quick.tap((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2)) G.shot = true; } }
-    else if (drag.moved < 5) G.shot = true;
+    else if (drag.moved < 5) { G.shot = true; G.clock.shot(); }
   }
   drag = null;
 });

@@ -74,17 +74,20 @@ export class Chart {
     b.append(el('div', 'where', `${metres(s.targetDepth)} m, ${s.region}`));
     b.append(el('p', '', s.brief));
     const go = el('div', 'go');
-    const mins = Math.round(s.targetDepth / 34);
+    const mins = Math.round(s.targetDepth / 40);
     if (this.onQuick) {
       const fast = el('button', 'btn', 'Quick dive');
       fast.type = 'button';
-      fast.append(el('small', '', 'About two minutes. Swipe to fall from animal to animal, tap to photograph them.'));
+      fast.append(el('small', '', 'About a minute. Fall from animal to animal and photograph them.'));
       fast.addEventListener('click', () => this.onQuick(s));
       go.append(fast);
     }
     const full = el('button', 'btn quiet keys-only', 'Dive from the surface');
     full.type = 'button';
-    full.append(el('small', '', `The whole descent: about ${mins} minutes, or a couple with the clock run fast.`));
+    // (a player who has asked for less motion runs the clock by hand: main.js startDive)
+    const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    full.append(el('small', '', calm ? `The whole dive, flown from the keyboard: about ${mins} minutes to the seabed, or a couple with the clock run fast (T).`
+      : `The whole dive, flown from the keyboard. The clock runs fast through the open water: about two minutes to the seabed, not ${mins}.`));
     full.addEventListener('click', () => this.onDive(s, false));
     const quick = el('button', 'btn quiet keys-only', 'Start near the bottom');
     quick.type = 'button';

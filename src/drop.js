@@ -47,7 +47,16 @@ export const DROP = {
   hover: 1.8,            // m: skids above the mud once the sub is down
   back: 4,               // m: how far short of the target's edge the sub comes down
   fallMin: 2.2, fallMax: 3.6,      // s: the shortest and the longest fall: long enough for what passes in it to be met and touched
+  // Every fall is planned by those lengths, and what passes in it is planned with them (rush.js): cut a length short
+  // and its second shoal no longer has room to come. So a fall is not made shorter to make the dive faster. It is
+  // played faster: pace times as fast as planned, the sub, the snow and everything swimming past together, so that
+  // all of it still comes and all of it comes sooner. hurry: and this many times as fast from a second swipe in the
+  // same fall to its end: whoever swipes in a fall wants to be down there. (1 for a player who has asked for less
+  // motion. No more than about 1.45 for pace: the hunter's clicks are half a second of the fall apart, and each is a
+  // word on the glass.)
+  pace: 1.3, hurry: 2,
   snow: 7,               // m/s: the fastest the snow is seen to pass the window, however fast the fall
+  streak: 1.6,           // the longest the fall draws the snow out (1: as long as at the planned pace)
   near: 24,              // m: an animal is put in the water when the sub is this close to its depth
   closeStops: 3,         // the most things the sub noses up to on the seabed
   reach: 26,             // m: how far from where it came down it will go for one
@@ -267,7 +276,7 @@ export class Drop {
     this.brings = null;
     // (with nothing down there to see by its own light, the lamps go out only near the end of the fall)
     this.falls.forEach((f, k) => { if (f.dark && !this.passing[k].some((e) => e.as || PASSERS[e.id].spin)) f.darkAt = DROP.lampsOut; });
-    this.i = -1; this.mode = 'hold'; this.move = null; this.queued = false;
+    this.i = -1; this.mode = 'hold'; this.move = null; this.queued = false; this.hurried = false;      // (hurried: a fall of this dive has been hurried by a second swipe)
     this.going = new Set();      // the kinds photographed as they went past in a fall
     this.hero = null; this.look = { yaw: 0, pitch: 0 };
     // which eyes the picture is seen through: the pilot's, or on the seabed the still camera's own, out on
@@ -291,11 +300,17 @@ export class Drop {
   // the fall a self-starting dive opens with: a swipe then was made before there was anything to swipe past (it is
   // what a thumb does to any page that has just opened), and kept, it carried the sub straight by the first animal.
   next() {
-    const held = !!this.thumb; this.leave(); if (held) this.press();
+    const held = !!this.thumb, stayed = this.leave(); if (held) this.press();      // (stayed: it was beside a giant, and letting go of it has made the sound of the fall going on)
     if (this.ended) return false;
     if (this.move && this.move.home) { if (this.move.t > DROP.homeAfter) this.finish(); return false; }
     // (in the ball of fish a thumb pushed up the glass is sweeping them aside, not hurrying on)
-    if (this.mode !== 'hold') { if (!(this.move && (this.move.opening || this.move.frenzy))) this.queued = true; return false; }
+    if (this.mode !== 'hold') {
+      if (this.move && (this.move.opening || this.move.frenzy)) return false;
+      // (and from here the fall is hurried, where it can be: see pace. The rush of water is cut to the time that is left)
+      const was = this.pace; this.queued = true;
+      if (this.pace > was) { this.hurried = true; if (this.audio && !stayed) this.audio.rush(Math.max(0.5, (this.move.T - this.move.t) / DROP.hurry), 0.7); this.shake(6); }
+      return false;
+    }
     if (this.i >= this.stops.length - 1) { if (!this.rise()) this.finish(); return true; }
     const s = this.sub, to = this.stops[this.i + 1]; this.brings = null;
     if (this.i < 0) phys.ventBallast(s);
@@ -324,7 +339,8 @@ export class Drop {
       const f = this.falls[this.i + 1]; this.kept.clear();
       m.T = f ? f.T : fallTime(m.y1 - m.y0); m.whale = !!f && f.whale; m.hunt = !!f && !!f.hunt; m.frenzy = !!f && !!f.frenzy;
       this.mode = 'fall';
-      if (this.audio) this.audio.rush(m.T, m.hunt ? 0.35 : 1);
+      if (this.slow > DROP.pace) this.slow = DROP.pace;      // (a fall that was hurried does not hand its hurry to the next)
+      if (this.audio) this.audio.rush(m.T / this.pace, m.hunt ? 0.35 : 1);
       if (this.rush) { const f = this.falls[this.i + 1] || {}; m.dark = !!f.dark; m.darkAt = f.darkAt || 0; this.rush.begin(this.passing[this.i + 1] || [], m.T, s.yaw, this.camera.position, s.y, m.dark); }
     }
     this.idle = 0;
@@ -451,7 +467,7 @@ export class Drop {
   leave(picture = false) {
     const b = this.beside; this.thumb = null; if (!b) return false;
     this.beside = null;
-    if (this.audio && this.move) this.audio.rush(Math.max(0.6, this.move.T - this.move.t), 0.7);
+    if (this.audio && this.move) this.audio.rush(Math.max(0.6, (this.move.T - this.move.t) / this.pace), 0.7);
     const hit = picture && b.f.on ? this.rush.face(b.f, this.camera, this.hidden) : null;
     if (hit && this.catch(hit, true)) this.fire = true;
     return true;
@@ -467,8 +483,19 @@ export class Drop {
       // too late to stay with it: the thumb that is down for it takes its picture there and then, while there is one to take
       else if (!f && this.rush.great && !this.rush.coming(this.camera) && !this.kept.has(this.rush.great)) { const hit = this.rush.face(this.rush.great, this.camera, this.hidden); if (hit) { this.kept.add(hit.f); if (!this.taken.has(hit.id) && this.catch(hit)) this.fire = true; } }
     }
-    this.slow += ((this.beside ? DROP.stay : 1) - this.slow) * Math.min(1, dt * (this.beside ? 9 : 5));
-    if (!this.beside && this.slow > 0.995) this.slow = 1;
+    const want = this.beside ? DROP.stay : this.pace;
+    this.slow += (want - this.slow) * Math.min(1, dt * (this.beside ? 9 : 5));
+    if (!this.beside && Math.abs(this.slow - want) < 0.005) this.slow = want;
+  }
+  // How fast the fall is being played, against how it was planned (DROP.pace). Not the ride home, which is something
+  // come to look at the sub and no fall; and not the last fall, onto the seabed: the sub is seen from outside for the
+  // end of it, a second and a quarter as planned, and what lives on the seabed is first within reach in that time.
+  // Hurried, not the falls an animal's own light or its clicks keep time in: at twice the pace the clicks came four
+  // to the second, and a light had a fifth of a second to come up in.
+  get pace() {
+    const m = this.move;
+    if (this.calm || this.mode !== 'fall' || !m || m.home || m.to.kind === 'floor') return 1;
+    return this.queued && !m.dark && !m.hunt ? DROP.hurry : DROP.pace;
   }
   get left() { return this.beside ? 1 - this.beside.t / DROP.stayFor : 0; }      // the share of that time still to come
   // held, and the giant is not beside the sub yet
@@ -514,7 +541,9 @@ export class Drop {
     if (this.rush && this.rush.ball && this.mode === 'fall' && !this.swept && this.rush.ball.t > 0.9) return 'sweep the fish aside';
     if (this.stalked) return this.rush.heard && this.rush.heard.n > 2 && !this.taken.has('sperm') ? 'tap the dark' : '';
     if (this.rush && this.mode === 'fall' && this.move && this.night) return this.rush.lights && !this.sung ? 'tap the lights' : '';
-    if (!this.rush || this.mode !== 'fall' || this.i > 2 || !this.rush.call || this.blind || (this.move && this.move.frenzy) || Object.keys(PASSERS).some((id) => SPECIES[id].passes && this.book.species[id])) return '';
+    // (and for one who has dived before, once a dive, in the fall after the second stop: a swipe in a fall hurries it)
+    const m = this.move, hurry = !this.teach && !this.hurried && !this.queued && this.i === 1 && this.mode === 'fall' && !!m && m.t > 0.5 && this.pace === DROP.pace && !m.dark && !m.hunt && !m.whale ? 'swipe again to hurry on' : '';
+    if (!this.rush || this.mode !== 'fall' || this.i > 2 || !this.rush.call || this.blind || (this.move && this.move.frenzy) || Object.keys(PASSERS).some((id) => SPECIES[id].passes && this.book.species[id])) return hurry;
     return this.rush.call === 'them' ? 'tap them as they pass' : `tap the ${this.rush.call}`;
   }
 
@@ -627,7 +656,7 @@ export class Drop {
     // the snow: seen to pass at a speed the eye can follow, drawn out into streaks by the fall
     const vy = s.vy, seen = DROP.snow * this.slow, fast = Math.abs(vy) > seen;
     this.drag = fast ? vy - Math.sign(vy) * seen : 0;
-    this.streak += ((this.calm ? 0 : clamp((Math.abs(vy) - 1.2) / 5, 0, 1) * this.slow) - this.streak) * Math.min(1, dt * 9);
+this.streak += ((this.calm ? 0 : Math.min(DROP.streak, clamp((Math.abs(vy) - 1.2) / 5, 0, 1) * this.slow)) - this.streak) * Math.min(1, dt * 9);
     // each zone is called as the sub falls into it
     const zone = zoneAt(d);
     this.zone = zone;
@@ -742,7 +771,9 @@ export class Drop {
   view(base) {
     this.base = base;
     if (this.mode === 'fall' && this.move && this.move.home) return base - FRAME.home;
-    if (this.mode === 'fall') return this.calm ? base : base + FRAME.rush - (1 - this.slow) * (FRAME.rush + DROP.stayLens);
+// (a fall played faster than planned opens the lens no further: rush.js is told where the window's sill is from
+    // this lens, FRAME.rush open, and through a wider one what comes up would be seen to appear inside the picture)
+    if (this.mode === 'fall') return this.calm ? base : base + FRAME.rush - (1 - Math.min(1, this.slow)) * (FRAME.rush + DROP.stayLens);
     const h = this.hero;
     // (a swing from one thing to the next opens the lens on the way. A cut keeps it closed: where it is while the
     // picture goes, with nothing looked at, and on the one come to after)

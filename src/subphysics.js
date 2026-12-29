@@ -46,6 +46,15 @@ export function hullVolume() {
 }
 const V0 = hullVolume();
 
+// Ballasted before launch for a dive to `depth` metres: with the descent weights gone at the bottom, the sub is left
+// `heavy` kilograms heavy there, so it settles instead of floating back up. (The page's own launch: main.js startDive.)
+export function ballastFor(s, depth, heavy = 26) {
+  const probe = { ...s, y: -depth, descentWeights: 0, mbt: 0 };
+  for (let i = 0; i < 40; i++) probe.vb = Math.min(SUB.vbCapacity, Math.max(0, probe.vb + netBuoyancyKg(probe)));
+  s.vb = Math.min(SUB.vbCapacity, probe.vb + heavy);
+  return s;
+}
+
 export function createSub(x = 0, z = 0, heading = 0) {
   return {
     x, y: -1.3, z, vx: 0, vy: 0, vz: 0,

@@ -699,7 +699,7 @@ test('a thumb held down beside a giant keeps the sub beside it, for a moment and
 
 test('a short tap is a tap, a swipe goes on, and nothing smaller than a giant can be held to', () => {
   const g = rig({ floor: 1285, seed: 4 }), { run } = g;
-  run.next(); run.press(); g.until(() => { assert.equal(run.beside, null, 'nothing huge in the first fall'); return run.mode === 'hold'; }); assert.equal(run.slow, 1);
+  run.next(); run.press(); g.until(() => { assert.equal(run.beside, null, 'nothing huge in the first fall'); return run.mode === 'hold'; }); assert.ok(run.slow >= 1 && run.slow <= DROP.pace, 'and the fall was never held back');
   assert.equal(run.lift(), false);
   run.next(); run.press(); for (let n = 0; n < 9; n++) g.tick(); assert.equal(run.lift(), false, 'a tap');
   run.press(); g.until(() => run.beside); run.next(); assert.equal(run.beside, null); assert.ok(run.queued && !run.fire); g.until(() => run.mode === 'hold' || !run.queued);
@@ -719,7 +719,7 @@ test('the prompt to hold comes while there is still time to, an early thumb is a
     // let go of before that: its picture as it is, wherever its face is clear of the basket
     const h = rush.face(run.beside.f, g.camera); assert.ok(h && h.along > 0);
     const l = rig({ floor: 1285, seed }); l.run.next(); l.until(() => l.run.mode === 'hold'); l.run.next(); l.until(() => l.run.move.t > l.run.move.T * 0.72); assert.equal(l.run.lure, ''); l.run.press();
-    let fired = 0; l.until(() => { assert.equal(l.run.beside, null); if (l.run.fire) { fired++; l.run.fire = false; l.run.shot(l.run.shoot({ camera: l.camera }), 'late', true); } return l.run.mode === 'hold'; }); assert.equal(l.run.slow, 1);
+    let fired = 0; l.until(() => { assert.equal(l.run.beside, null); if (l.run.fire) { fired++; l.run.fire = false; l.run.shot(l.run.shoot({ camera: l.camera }), 'late', true); } return l.run.mode === 'hold'; }); assert.ok(l.run.slow >= 1 && l.run.slow <= DROP.pace, 'and the fall was not held back for it');
     assert.equal(fired, 1, 'but its picture is taken, at once and once'); assert.equal(l.run.photos.at(-1).id, 'blue');
   }
 });
@@ -728,7 +728,7 @@ test('a thumb that swiped into the fall and stayed down is holding; one on a sma
   const g = rig({ floor: 1285, seed: 4 }), { run } = g;
   run.next(); g.until(() => run.mode === 'hold'); run.press(); run.next(); assert.ok(run.thumb); g.until(() => run.beside);
   const h = rig({ floor: 1285, seed: 4 }); h.run.next(); h.until(() => h.run.mode === 'hold'); h.run.next(); h.until(() => h.rush.alongside(h.camera)); h.run.press(true);
-  for (let n = 0; n < DROP.tap * 60 - 2; n++) { h.tick(); assert.equal(h.run.beside, null); assert.equal(h.run.slow, 1); }
+  for (let n = 0; n < DROP.tap * 60 - 2; n++) { h.tick(); assert.equal(h.run.beside, null); assert.equal(h.run.slow, DROP.pace, 'the fall goes on at its own pace'); }
   assert.equal(h.run.lift(), false, 'a tap still');
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   for (const name of new Set(main.match(/\b(DROP|FRAME)\b(?=\.)/g))) assert.match(main, new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from './drop\\.js'`), `${name} is imported`);
