@@ -35,6 +35,7 @@ export const RUSH = {
   glints: 110,            // sparks of plankton that its skin sets off in the dark
   click: 0.5,             // s: between two clicks of the sperm whale that is heard in the dark
   swell: 0.45,            // s: how long an animal's own light takes to come up. Slow, and one by one: a glow, never a strobe
+  big: 1.5,               // m: an animal this far across or more has its picture taken through the window (main.js), where the sub's own basket can be in front of it
   lunge: 0.36,            // how far through the fall the dive opens with the whale comes up under the fish
   // The ball of fish a dive can open in. r: how far out from its middle the fish turn (m); flat: how much lower it is than
   // wide; out: how far ahead of the window its middle is; eye: no fish comes nearer the lens than this; hole: how wide a
@@ -717,20 +718,20 @@ export class Rush {
     return best;
   }
   // What a picture of a giant is aimed at: as near its head as the window has.
-  face(f, camera) {
+  face(f, camera, hid = null) {
     const k = Object.values(this.kinds).find((q) => q.items.includes(f));
     for (const a of [this.eyeOf(f) / k.d.len, 0.36, 0.28, 0.2, 0.1, 0, -0.12, -0.36]) {
       this.at(f, _p, a * k.d.len); const d = _p.distanceTo(camera.position); _v.copy(_p).project(camera);
-      if (_v.z < 1 && Math.abs(_v.x) < 0.9 && _v.y > -0.45 && _v.y < 0.8) return { id: k.id, own: false, d, r: k.d.r, x: _p.x, y: _p.y, z: _p.z, f, along: a * k.d.len };
+      if (_v.z < 1 && Math.abs(_v.x) < 0.9 && _v.y > -0.45 && _v.y < 0.8 && !(hid && k.d.r >= RUSH.big && hid(_p))) return { id: k.id, own: false, d, r: k.d.r, x: _p.x, y: _p.y, z: _p.z, f, along: a * k.d.len };
     }
     return null;
   }
 
   // The one that is clicking in the dark, for the flash: aimed at its brow, and once that has gone by at its flank.
-  hunter(camera) {
+  hunter(camera, hid = null) {
     for (const k of Object.values(this.kinds)) for (const f of k.items) if (f.on && f.path && f.path.hunt) for (const l of [5.2, 4, 2.8, 1.4, 0, -1.5]) {
       this.at(f, _p, l); const dist = _p.distanceTo(camera.position); _v.copy(_p).project(camera);
-      if (_v.z < 1 && Math.abs(_v.x) < 1 && _v.y < 0.95 && _v.y > (l > 0 ? -0.3 : -0.95)) return { id: k.id, own: false, d: dist, r: k.d.r, x: _p.x, y: _p.y, z: _p.z, f, along: l };
+      if (_v.z < 1 && Math.abs(_v.x) < 1 && _v.y < 0.95 && _v.y > (l > 0 ? -0.3 : -0.95) && !(hid && k.d.r >= RUSH.big && hid(_p))) return { id: k.id, own: false, d: dist, r: k.d.r, x: _p.x, y: _p.y, z: _p.z, f, along: l };
     }
     return null;
   }
@@ -759,7 +760,10 @@ export class Rush {
   // A tap at (nx, ny), in the window's own -1..1: what passes there, as the camera wants it told, or null. want: ids
   // not caught yet on this dive, which are taken before one that has been.
   // own: the lamps are out, and only what makes its own light is there to be caught.
-  catchAt(nx, ny, camera, want = () => true, own = false) {
+  // hid(point): is the sub's own gear between the eye and this point? Asked of the big ones, whose pictures are
+  // taken through the window: one still behind the basket is not there to be caught yet. (A small one has the
+  // outside camera, which looks for the basket itself.)
+  catchAt(nx, ny, camera, want = () => true, own = false, hid = null) {
     let best = null, score = 1e9;
     for (const k of Object.values(this.kinds)) {
       if (!k.live || this.depth > k.d.band[1] + 25 || (own && !k.d.spin)) continue;      // (not one that is well out of its own water by the gauge)
@@ -768,11 +772,12 @@ export class Rush {
         if (!f.on || (d.spin && !(f.lit > 0.2))) continue;
         if (f.path && f.path.by && !this.litOf(k, f, nx, ny, camera)) continue;      // (one gone out of the light is no picture: what else is under the thumb?)
         // a long body is asked about all along it, not only at its middle
-        for (const a of d.rope ? ROPE : d.form === 'giant' ? [-0.4, -0.25, -0.1, 0.05, 0.2, 0.35] : d.form === 'escort' ? [-0.36, -0.18, 0, 0.18, 0.36] : [0]) {
+        for (const a of d.rope ? ROPE : d.form === 'giant' ? [-0.4, -0.25, -0.1, 0.05, 0.2, 0.35, 0.42] : d.form === 'escort' ? [-0.36, -0.18, 0, 0.18, 0.36] : [0]) {
           this.at(f, _p, a * d.len);
           const dist = _p.distanceTo(camera.position);
           _v.copy(_p).project(camera);
           if (_v.z > 1 || Math.abs(_v.x) > 1 || Math.abs(_v.y) > 1) continue;
+          if (hid && d.r >= RUSH.big && hid(_p)) continue;
           const wide = (d.form === 'giant' ? d.len * 0.08 : d.form === 'escort' ? d.len * 0.15 : d.rope ? 0.35 : d.len * 0.5) / (dist * t);
           const off = Math.hypot((_v.x - nx) * camera.aspect, _v.y - ny) - wide;
           if (off > (this.calm ? RUSH.calmReach : RUSH.reach)) continue;
@@ -784,12 +789,12 @@ export class Rush {
     // a giant is known by its head, or failing that by its tail: wherever it was tapped, that is what the picture is of
     if (best && PASSERS[best.id].form === 'giant') for (const a of [0.42, -0.36]) {
       const l = a * PASSERS[best.id].len; this.at(best.f, _p, l); const dist = _p.distanceTo(camera.position); _v.copy(_p).project(camera);
-      if (_v.z < 1 && Math.abs(_v.x) < 0.95 && _v.y < 0.95 && _v.y > -0.4) { best = { ...best, d: dist, x: _p.x, y: _p.y, z: _p.z, along: l }; break; }
+      if (_v.z < 1 && Math.abs(_v.x) < 0.95 && _v.y < 0.95 && _v.y > -0.4 && !(hid && hid(_p))) { best = { ...best, d: dist, x: _p.x, y: _p.y, z: _p.z, along: l }; break; }
     }
     // (and a rope by its two bells, while they are there to be seen)
     if (best && PASSERS[best.id].rope) { const l = PASSERS[best.id].len / 2 - 0.3; this.at(best.f, _p, l); const dist = _p.distanceTo(camera.position); _v.copy(_p).project(camera); if (_v.z < 1 && Math.abs(_v.x) < 0.9 && Math.abs(_v.y) < 0.85) best = { ...best, d: dist, x: _p.x, y: _p.y, z: _p.z, along: l }; }
     // (one that keeps pace with the sub swims steeply down: aimed at its middle, the picture would lose its head. And one with a lure is behind and below its light)
-    if (best && PASSERS[best.id].form === 'escort') { const l = (PASSERS[best.id].lure ? -0.1 : 0.2) * PASSERS[best.id].len; this.at(best.f, _p, l); best = { ...best, d: _p.distanceTo(camera.position), x: _p.x, y: _p.y, z: _p.z, along: l }; }
+    if (best && PASSERS[best.id].form === 'escort') { const l = (PASSERS[best.id].lure ? -0.1 : 0.2) * PASSERS[best.id].len; this.at(best.f, _p, l); if (!(hid && PASSERS[best.id].r >= RUSH.big && hid(_p))) best = { ...best, d: _p.distanceTo(camera.position), x: _p.x, y: _p.y, z: _p.z, along: l }; }
     if (best && best.f.path && best.f.path.by) best = { ...best, ...this.litOf(best.k, best.f, nx, ny, camera, best) };
     // one fish of a shoal is as good as the next to a thumb: the picture is of the one near it that shows best, close by
     // and against the light
@@ -799,6 +804,7 @@ export class Rush {
         if (!f.on) continue;
         this.at(f, _p); const dist = _p.distanceTo(camera.position); _v.copy(_p).project(camera);
         if (_v.z > 1 || Math.abs(_v.x) > 0.85 || Math.abs(_v.y) > 0.85 || dist < 1 || Math.hypot((_v.x - nx) * camera.aspect, _v.y - ny) > RUSH.reach * 4) continue;
+        if (hid && k.d.r >= RUSH.big && hid(_p)) continue;
         const s = dist - _v.y * 1.2 + (f === at ? -0.3 : 0);
         if (s < top) { top = s; best = { ...near, d: dist, x: _p.x, y: _p.y, z: _p.z, f }; }
       }

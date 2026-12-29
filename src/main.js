@@ -7,7 +7,7 @@ import { Terrain, terrainMaterial, setStains } from './terrain.js';
 import { createSnow } from './snow.js';
 import { createBubbles } from './bubbles.js';
 import { createSilt } from './silt.js';
-import { orbitElevation, flashFor, flashStop, flashFires, flashDue, inDaylight, stillSees, frameStart, HAZE, eyeLimit, litReach, printAim, peekTurn } from './camera.js';
+import { orbitElevation, flashFor, flashStop, flashFires, flashDue, inDaylight, stillSees, frameStart, frameClear, HAZE, eyeLimit, litReach, printAim, peekTurn } from './camera.js';
 import { buildSub } from './submodel.js';
 import { buildShip } from './ship.js';
 import { loadGrid, Seabed } from './bathy.js';
@@ -351,7 +351,7 @@ async function startDive(site, opts = {}) {
   if (rush) rush.dispose();
   rush = quick ? new Rush(scene, { calm, audio, post: postScene }) : null;
   parade = quick && paradeAt(site.id) ? new Parade(scene, paradeAt(site.id), { solid: env.heightAt, calm, audio, shake }) : null;
-  G.quick = quick ? new Drop({ silt, groundAt, rush, parade, site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0', frenzy: params.get('frenzy') !== '0', rand: params.has('seed') ? rng(Number(params.get('seed')) || 1) : undefined }) : null;
+  G.quick = quick ? new Drop({ silt, groundAt, rush, parade, site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0', frenzy: params.get('frenzy') !== '0', hidden: behindGear, rand: params.has('seed') ? rng(Number(params.get('seed')) || 1) : undefined }) : null;
   // the animals this dive starts among are built behind the veil, and their program compiled with the rest below:
   // on the quick dive every one it will stop at, so no fall waits on a shape being made; on the long dive the
   // first kind that lives where it begins
@@ -510,6 +510,36 @@ function flashDone(exposed, sv) {
 const _sp = new THREE.Vector3(), _sd = new THREE.Vector3(), _sf = new THREE.Vector3(), _sh = new THREE.Vector3();
 const _aim = [0, 0, 0, 0];
 const _sray = new THREE.Ray(), _sinv = new THREE.Matrix4();
+// Is the sub's own sample basket between the pilot's eye and this point, or is the point lower on the glass than
+// the basket's top and no further to either side than the basket is? (Under the basket there is only more of the
+// sub: its rim and hull.) The quick dive asks before a big animal is caught: its picture is taken through the
+// window, and would be of the basket.
+const _hray = new THREE.Ray(), _hinv = new THREE.Matrix4(), _hp = new THREE.Vector3(), _hq = new THREE.Vector3();
+function behindGear(p) {
+  if (G.view !== 'pilot') return false;
+  _hinv.copy(G.model.root.matrixWorld).invert();
+  _hray.origin.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_hinv);
+  _hp.copy(p).applyMatrix4(_hinv);
+  const far = _hp.distanceTo(_hray.origin);
+  _hray.direction.copy(_hp).sub(_hray.origin).normalize();
+  const at = _hray.intersectBox(G.model.basket, _hp);
+  if (at && at.distanceTo(_hray.origin) < far) return true;
+  _hq.copy(p).project(camera);
+  if (_hq.z > 1) return false;
+  return (0.5 - _hq.y * 0.5) > gearTop(1, 1, _hq.x * 0.5 + 0.5, _hq.x * 0.5 + 0.5);
+}
+// Where the top of that basket is on the glass (pixels down the window of height h), if any of it is between
+// x0 and x1 (pixels across a window w wide); Infinity if not.
+function gearTop(w, h, x0, x1) {
+  const b = G.model.basket, root = G.model.root.matrixWorld; let top = Infinity, lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < 8; i++) {
+    _hp.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(root).project(camera);
+    if (_hp.z > 1) continue;
+    const x = (_hp.x * 0.5 + 0.5) * w, y = (0.5 - _hp.y * 0.5) * h;
+    lo = Math.min(lo, x); hi = Math.max(hi, x); top = Math.min(top, y);
+  }
+  return hi >= x0 && lo <= x1 ? top : Infinity;
+}
 const flashes = [];      // when the last few went off
 // In the dark falls the flash shows the pilot what the camera saw: for a third of a second its light dies away on the
 // animal it went off at, once. hit: what was caught (rush.js); as much light on the glass as on the print, less a little.
@@ -583,7 +613,10 @@ function takeStill(hit, view, undo = null) {
     const ox = (_sd.x * 0.5 + 0.5) * w - vw / 2, oy = (0.5 - _sd.y * 0.5) * h - vh / 2;
     // the picture is the middle of this frame, pw of its w and ph of its h (camera.js says where the frame goes);
     // a large thing's frame is kept whole inside the window, as it always was
-    camera.setViewOffset(w, h, frameStart(ox + vw / 2, w, vw, small ? pw / w : 1), frameStart(oy + vh / 2, h, vh, small ? ph / h : 1), vw, vh);
+    // (a big animal low in the window: the picture is slid up off the sub's own basket, as far as keeps the animal in it)
+    const half = ((ph / h) * vh) / 2, wide2 = ((pw / w) * vw) / 2, cx = ox + vw / 2;
+    const cy = !small && G.quick && G.view === 'pilot' ? frameClear(oy + vh / 2, half, gearTop(w, h, cx - wide2, cx + wide2) - h * 0.02) : oy + vh / 2;
+    camera.setViewOffset(w, h, frameStart(cx, w, vw, small ? pw / w : 1), frameStart(cy, h, vh, small ? ph / h : 1), vw, vh);
     su.uPx.value = px * k;
     // Through the window a picture in the dark is by the lamps, or by the animal's own light. In daylight a
     // small thing has the flash: it is on the hull outside, and fires for either camera. (With the lamps off
@@ -1052,7 +1085,7 @@ canvas.addEventListener('pointerup', (e) => {
     if (G.quick) { const quick = performance.now() - drag.t0 < DROP.tap * 1000, missed = G.quick.canStay && !G.quick.kept.size, still = drag.on || (G.quick.down && G.quick.down.f) ? Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 44 : drag.moved < 14;      // (a thumb goes along with what it is following)
       if (G.quick.lift() || drag.swiped) { /* it was beside a giant, or on its way down */ }
       // (held for a giant, and let go before the sub was beside it: its picture as it is)
-      else if (!quick) { const hit = missed && rush && rush.great ? rush.face(rush.great, camera) : null; if (hit && G.quick.catch(hit)) G.shot = true; }
+      else if (!quick) { const hit = missed && rush && rush.great ? rush.face(rush.great, camera, behindGear) : null; if (hit && G.quick.catch(hit)) G.shot = true; }
       else if (still) { quickUi.ring(e.clientX, e.clientY); if (drag.on && G.quick.mode === 'fall' ? G.quick.catch(drag.on) : G.quick.tap((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2)) G.shot = true; } }
     else if (drag.moved < 5) G.shot = true;
   }

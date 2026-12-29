@@ -159,6 +159,18 @@ export function frameStart(at, full, crop, share = 1) {
   return Math.max(0 - over, Math.min(full - crop + over, start));
 }
 
+// A big animal's picture is taken through the window, and the sub's own sample basket is in the window's lower
+// part. Where the picture's middle goes, along the window's height (pixels, counted down), so the basket is
+// kept out of it: `at` is where the subject is, `half` half the picture's height, `top` where the top of the
+// basket is on the glass (Infinity when it is not under the picture). The picture is slid up until its lower
+// edge is at the basket's top, but never so far that the subject is more than `keep` of the way from the
+// picture's middle to its edge: the subject stays in its own photograph. A subject that is not above the
+// basket's top is left alone: sliding up from there would only bring more of the basket in.
+export const GEAR_KEEP = 0.8;
+export function frameClear(at, half, top, keep = GEAR_KEEP) {
+  return at >= top ? at : Math.min(at, Math.max(top - half, at - half * keep));
+}
+
 // After the flash the camera meters its own picture on the subject, and stops down for one that came out too
 // bright: a white anemone on pale mud, or a subject the lamps were already full on. `lum` is what the meter
 // read at the middle of the picture, before exposure. Gives what to divide the exposure by: 1 leaves it be,

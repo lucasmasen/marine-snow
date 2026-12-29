@@ -242,7 +242,8 @@ export class Drop {
   // auto: the first fall is not waited for. The dive opens on the surface and goes under by itself, so that the
   // first thing anyone is asked to do is touch an animal, not read how to start. (A page that opened on empty
   // water and a line of instructions had nothing alive on it until its visitor had worked out what to do.)
-  constructor({ site, sub, seabed, life, targets, mission, camera, audio, env, ui = null, book, rand = Math.random, silt = null, groundAt = null, shake = () => {}, onEnd = () => {}, still = new THREE.Vector3(0.7, -0.6, -2.2), calm = false, auto = false, rush = null, parade = null, frenzy = false }) {
+  constructor({ site, sub, seabed, life, targets, mission, camera, audio, env, ui = null, book, rand = Math.random, silt = null, groundAt = null, shake = () => {}, onEnd = () => {}, still = new THREE.Vector3(0.7, -0.6, -2.2), calm = false, auto = false, rush = null, parade = null, frenzy = false, hidden = null }) {
+    this.hidden = hidden;      // (point) => is the sub's own basket between the pilot's eye and it? The page knows the sub's shape; nothing is hidden without it
     this.parade = parade; this.caught = -9; this.crossed = null;      // what swims past on the seabed (parade.js), and which of them the camera is to take
     this.rush = rush; this.snapped = null;      // what goes past in the falls (rush.js), and what of it was caught
     this.calm = calm;      // the player has asked their device for less motion: no streaked snow, no widening of the view in a fall
@@ -422,8 +423,8 @@ export class Drop {
     this.down = this.parade && (this.wide || this.landing) && !this.ended ? { f: this.reach(nx, ny), t: this.t } : null;
     if (this.landing) return null;      // (seen from outside by now: what was going past the window is behind it)
     // (the hunter's fall: wherever the thumb comes down, there is nothing else out there)
-    if (this.rush && this.mode === 'fall' && this.move && this.move.hunt) return this.rush.hunter(this.camera);
-    return this.mode !== 'fall' || this.blind || !this.rush ? null : this.rush.catchAt(nx, ny, this.camera, (id) => !this.taken.has(id), this.night);
+    if (this.rush && this.mode === 'fall' && this.move && this.move.hunt) return this.rush.hunter(this.camera, this.hidden);
+    return this.mode !== 'fall' || this.blind || !this.rush ? null : this.rush.catchAt(nx, ny, this.camera, (id) => !this.taken.has(id), this.night, this.hidden);
   }
 
   // Is this the wide look at the seabed, before the sub noses up to anything?
@@ -451,7 +452,7 @@ export class Drop {
     const b = this.beside; this.thumb = null; if (!b) return false;
     this.beside = null;
     if (this.audio && this.move) this.audio.rush(Math.max(0.6, this.move.T - this.move.t), 0.7);
-    const hit = picture && b.f.on ? this.rush.face(b.f, this.camera) : null;
+    const hit = picture && b.f.on ? this.rush.face(b.f, this.camera, this.hidden) : null;
     if (hit && this.catch(hit, true)) this.fire = true;
     return true;
   }
@@ -464,7 +465,7 @@ export class Drop {
       const f = this.rush.alongside(this.camera);
       if (f && !this.kept.has(f)) { this.beside = { f, t: 0 }; this.kept.add(f); this.stays++; this.shake([12, 60, 8]); if (this.audio) this.audio.linger(); }
       // too late to stay with it: the thumb that is down for it takes its picture there and then, while there is one to take
-      else if (!f && this.rush.great && !this.rush.coming(this.camera) && !this.kept.has(this.rush.great)) { const hit = this.rush.face(this.rush.great, this.camera); if (hit) { this.kept.add(hit.f); if (!this.taken.has(hit.id) && this.catch(hit)) this.fire = true; } }
+      else if (!f && this.rush.great && !this.rush.coming(this.camera) && !this.kept.has(this.rush.great)) { const hit = this.rush.face(this.rush.great, this.camera, this.hidden); if (hit) { this.kept.add(hit.f); if (!this.taken.has(hit.id) && this.catch(hit)) this.fire = true; } }
     }
     this.slow += ((this.beside ? DROP.stay : 1) - this.slow) * Math.min(1, dt * (this.beside ? 9 : 5));
     if (!this.beside && this.slow > 0.995) this.slow = 1;

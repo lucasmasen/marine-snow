@@ -1176,7 +1176,7 @@ test('in daylight the flash fires without the lamps, behind a quick shutter; and
   assert.match(main, /const day = inDaylight\(-camera\.position\.y\), fall = !!\(G\.quick && G\.quick\.fright\), fire = fall \|\| flashFires\(G\.model\._level, -camera\.position\.y\), night = fall && \(G\.quick\.night \|\| G\.quick\.stalked\) && !hit\.own;/);
   assert.match(main, /if \(small && d > 0\.4 && stillSees\(ahead, up, !day\)\) \{/);
   assert.match(main, /const exposed = fire \? flashOn\(tx, ty, tz, t, d, bias, day, night\) : 0;/);
-  assert.match(main, /frameStart\(ox \+ vw \/ 2, w, vw, small \? pw \/ w : 1\), frameStart\(oy \+ vh \/ 2, h, vh, small \? ph \/ h : 1\), vw, vh\)/, 'a small thing may be anywhere in a tall window; a large thing is framed as it always was');
+  assert.match(main, /const cy = !small && G\.quick && G\.view === 'pilot' \? frameClear\(oy \+ vh \/ 2, half, gearTop\(w, h, cx - wide2, cx \+ wide2\) - h \* 0\.02\) : oy \+ vh \/ 2;\s+camera\.setViewOffset\(w, h, frameStart\(cx, w, vw, small \? pw \/ w : 1\), frameStart\(cy, h, vh, small \? ph \/ h : 1\), vw, vh\)/, 'a small thing may be anywhere in a tall window; a large thing is framed as it always was');
   assert.match(main, /const lit = \(small \|\| \(night && fall\)\) && \(day \|\| fall\) && !hit\.own, streak = /, 'through the window: the flash in daylight and in a fall, and at a giant when the lamps are out; the lamps in the dark');
   assert.match(main, /const exposed = lit \? flashOn\([^;]+, hit\.d, bias, day, night\) : 0;/);
   const [, lift, size] = main.match(/nettle: \[(-?[\d.]+), ([\d.]+)\]/).map(Number);

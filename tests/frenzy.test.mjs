@@ -170,14 +170,14 @@ test('the whale itself: as long as the table says, flippers a third of its lengt
   assert.equal(PASSERS.humpback.make, humpback);
 });
 
-function rig({ book = { species: {} }, seed = 4, frenzy = true, ready = true, auto = true } = {}) {
+function rig({ book = { species: {} }, seed = 4, frenzy = true, ready = true, auto = true, hidden = null } = {}) {
   const floor = 430, aspect = 0.46, sub = createSub(0, 0, 0), camera = new THREE.PerspectiveCamera(75, aspect, 0.05, 200), rand = dice(seed), cards = [];
   const life = { swimmers: [], school: null, jelly: () => ({ d: { scale: [1, 1], speed: 0.03, r: 0.3 }, geo: { boundingBox: new THREE.Box3(new THREE.Vector3(-0.2, -1, -0.2), new THREE.Vector3(0.2, 0.2, 0.2)) } }),
     place(id, x, y, z, sc) { const mesh = { position: new THREE.Vector3(x, y, z), rotation: new THREE.Euler(), material: { uniforms: { uPhase: { value: 0 } } } }; life.swimmers.push({ id, mesh, dir: new THREE.Vector3(0, 1, 0), speed: 0, r: 0.3 * sc, flash: 0 }); return mesh; }, each() {}, outline: () => null };
   const mission = { def: { special: [] }, cool: 0, shots: 0, shoot() { mission.shots++; return null; } }, left = [];
   const ui = { begin() {}, caption() {}, mark() {}, frame() {}, hush() {}, leave() {}, unname() { left.push(run.move ? run.move.t : -1); }, banner() {}, miss() {}, card(c) { cards.push(c); }, heard() {} };
   const rush = new Rush(new THREE.Scene(), { rand });
-  const run = new Drop({ rush, frenzy, auto, site: SITES[0], sub, seabed: { height: () => -floor }, life, targets: { main: { id: 'wall', x: 9, y: -floor + 2, z: 0, r: 5 }, each() {} }, mission, camera, audio: null, env: { heightAt: () => -floor }, ui, book, rand, shake() {}, onEnd() {} });
+  const run = new Drop({ rush, frenzy, auto, hidden, site: SITES[0], sub, seabed: { height: () => -floor }, life, targets: { main: { id: 'wall', x: 9, y: -floor + 2, z: 0, r: 5 }, each() {} }, mission, camera, audio: null, env: { heightAt: () => -floor }, ui, book, rand, shake() {}, onEnd() {} });
   if (ready) rush.ready([...new Set(run.passing.flat().map((e) => e.as || e.id))]);
   const tick = (dt = 1 / 60) => { camera.position.set(sub.x, sub.y + 0.5, sub.z); camera.rotation.set(0, -sub.yaw, 0); camera.updateMatrixWorld(true); const y = sub.y; run.step(dt); rush.update(dt * run.slow, sub.y, (y - sub.y) / dt / run.slow, Math.tan(((75 + FRAME.rush) * Math.PI) / 360), aspect); };
   const until = (ok, max = 900) => { let n = 0; while (!ok() && ++n < max) tick(); assert.ok(n < max, 'in time'); };
@@ -244,11 +244,79 @@ test('on a dive: always till the whale is in the logbook and most times after; t
   assert.ok(late && h.cards.at(-1).title === 'Humpback whale'); assert.equal(h.cards.at(-1).note, '');
 });
 
+test("what is still behind the sub's own basket is not caught through it, and a big animal's picture is slid up off the basket", async () => {
+  const { frameClear, GEAR_KEEP } = await import('../src/camera.js');
+  // the picture: left where it was if the basket is clear of it, slid up to the basket's top if that keeps the animal in it, and no further
+  assert.equal(frameClear(300, 100, Infinity), 300);
+  assert.equal(frameClear(300, 100, 400), 300, 'its lower edge only just reaches the basket');
+  assert.equal(frameClear(300, 100, 360), 260, 'slid up to the top of the basket');
+  assert.equal(frameClear(300, 100, 310), 300 - 100 * GEAR_KEEP, 'no further than keeps the animal in its own picture');
+  assert.ok(GEAR_KEEP > 0.5 && GEAR_KEEP < 1);
+  assert.equal(frameClear(450, 100, 400), 450, 'an animal that is not above the top of the basket: sliding up would only bring more basket in');
+  assert.equal(frameClear(400, 100, 400), 400);
+  for (let at = 0; at < 800; at += 37) for (const top of [100, 400, 900]) { const c = frameClear(at, 144, top); assert.ok(c <= at && at - c <= 144 * GEAR_KEEP + 1e-9 && (c === at || c + 144 >= top - 1e-9) && (at < top || c === at)); }
+
+  // the thumb. A basket across the lower third of the window:
+  const v = new THREE.Vector3(), q = new THREE.Vector3(), line = -0.3, L = PASSERS.humpback.len; let cam = null, asked = 0;
+  const hid = (pt) => { asked++; return v.copy(pt).project(cam).y < line; };
+  const g = rig({ seed: 4, hidden: hid }); cam = g.camera;
+  const on = (f, a) => { g.rush.at(f, q, a * L); v.copy(q).project(cam); return [v.x, v.y, v.z]; };
+  const whale = () => live(g.rush, 'humpback')[0];
+  // (the shoal first: a thumb just above the basket gets a fish that is above it too, not the nearer one behind it)
+  let fish = 0, swap = 0;
+  g.until(() => g.rush.ball && g.rush.ball.t > 0.5);
+  for (let k = 0; k < 50; k++) { g.tick(); for (let x = -0.8; x <= 0.81; x += 0.2) { const hit = g.rush.catchAt(x, line + 0.03, cam, () => true, false, hid); if (hit && hit.id === 'anchovy') { fish++; assert.ok(!hid(hit), 'a fish behind the basket is the picture'); const was = g.rush.catchAt(x, line + 0.03, cam); if (was && hid(was)) swap++; } } }
+  assert.ok(fish > 50 && swap > 0, `fish caught just above the basket: ${fish}, of which ${swap} would have been one behind it`);
+  // the whale's head is in the window, low down, and all of it is behind the basket still
+  g.until(() => { const w = whale(); if (!w) return false; const [x, y, z] = on(w, 0.35); return z < 1 && Math.abs(x) < 0.9 && y > -0.9 && y < line - 0.03; });
+  let [nx, ny] = on(whale(), 0.35);
+  const open = g.rush.catchAt(nx, ny, cam);
+  assert.equal(open && open.id, 'humpback', 'with nothing in the way, that thumb has the whale');
+  const shut = g.rush.catchAt(nx, ny, cam, () => true, false, hid);
+  assert.ok(!shut || (shut.id !== 'humpback' && !hid(shut)), 'behind the basket it is not there to be caught: ' + (shut && shut.id));
+  asked = 0; const mine = g.run.under(nx, ny);
+  assert.ok(asked > 0 && (!mine || mine.id !== 'humpback'), 'and the dive asks the same of the page');
+  // whatever is caught from here on, with the basket there, is in the clear; and the whale is caught once its head is
+  let got = 0, clear = 0, bigHid = 0, bigOpen = 0, n = 0, faced = 0, nose = 0;
+  g.until(() => {
+    const w = whale(); if (!w) return true;
+    if (++n % 3 === 0) for (const a of [-0.36, -0.1, 0.2, 0.35, 0.42]) {
+      const [x, y, z] = on(w, a); if (z > 1 || Math.abs(x) > 0.95 || Math.abs(y) > 0.95) continue;
+      const hit = g.rush.catchAt(x, y, cam, () => true, false, hid);
+      if (hit) { clear++; assert.ok(PASSERS[hit.id].r < RUSH.big || !hid(hit), `${hit.id} caught behind the basket`); if (hit.id === 'humpback') got++; }
+      const all = g.rush.catchAt(x, y, cam, () => true, false, () => true); if (all) { assert.ok(PASSERS[all.id].r < RUSH.big, `${all.id} caught through a basket that hides everything`); bigHid++; }
+      const none = g.rush.catchAt(x, y, cam); if (none && PASSERS[none.id].r >= RUSH.big) bigOpen++;
+      // (a thumb held on it, which asks for the animal's face, is told the same)
+      const held = g.rush.face(w, cam, hid), bare = g.rush.face(w, cam); if (held) assert.ok(!hid(held), 'its face, behind the basket'); if (bare && hid(bare)) faced++;
+      // (and the whale is to be had by its nose, the first of it to come clear)
+      if (a === 0.42 && y > line + 0.02 && on(w, 0.35)[1] < line - 0.02 && hit && hit.id === 'humpback') nose++;
+    }
+    return g.run.mode === 'hold';
+  });
+  assert.ok(got > 5, `the whale is caught once its head is clear of the basket: ${got} of ${clear}`);
+  assert.ok(bigOpen > 20, 'and all the while there were big animals under those thumbs');
+  assert.ok(faced > 0, 'a held thumb would have had its face through the basket');
+  assert.ok(nose > 0, 'caught by its nose while the rest of it was behind the basket still');
+  // the whale that hunts in the dark is found wherever the thumb comes down: the same is asked of each part of it
+  const far = new THREE.PerspectiveCamera(75, 0.46, 0.05, 200); far.updateMatrixWorld(true);
+  const dark = { kinds: { a: { id: 'sperm', d: PASSERS.sperm, items: [{ on: true, path: { hunt: true } }] } }, at: (f, out, l) => out.set(0, l * 0.6 - 2, -8) };
+  const up = (pt) => v.copy(pt).project(far).y > 0, part = (h) => Rush.prototype.hunter.call(dark, far, h);
+  assert.equal(part(null).along, 5.2); assert.equal(part(up).along, 2.8, 'the first part of it that is in the clear'); assert.equal(part(() => true), null);
+  let passed = 'none'; const spy = rig({ seed: 4, hidden: hid }); spy.until(() => spy.run.mode === 'fall'); spy.run.move.hunt = true; spy.rush.hunter = (c, h) => { passed = h; return null; };
+  assert.equal(spy.run.under(0, 0), null); assert.equal(passed, hid, 'and the dive hands the page\'s answer on for it');
+  assert.equal(RUSH.big, 1.5, "the size from which the page's camera takes its picture through the window (main.js: small = hit.r < 1.5)");
+  // the page: it knows where the basket is, tells the dive, and slides the picture
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(main, /hidden: behindGear/); assert.match(main, /function behindGear\(p\) \{[^}]*G\.model\.basket|intersectBox\(G\.model\.basket, _hp\)/);
+  assert.match(main, /frameClear\(oy \+ vh \/ 2, half, gearTop\(/); assert.match(main, /rush\.face\(rush\.great, camera, behindGear\)/); assert.match(main, /> gearTop\(1, 1, _hq\.x \* 0\.5 \+ 0\.5, _hq\.x \* 0\.5 \+ 0\.5\)/, 'lower on the glass than the basket is hidden too');
+  const drop = readFileSync(new URL('../src/drop.js', import.meta.url), 'utf8'); assert.equal(drop.match(/this\.rush\.face\([^)]*, this\.camera, this\.hidden\)/g).length, 2, 'a held thumb asks too'); assert.match(main, /const small = hit\.r < 1\.5/);
+});
+
 test('the page asks for it, hands the thumb on, and can be told not to; the logbook has the whale, with what its sources say', () => {
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8'), drop = readFileSync(new URL('../src/drop.js', import.meta.url), 'utf8');
   assert.match(main, /frenzy: params\.get\('frenzy'\) !== '0'/);
   assert.equal(main.match(/G\.quick\.part\(\(e\.clientX \/ window\.innerWidth\) \* 2 - 1, 1 - \(e\.clientY \/ window\.innerHeight\) \* 2\)/g).length, 2, 'as the thumb comes down, and as it moves');
-  assert.match(drop, /frenzy = false \}\) \{/, 'off unless it is asked for');
+  assert.match(drop, /frenzy = false, hidden = null \}\) \{/, 'off unless it is asked for, and nothing is hidden unless the page says so');
   const sp = SPECIES.humpback;
   assert.deepEqual([sp.name, sp.latin, sp.home, sp.passes], ['Humpback whale', 'Megaptera novaeangliae', 'near the surface', true]);
   assert.deepEqual(sp.band, PASSERS.humpback.band); assert.deepEqual(sp.band, SPECIES.blue.band);
