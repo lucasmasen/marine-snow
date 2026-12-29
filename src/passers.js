@@ -6,7 +6,7 @@ import { col, hull, fin, key } from './hull.js';
 export { hull, fin } from './hull.js';
 export { anchovy, lanternfish, hake, gossamerWorm, rattailFish, giantGrenadier } from './pass-fish.js';
 export { phantomJelly } from './pass-jelly.js';
-export { blueWhale, spermWhale, bairdsWhale, seaLion } from './pass-whales.js';
+export { blueWhale, spermWhale, bairdsWhale, seaLion, humpback } from './pass-whales.js';
 export { cuviersWhale, elephantSeal } from './pass-divers.js';
 export { whiteSided, risso } from './pass-dolphins.js';
 export { blueShark, viperfish } from './pass-hunters.js';

@@ -416,7 +416,8 @@ kbd { display: inline-block; min-width: 22px; padding: 2px 6px 3px; margin-right
 .q-stamp { margin: 8px 2px 0; font: 700 10px/1 var(--mono); color: #4b5f67; }
 .q-card.fresh .q-stamp { color: var(--magenta); }
 .q-card.passing { top: calc(var(--pad-t) + 58px); right: var(--pad-r); width: min(27vw, 128px); padding: 4px 4px 6px; }
-.q-card.passing .q-stamp, .q-card.passing .q-latin { display: none; }
+.q-card.passing:not(.noted) .q-stamp, .q-card.passing .q-latin { display: none; }
+.q-card.passing.noted .q-stamp { margin: 4px 2px 0; font-size: 8px; }
 .q-card.passing h3 { font-size: 13px; }
 .q-card.miss { width: auto; right: 50%; top: 46%; transform: translate(50%, 10px); padding: 9px 13px; background: rgba(2, 8, 10, 0.72); color: var(--foam); border: 1px solid rgba(180, 236, 226, 0.3); box-shadow: none; }
 .q-card.miss.in { transform: translate(50%, 0); }

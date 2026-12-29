@@ -124,6 +124,49 @@ export function blueWhale(L) {
   return join(L, parts);
 }
 
+// Humpback whale, as it lunges: stocky, the flat knobbed upper jaw lifted and the lower one dropped wide, the pleated throat
+// blown out into a pouch from chin to navel, and flippers a third as long as the animal. gape: how wide the jaws are, in
+// lengths of the animal at the chin (0: shut).
+export const HUMPBACK = { hinge: 0.26, drop: 0.2, raise: 0.045, flipper: 0.31 };
+export function humpback(L, gape = 1) {
+  const H = HUMPBACK, top = line([[0, 0.004], [0.03, 0.026], [0.1, 0.05], [0.2, 0.072], [0.3, 0.086], [0.45, 0.09], [0.6, 0.074], [0.72, 0.05], [0.85, 0.027], [0.93, 0.015], [0.97, 0.006]]);
+  const low = line([[0, -0.004], [0.02, -0.02], [0.08, -0.048], [0.18, -0.082], [0.3, -0.103], [0.42, -0.098], [0.55, -0.08], [0.7, -0.05], [0.85, -0.024], [0.93, -0.014], [0.97, -0.005]]);
+  const wide = line([[0, 0.012], [0.015, 0.036], [0.05, 0.055], [0.12, 0.074], [0.22, 0.09], [0.34, 0.098], [0.48, 0.09], [0.62, 0.064], [0.76, 0.034], [0.88, 0.014], [0.97, 0.007]]);
+  const open = (t) => gape * Math.max(0, 1 - t / H.hinge), lip = (t) => -0.01 - 0.035 * Math.min(1, t / H.hinge);
+  const pouch = (t) => gape * 0.07 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.01) / 0.57))), 0.8);
+  // (in the mouth: between the two lips the side is drawn in, and dark)
+  const inside = (t, y) => { const o = open(t); if (o <= 0.02) return 0; const u = lip(t) + H.raise * o, l = lip(t) - H.drop * o; return y < u && y > l ? Math.min(1, Math.min(u - y, y - l) / 0.012) : 0; };
+  const at = (t, h) => {
+    const o = open(t), b = oval(h, wide(t), top(t) + H.raise * o, -(low(t) - H.drop * 0.85 * o - pouch(t)), 2.1);
+    if (b[1] < lip(t) - H.drop * o) b[0] *= 1 + 0.14 * o + 0.5 * pouch(t);      // the lower jaws bow out wider than the upper, and the pouch wider yet
+    b[0] *= 1 - 0.72 * inside(t, b[1]);
+    // (a jaw that drops swings back as well: its tip is under the eye's side of the snout, not under its end)
+    return [b[0], b[1], t - 0.5 + 0.085 * o * o * step(lip(t) + H.raise * o, lip(t) - H.drop * o, b[1])];
+  };
+  const A = col(0x20272c), B = col(0x39454d), Wt = col(0xd6dad6), D = col(0x0d0f11), In = col(0x221416), Ba = col(0x12100d);
+  const body = trunk(120, 96, 0.97, at, (t, h, side, c, a) => {
+    const p = at(t, h), m = inside(t, p[1]), under = step(0.56, 0.7, h) * step(0.6, 0.5, t);
+    c.copy(A).lerp(B, 0.5 * blotch(t, a, 30, 9, 4)).lerp(Wt, under * (0.75 + 0.25 * blotch(t, a, 12, 7, 2)));
+    if (Math.round(h * 48) % 2 && under > 0.3) c.lerp(D, 0.5);                                   // the pleats
+    if (m > 0) c.lerp(p[1] > lip(t) + H.raise * open(t) - 0.03 ? Ba : In, m);                    // baleen hangs from the upper jaw
+  });
+  const parts = [body];
+  // the knobs on its head, each with a hair in it: a row down the middle of the upper jaw, one along each side, and along the lower lip
+  for (let i = 0; i < 7; i++) { const t = 0.02 + i * 0.022, o = open(t); parts.push(bead(0, top(t) + H.raise * o + 0.002, t - 0.5, 0.0055, 0x2c353b)); for (const s of [1, -1]) { const q = at(t + 0.01, 0.16); parts.push(bead(s * q[0], q[1] + 0.002, q[2], 0.005, 0x2c353b)); const j = at(t + 0.012, 0.66); parts.push(bead(s * j[0] * 1.01, j[1], j[2], 0.005, 0x2c353b)); } }
+  for (const s of [1, -1]) {
+    const e = at(H.hinge + 0.012, 0.4); parts.push(bead(s * (e[0] - 0.0008), e[1], e[2], 0.0042, 0x07090a));
+    // flukes, with a notch between them and white underneath
+    parts.push(foil([[[0, 0.002, 0.36], [0, 0.002, 0.47]], [[s * 0.03, 0.002, 0.385], [s * 0.03, 0.002, 0.482]], [[s * 0.08, 0.002, 0.425], [s * 0.08, 0.002, 0.494]], [[s * 0.125, 0.002, 0.462], [s * 0.125, 0.002, 0.5]], [[s * 0.16, 0.002, 0.492], [s * 0.16, 0.002, 0.503]]], [0.15, 0.07], (q, u, up, c) => { c.copy(A).lerp(B, 0.4 * blotch(q, u, 9, 5, 7)); if (up < 0) c.lerp(Wt, 0.8 * step(0.15, 0.5, q)); }));
+    // the flipper: a third of the animal, swept out and back, pale below and at the front edge
+    const r = at(0.3, 0.68), F = H.flipper, tip = [s * (r[0] + F * 0.62), r[1] - F * 0.42, r[2] + F * 0.66];
+    const along = (k, c0, c1) => [[s * r[0] * 0.9 + (tip[0] - s * r[0] * 0.9) * k, r[1] + (tip[1] - r[1]) * k, r[2] - 0.012 + (tip[2] - r[2]) * k - c0], [s * r[0] * 0.9 + (tip[0] - s * r[0] * 0.9) * k, r[1] + (tip[1] - r[1]) * k - 0.004, r[2] + (tip[2] - r[2]) * k + c1]];
+    parts.push(foil([along(0, 0.012, 0.05), along(0.25, 0.018, 0.052), along(0.55, 0.016, 0.046), along(0.82, 0.012, 0.032), along(1, 0.004, 0.008)], [0.2, 0.12], (q, u, up, c) => { c.copy(Wt).lerp(B, 0.34 + 0.2 * blotch(q, u, 6, 4, 9)).lerp(A, up < 0 ? 0.8 * step(0.12, 0.5, u) * (1 - 0.35 * blotch(q, u, 8, 6, 5)) : 0.3 * step(0.6, 0.05, u)); }));
+  }
+  // a low hump with a small hooked fin on it
+  parts.push(foil([[[0, 0.062, 0.1], [0, 0.058, 0.19]], [[0, 0.078, 0.135], [0, 0.074, 0.186]], [[0, 0.088, 0.168], [0, 0.086, 0.184]]], [0.22, 0.1], (q, u, up, c) => c.copy(A), 8, 8));
+  return join(L, parts);
+}
+
 // Sperm whale: a third of it is head, square in front and narrower below, with a thin jaw slung under it that stops well short
 // of the snout. No fin on its back but a low thick hump and a row of knuckles; skin like a prune behind the head.
 export function spermWhale(L) {

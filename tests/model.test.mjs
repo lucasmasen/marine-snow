@@ -1546,7 +1546,7 @@ test('the logbook says where to look: every hint names the dives the game really
   const { SITES } = await import('../src/sites.js');
   const { BENTHIC, MIDWATER, LAMPFISH_LAYER, RATTAIL } = await import('../src/life.js');
   const ids = Object.keys(SPECIES), sites = SITES.map((s) => s.id);
-  assert.equal(ids.length, 47);
+  assert.equal(ids.length, 48);
   assert.equal(whereToLook('sleeper'), 'in open water, surface to 2,000 m (in this game, below 800 m). It comes by as the sub leaves the seabed, on the quick dives to Clam Field and the lost container.');
   assert.ok(whereToLook('sixgill').endsWith('It comes by as the sub leaves the seabed, on the quick dive to the canyon wall.'));
 
@@ -1645,6 +1645,7 @@ test('the logbook keeps to what its sources say: no animal is met outside the de
     hake: '50 to 500 m',                 // NOAA: most common between 164 and 1,640 feet
     armhook: 'surface to 2,000 m',       // MBARI's page for the animal
     blue: 'near the surface',            // NOAA gives no figure
+    humpback: 'near the surface',        // NOAA gives no figure
     baird: '760 to 1,220 m',             // NOAA: feeds between 2,500 and 4,000 feet
     phantom: 'surface to 6,700 m',       // MBARI's page for the animal
     sperm: '300 to 800 m',               // Wikipedia
@@ -1654,7 +1655,7 @@ test('the logbook keeps to what its sources say: no animal is met outside the de
   assert.deepEqual(Object.fromEntries(drifters.map((id) => [id, SPECIES[id].home])), PRINTED);
   for (const id of drifters) {
     const sp = SPECIES[id], range = printed(sp.home);
-    if (['nettle', 'anchovy', 'blue', 'sealion'].includes(id)) { assert.equal(sp.home, 'near the surface'); assert.ok(sp.band[1] <= 200); continue; }
+    if (['nettle', 'anchovy', 'blue', 'humpback', 'sealion'].includes(id)) { assert.equal(sp.home, 'near the surface'); assert.ok(sp.band[1] <= 200); continue; }
     assert.ok(range, `${id}: its range is printed as depths, with nothing added (${sp.home})`);
     assert.ok(sp.band[0] >= range[0] && sp.band[1] <= range[1], `${id}: kept to ${sp.band}, inside the ${sp.home} its source gives`);
   }
@@ -1703,7 +1704,7 @@ test('the logbook keeps to what its sources say: no animal is met outside the de
   assert.ok(!/really visited/.test(flat));
   assert.match(flat, /The canyon wall dive is a spot the game picked on the real chart/);
   assert.match(flat, /placed on the wall and at Clam Field by their depth range, not from a record at those two spots/);
-  assert.match(flat, /Each open-water animal is put into the water only inside the depth range its source gives \(the sources for the sea nettle, the northern anchovy and the blue whale give none: see below\)/);
+  assert.match(flat, /Each open-water animal is put into the water only inside the depth range its source gives \(the sources for the sea nettle, the northern anchovy, the blue whale and the humpback whale give none: see below\)/);
   assert.ok(!/line by line/.test(flat), 'the check read paraphrases of the pages, and two sources it never opened');
   assert.match(flat, /Nearly half the entries are a group/);
   assert.ok(Object.values(SPECIES).filter((sp) => !sp.target && !/^[A-Z][a-z]+ [a-z]+$/.test(sp.latin)).length > 12, 'which they are');

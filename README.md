@@ -15,7 +15,11 @@ There are no enemies and no timer. The point is to be there.
 
 ## Two ways to dive
 
-**The quick dive** is about two minutes and needs one thumb. It goes under by itself and stops at the first animal;
+**The quick dive** is about two minutes and needs one thumb. It goes under by itself, into a ball of anchovies:
+drag a thumb across the glass and the fish make way along the line you are looking down. Sea lions, dolphins or a
+shark come through them, and then a humpback whale comes up from underneath with its mouth open. Tap it for its
+picture, or hold to stay beside it. (Once that whale is in your logbook the dive opens this way seven times in
+ten; add `?frenzy=0` to the address and it never does.) The sub stops at the first animal;
 tap and the camera takes its picture, which goes into your logbook. At some of the stops the flash brings something:
 a whale, a seal, a shark or dolphins swim round behind the animal, and a tap on one is its picture too. Swipe up and
 the sub falls to the next one.
@@ -34,8 +38,8 @@ or on the deepest dive a pair of whales. On a computer: `Space` or the scroll wh
 the real pace it takes from about 12 minutes (the canyon wall) to about 85 (the whale fall), or a couple
 with the clock run fast.
 
-Both are the same water and the same seabed, and an animal met on both is met at the same depths. Nineteen of
-the twenty-five kinds that go past the window are on the quick dive only.
+Both are the same water and the same seabed, and an animal met on both is met at the same depths. Twenty of
+the twenty-six kinds that go past the window are on the quick dive only.
 
 ## Controls (the full dive)
 
@@ -77,7 +81,7 @@ Drag the mouse to look around.
   bloody-belly comb jelly, along this coast (MBARI gives its range as Canada to Baja California). Nearly
   half the entries are a group (a genus, family or class), not one species; the second line of each
   card says which. Each open-water animal is put into the water only inside the depth range its source
-  gives (the sources for the sea nettle, the northern anchovy and the blue whale give none: see below), and the tests hold it there. The facts in the
+  gives (the sources for the sea nettle, the northern anchovy, the blue whale and the humpback whale give none: see below), and the tests hold it there. The facts in the
   logbook come from the sources listed below and were checked against them in December 2026. Two listed
   sources were not opened in that check: the Rouse paper and the canyon poster.
 - **The sonar.** Each beam is traced over the real terrain, so slopes that face you echo brightly and
@@ -105,14 +109,24 @@ Drag the mouse to look around.
 - The water-column strip on the left shows sunlight on a compressed (logarithmic) scale so it can be
   read. Real sunlight is gone much sooner than the strip suggests.
 - The clock can be run faster. A real descent to the whale takes about an hour and a half.
-- The quick dive carries the sub down in falls of two to four seconds, hundreds of metres at a time, and puts
+- The quick dive carries the sub down in falls of two and a half to five seconds (six for the one in the ball of fish), most of them
+  hundreds of metres at a time, and puts
   each animal in front of the window. No sub moves like that and no dive is that lucky. The depths the
   animals are met at are depths they really keep to.
 - What goes past in those falls is real and is sent past only between the depths printed for it, but it is brought
   close, slowed to a speed the eye can follow, and far more often than the sea would. Giants most of all: a real
-  sub can go years without meeting one. The northern anchovy and the blue whale are kept above 200 m; that line
-  is the game's choice. So is the whale's steep climb past the window, and the roll its wake gives the sub; the speed
+  sub can go years without meeting one. The northern anchovy, the blue whale and the humpback whale are kept above
+  200 m; that line is the game's choice. So is the whale's steep climb past the window, and the roll its wake gives the sub; the speed
   it climbs at is the one NOAA gives for a blue whale travelling.
+- The ball of fish the quick dive opens in is staged. Humpback whales do lunge through schools of anchovies off
+  California, Monterey Bay included, and the fish do react too late (the Cade paper below). That it comes from
+  straight below, rolled on its side, is the game's choice. But a real school would
+  not keep level with a sinking sub, as this one does for three or four seconds, and would not sit a few metres from its
+  window. Fish do not part for a thumb. The hunters and the whale come on cue, the whale five or six metres off.
+  A real humpback opens its jaws only at the last moment, which is why it catches fish at all; this one is drawn
+  with its mouth open all the way up, because the model cannot move its jaw. It takes about a fifth of the school;
+  the paper puts a real mouthful at as much as 30 to 60 percent. The whale is 14 m long, the average the National
+  Park Service gives for a grown male; how fast it comes up is the game's guess.
 - The elephant seal and the Cuvier's beaked whales that dive alongside the sub do dive that deep, but not with a sub, and
   not that fast: both go down at about 1.5 m a second. The dive the whale's depth comes from was off southern California;
   in Monterey Bay the whale is a rare sight.
@@ -240,7 +254,10 @@ Places and animals:
   Bluntnose sixgill shark: [Florida Museum](https://www.floridamuseum.ufl.edu/discover-fish/species-profiles/bluntnose-sixgill-shark/).
   Pacific sleeper shark: [tagged south of Monterey](https://journal.wildlife.ca.gov/2024/06/06/short-term-movement-patterns-of-the-pacific-sleeper-shark-off-california/)
   (California Fish and Wildlife Journal, 2024), [the seals and whales it eats](https://doi.org/10.1111/j.1095-8649.2006.01096.x), and [its size](https://en.wikipedia.org/wiki/Pacific_sleeper_shark).
+  Humpback whale: [its flippers, and the size of a grown male](https://www.nps.gov/kefj/learn/nature/humpback-whale.htm)
+  (National Park Service); [how it catches anchovies](https://pmc.ncbi.nlm.nih.gov/articles/PMC6955359/) (Cade and others, PNAS, 2020).
   NOAA Fisheries: [blue whale](https://www.fisheries.noaa.gov/species/blue-whale),
+  [humpback whale](https://www.fisheries.noaa.gov/species/humpback-whale) (up to about 18 m; krill and small fish),
   [sperm whale](https://www.fisheries.noaa.gov/species/sperm-whale),
   [Baird's beaked whale](https://www.fisheries.noaa.gov/species/bairds-beaked-whale) and
   [the 81.7-minute dive](https://repository.library.noaa.gov/view/noaa/49130),

@@ -92,7 +92,8 @@ test('no fall is empty, every dive opens on a whale and a school, and giants are
   assert.ok(owned / DIVES.length === 1, `the whale has a fall of its own on ${(100 * owned / DIVES.length).toFixed(0)}% of dives`);
   // and the dives the logbook names for each are the dives it really goes past on
   const names = { wall: 'the canyon wall', clamfield: 'Clam Field', container: 'the lost container', whalefall: 'the whale fall' };
-  for (const id of IDS.filter((i) => i !== 'lampfish' && PASSERS[i].form !== 'light' && !PASSERS[i].last)) {
+  // (the humpback comes only to the ball of fish a dive can open in, which these dives are planned without: tests/frenzy.test.mjs)
+  for (const id of IDS.filter((i) => i !== 'lampfish' && PASSERS[i].form !== 'light' && !PASSERS[i].last && !PASSERS[i].feeds)) {
     const text = whereToLook(id);
     // (named: worth going there for. Not named: hardly ever there)
     for (const s of SITES) { const share = (met[id][s.id] || 0) / 150; assert.ok(/any quick dive/.test(text) || text.includes(names[s.id]) ? share >= 0.08 : share < 0.08, `${id} at ${s.id}, on ${(100 * share).toFixed(0)}% of dives: ${text}`); }

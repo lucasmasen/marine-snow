@@ -88,6 +88,8 @@ export const SPECIES = {
     fact: 'The inside of its mouth is black. At night it rises from the deep to hunt.' },
   armhook: { name: 'Armhook squid', latin: 'Gonatidae', home: 'surface to 2,000 m', band: [100, 2000], passes: true,
     fact: 'A mother carries her eggs in her arms for about nine months, and does not eat while she does.' },
+  humpback: { name: 'Humpback whale', latin: 'Megaptera novaeangliae', home: 'near the surface', band: [2, 200], passes: true,
+    fact: 'It takes a whole mouthful of fish and water at once. Its flippers are nearly a third as long as its body.' },
   blue: { name: 'Blue whale', latin: 'Balaenoptera musculus', home: 'near the surface', band: [2, 200], passes: true,
     fact: 'The largest animal on the planet. It lives mainly on krill, tiny animals like shrimps.' },
   baird: { name: 'Baird\'s beaked whale', latin: 'Berardius bairdii', home: '760 to 1,220 m', band: [760, 1220], passes: ['clamfield', 'container', 'whalefall'], stops: true,

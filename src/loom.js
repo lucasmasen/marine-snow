@@ -29,7 +29,7 @@ export const LOOM = {
 // Can one of these come by at a stop so deep? (not what hangs in the water, fishes with a light, or is kept for the end; nor the blue whale, which has a fall to itself)
 export const looms = (id, depth, table = PASSERS) => {
   const d = table[id];
-  return id !== 'blue' && (d.form === 'giant' || d.form === 'escort') && !d.hang && !d.lure && !d.level && !d.last && depth > d.band[0] + 4 && depth < d.band[1] - 4;
+  return id !== 'blue' && !d.feeds && (d.form === 'giant' || d.form === 'escort') && !d.hang && !d.lure && !d.level && !d.last && depth > d.band[0] + 4 && depth < d.band[1] - 4;
 };
 
 // stops, falls and passing as drop.js has them (stop i is where fall i ends). Gives back { stop: id }.

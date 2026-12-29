@@ -35,6 +35,14 @@ export const RUSH = {
   glints: 110,            // sparks of plankton that its skin sets off in the dark
   click: 0.5,             // s: between two clicks of the sperm whale that is heard in the dark
   swell: 0.45,            // s: how long an animal's own light takes to come up. Slow, and one by one: a glow, never a strobe
+  lunge: 0.36,            // how far through the fall the dive opens with the whale comes up under the fish
+  // The ball of fish a dive can open in. r: how far out from its middle the fish turn (m); flat: how much lower it is than
+  // wide; out: how far ahead of the window its middle is; eye: no fish comes nearer the lens than this; hole: how wide a
+  // way a thumb opens, at the glass (it widens with distance); press: s a touch keeps it open; back: s for it to close;
+  // rays: how many of them at once; mouth, body: how far from the whale's jaws a fish is taken, and from the rest of it
+  // how far it keeps; most: the share of the school one mouthful can be; rise: s for the sub to sink into the ball,
+  // from so far above it; deep: how far beyond its middle the whale comes up
+  ball: { r: 3.3, flat: 0.85, out: 4.3, eye: 1, hole: 0.8, press: 0.35, back: 0.5, rays: 3, mouth: 1.3, body: 2.3, most: 0.38, rise: 1.3, from: 7.5, deep: 1.7 },
 };
 
 // id -> how it passes. band: the depths it is sent past in (m). len: its length (m). n: how many. near, far: how far out
@@ -68,6 +76,8 @@ export const PASSERS = {
   gossamer: { form: 'pack', band: [500, 3700], len: 0.45, n: 8, near: 1.2, far: 3.2, v: 0.4, long: 11, wide: 1.5, make: P.gossamerWorm, bend: 'y', amp: 0.1, rate: 5, waves: 1.4, rough: 0.8, metal: 0.9, r: 0.2,
     // with the lamps out it is seen by its own light, and that is yellow (the ones tested here came from 269 to 1,316 m)
     night: { form: 'light', band: [500, 1316], n: 26, near: 1.02, far: 6, v: 0.3, own: P.glowTips, spin: [0.7, 4], halo: 0.4, heart: 0, hue: [0.8, 0.42, 0.01] } },
+  // (it comes only to the ball of fish a dive can open in: feeds)
+  humpback: { form: 'giant', band: [2, 200], len: 14, n: 1, near: 4.9, far: 4.9, v: 3.6, make: P.humpback, call: 'whale', feeds: true, bend: 'y', amp: 0.03, rate: 1.2, waves: 0.5, rough: 0.6, metal: 0, r: 4 },
   blue: { form: 'giant', band: [2, 200], len: 24, n: 1, near: 9.5, far: 10.5, v: 4.6, make: P.blueWhale, call: 'whale', bend: 'y', amp: 0.06, rate: 1.4, waves: 0.55, rough: 0.55, metal: 0, r: 4.5 },
   baird: { form: 'giant', band: [760, 1220], len: 11, n: 5, near: 7.5, far: 8, v: 3, make: P.bairdsWhale, call: 'whales', eye: 0.38, bend: 'y', amp: 0.06, rate: 2.1, waves: 0.55, rough: 0.55, metal: 0, r: 2 },
   phantom: { form: 'giant', hang: true, once: true, band: [1000, 3300], len: 9, n: 1, near: 4.1, far: 4.4, v: 0.25, make: P.phantomJelly, call: 'jelly', eye: 0.42, bend: 'y', amp: 0.045, rate: 1, waves: 1.4, rough: 1, metal: 0.9, r: 1.2 },
@@ -97,7 +107,8 @@ export function planRush({ falls, rand = Math.random, calm = false, seen = {}, t
     return id;
   };
   let before = [];
-  return falls.map(({ from, to, T, until = to, lit = 9, dark = false, darkAt = 0, meets = '', hunt = false }, k) => {
+  return falls.map(({ from, to, T, until = to, lit = 9, dark = false, darkAt = 0, meets = '', hunt = false, frenzy = false }, k) => {
+    if (frenzy && table.anchovy && table.humpback) { const out = feast(from, to, T, lit); before = out.map((e) => e.id); return out; }
     if (hunt) { used.sperm = 1; since = 0; before = ['sperm']; return [{ id: 'sperm', u: 0.02, hunt: true }]; }      // (it has the fall to itself, as the blue whale has)
     const out = (dark && night(from, to, T, darkAt, meets)) || plan(from, to, T, until, k, lit); before = out.map((e) => e.id); return out;
   });
@@ -114,6 +125,15 @@ export function planRush({ falls, rand = Math.random, calm = false, seen = {}, t
     const early = at * T > 0.9 ? ids.filter((id) => ['river', 'pack'].includes(table[id].form) && from >= table[id].band[0] && from + (to - from) * ease(at) <= table[id].band[1] + 40) : [];
     if (early.length) early.splice(0, 9, pick(early));
     return [...early.map((id) => ({ id, u: 0.01 })), ...l.map((id) => { used[id] = (used[id] || 0) + 1; return { id, u: lights(id), ...(table[id].night ? { as: id + '*' } : {}) }; })].sort((a, b) => a.u - b.u);
+  }
+  // The fall a dive can open with: the sub goes under into a ball of anchovies, something that hunts them comes through
+  // it, and a humpback whale comes up under it with its mouth open.
+  function feast(from, to, T, lit) {
+    used.anchovy = 1; used.humpback = 1; since = 0;
+    const out = [{ id: 'anchovy', u: 0.01, ball: true }], l = ids.filter((id) => table[id].form === 'escort' && !table[id].last && !table[id].lure && table[id].band[0] <= RUSH.top && table[id].band[1] >= to), fresh = l.filter((id) => !seen[id]);
+    if (l.length) out.push({ id: pick(fresh.length ? fresh : l), u: 0.14 });
+    out.push({ id: 'humpback', u: RUSH.lunge, climb: true, lunge: true });
+    return out;
   }
   function plan(from, to, T, until, k, lit) {
     if (whaleFall(k, from, to)) { used.blue = 1; since = 0; return [{ id: 'blue', u: 0.02, climb: true }]; }
@@ -136,7 +156,7 @@ export function planRush({ falls, rand = Math.random, calm = false, seen = {}, t
     };
     if (k === 0 && climbs) { guest(0.2); return out.sort((a, b) => a.u - b.u); }
     // (the first of the dive is on its way up as the sub goes under; and so is one that would else be cut short by the landing)
-    const fits = (at) => ids.filter((id) => table[id].form === 'giant' && !((table[id].once || (climbs && id === 'blue')) && used[id]) && !(heard && id === 'sperm') && when(id, at) !== undefined && depth(Math.min(1, when(id, at) + 1.7 / T)) <= until);
+    const fits = (at) => ids.filter((id) => table[id].form === 'giant' && !table[id].feeds && !((table[id].once || (climbs && id === 'blue')) && used[id]) && !(heard && id === 'sperm') && when(id, at) !== undefined && depth(Math.min(1, when(id, at) + 1.7 / T)) <= until);
     let at = k === 0 ? 0.05 : 0.2, l = fits(at);
     if (!l.length) l = fits(at = 0.03);
     if (l.length && (k === 0 || (since > RUSH.giantGap && rand() < RUSH.giantOdds))) { const id = pick(l); out.push({ id, u: when(id, at) }); since = 0; }
@@ -195,6 +215,7 @@ export class Rush {
     this.due = []; this.t = 0; this.fresh = 0; this.yaw = 0; this.dark = false;
     this.wakes = []; this.spare = Array.from({ length: 4 }, () => ({ at: new THREE.Vector4(), way: new THREE.Vector4() }));      // the bodies that the snow makes way for
     this.gusts = []; this.brushed = null;      // the water pushed by what has just swum by, and the last to be felt in the hand
+    this.ball = null; this.rays = []; this.bodies = []; this.gaping = false;      // the ball of fish a dive can open in: the ways thumbs have opened in it, and what swims through it
     this.wash = null; this.rock = 0;      // the wake of a whale's tail, and how far over it has the sub (rad)
     this.sight = null; this.full = 0;      // what is in the window, and how settled it is there (0..1)
     this.o = new THREE.Vector3(); this.eye = 0;      // the middle of the water they pass in: the pilot's eyes, as the fall began
@@ -226,12 +247,14 @@ export class Rush {
   // (what was shining in the fall before is left where it is, to go dark there: the lamps may be on by now)
   // The picture goes to the camera outside: whatever was still passing the pilot's window is not in that one.
   // (and all of it is let go when the pilot next looks out from somewhere else)
-  clear() { this.leave(); for (const k of Object.values(this.kinds)) if (k.live) { k.live = 0; k.mesh.visible = false; k.items.forEach((f, i) => { f.on = false; k.mesh.setMatrixAt(i, _hid); }); k.mesh.instanceMatrix.needsUpdate = true; } }
+  clear() { this.leave(); this.ball = null; this.rays.length = 0; this.bodies.length = 0; for (const k of Object.values(this.kinds)) if (k.live) { k.live = 0; k.mesh.visible = false; k.items.forEach((f, i) => { f.on = false; k.mesh.setMatrixAt(i, _hid); }); k.mesh.instanceMatrix.needsUpdate = true; } }
   leave() { for (const k of Object.values(this.kinds)) for (const f of k.items) if (f.on && f.path && (k.d.form === 'escort' || f.path.by)) f.path.t = 99; this.gusts.length = 0; this.brushed = null; this.shut = true; }
 
   begin(list, T, yaw, eye, subY, dark = false) {
     this.shut = false; this.T = T; this.dark = dark; this.few = list.filter((e) => e.as || PASSERS[e.id].form === 'light').length <= 2;
-    this.due = list.map((e) => ({ id: e.as || e.id, at: e.u * T, climb: e.climb, hunt: e.hunt, visit: e.visit })); this.t = 0; this.heard = null;
+    if (this.ball) this.scatter();
+    this.hurry = false;
+    this.due = list.map((e) => ({ id: e.as || e.id, at: e.u * T, climb: e.climb, hunt: e.hunt, visit: e.visit, ball: e.ball, lunge: e.lunge })); this.t = 0; this.heard = null;
     for (const k of Object.values(this.kinds)) if (k.d.spin) for (const f of k.items) if (f.on) f.left = true;
     this.settle(yaw, eye, subY);
   }
@@ -246,7 +269,7 @@ export class Rush {
   }
 
   // Sent up from just under the sill. slope: half the window's height at one metre out.
-  send(id, slope, climb = false, hunt = false, visit = false) {
+  send(id, slope, climb = false, hunt = false, visit = false, ball = false, lunge = false) {
     // (with two lots of a kind still in the water a third is not sent: it would be one of those, whisked out of sight)
     const first = this.kind(id), k = (first.d.form === 'light' ? [first] : [first, this.kind(id, true)]).find((q) => !q.live || !q.items.some((f) => f.on && this.shows(f, q.d)));
     if (!k) return;
@@ -268,14 +291,83 @@ export class Rush {
         f.y = sill - 0.3 - u * d.long + (d.form === 'pack' ? (r() - 0.5) * 2 : 0);
       }
       f.h = h0 + (r() - 0.5) * (d.form === 'giant' ? 0 : 0.3); f.tilt = d.hang ? Math.PI / 2 : d.form === 'giant' ? 0.1 : (r() - 0.35) * 0.4; f.roll = d.form === 'giant' ? side * -0.14 : 0;
-      f.bx = f.by = f.bz = 0; f.on = true; f.path = null; f.felt = false; f.was = 99; unlit(f);
+      f.bx = f.by = f.bz = 0; f.on = true; f.path = null; f.ball = null; f.felt = false; f.was = 99; unlit(f);
       if (climb) { const up = 1.17; f.tilt = up; f.v = 2.2; f.z = -11; f.x = -side * 2.2; f.y = -11 * slope - Math.sin(up) * d.len * 0.5; f.roll = -side * 0.5; }
+      // (the one that feeds comes up under the middle of the ball, steeper, and rolled on its side as they do)
+      if (lunge) { const B = RUSH.ball, up = 1.3; f.tilt = up; f.v = d.v; f.z = -B.out - B.deep; f.x = -side * 1.1; f.y = -(B.r * B.flat + 3.6) - Math.sin(up) * d.len * 0.5; f.roll = side * 0.75; f.lunge = true; } else f.lunge = false;
       if (hunt) { f.path = { hunt: true, t: 0, T: this.T * 0.98 - this.t, side, next: 0.12 }; f.s = 1; f.y = -99; }
       if (visit) { f.path = { visit: true, t: -i * 0.7, T: this.T * 0.985 - this.t - (k.items.length - 1) * 0.7, side, out: i * 1.9 }; f.felt = true; f.y = -99; }
       else if (d.form === 'escort') { f.path = { t: -i * (d.gap || 0), side: d.cross && i % 2 ? -side : side, low: d.cross ? i * 0.2 : [0, 0.22, -0.12, 0.12][i % 4], out: i * (d.cross ? 1.5 : 0.9) }; f.y = -99; }      // (each further out than the last: they pass, and not through one another)
     });
     k.climb = climb; k.unheard = true; k.live = k.items.length; k.mesh.visible = true;
+    if (ball) this.swarm(k);
+    if (lunge && this.ball) this.ball.hunted = 0;
+    if (lunge) this.hurry = true;      // (and what was hunting them gets out of its way)
     if (this.audio && d.form === 'giant' && !hunt) this.audio.giant(id);
+  }
+
+  // The fish of a river made a ball instead: they turn about its middle, all one way, a little ahead of the window, and
+  // the ball keeps level with the sub as it sinks. (It would not: see the README.)
+  swarm(k) {
+    const B = RUSH.ball, r = this.rand, way = r() < 0.5 ? -1 : 1;
+    for (const f of k.items) {
+      let x, y, z; do { x = r() * 2 - 1; y = r() * 2 - 1; z = r() * 2 - 1; } while (x * x + y * y + z * z > 1 || x * x + z * z < 0.04);
+      const out = Math.hypot(x, z) * B.r;
+      f.ball = { a: Math.atan2(x, z), r: out, y: y * B.r * B.flat, w: (way * f.v) / Math.max(1.2, out), ox: 0, oy: 0, oz: 0, ph: r() * 6.28 };
+      f.tilt = 0; f.roll = 0; f.path = null; f.on = true; f.x = 0; f.z = -B.out; f.y = -B.from; f.s = 1.1 + r() * 0.28;      // (grown fish: up to 18 cm)
+    }
+    this.ball = { k, t: 0, way, tight: 0, hunted: -1, eaten: 0, n: k.items.length, y: -B.from, parted: 0 };
+  }
+  // One fish of it, for this frame: where its turning has it, pushed out of every way a thumb has opened, clear of
+  // whatever swims through, and never up against the lens. The whale's mouth takes what is in it.
+  school(f, dt, k, i) {
+    const B = RUSH.ball, b = f.ball, o = this.ball, sq = 1 - 0.3 * o.tight;
+    b.a += b.w * dt * (this.calm ? 0.5 : 1) * (1 + 0.6 * o.tight);
+    const R = b.r * sq, x = Math.sin(b.a) * R, y = o.y + b.y * sq + Math.sin(o.t * 1.3 + b.ph) * 0.16, z = -B.out + Math.cos(b.a) * R;
+    let X = x + b.ox, Y = y + b.oy, Z = z + b.oz, px = 0, py = 0, pz = 0;
+    for (const ray of this.rays) {
+      const t = X * ray.x + Y * ray.y + Z * ray.z; if (t < 0.2) continue;
+      const ex = X - ray.x * t, ey = Y - ray.y * t, ez = Z - ray.z * t, q = Math.hypot(ex, ey, ez) + 1e-4, hole = B.hole + 0.07 * t;
+      if (q < hole) { const g = (hole - q) / q; px += ex * g; py += ey * g; pz += ez * g; }
+    }
+    for (const m of this.bodies) {
+      const ex = X - m.x, ey = Y - m.y, ez = Z - m.z, q = Math.hypot(ex, ey, ez) + 1e-4;
+      if (q >= m.r) continue;
+      // (they do not make way for the jaws: by the time a fish takes fright at them it is inside)
+      if (m.eats) { if (o.eaten < o.n * B.most) { o.eaten++; f.on = false; f.ball = null; k.mesh.setMatrixAt(i, _hid); return false; } continue; }
+      const g = (m.r - q) / q; px += ex * g; py += ey * g; pz += ez * g;
+    }
+    const go = Math.min(1, dt * 14), back = Math.exp(-dt / B.back);
+    b.ox = b.ox * back + px * go; b.oy = b.oy * back + py * go; b.oz = b.oz * back + pz * go;
+    X = x + b.ox; Y = y + b.oy; Z = z + b.oz;
+    // (none of them in the air: what would be above the surface is folded back under it)
+    const top = -0.35 - this.o.y; if (Y > top) Y = top - (Y - top) * 0.5;
+    const e = Math.hypot(X, Y, Z); if (e < B.eye) { const g = B.eye / (e + 1e-4); X *= g; Y *= g; Z *= g; }
+    f.x = X; f.y = Y; f.z = Z; f.h = Math.sign(b.w) * Math.PI / 2 - b.a; f.tilt = Math.max(-0.7, Math.min(0.7, py * 0.8));
+    return true;
+  }
+  // A thumb on the glass opens a way through the ball along the line it looks down. nx, ny: where on the window, -1..1.
+  part(nx, ny, camera) {
+    const o = this.ball; if (!o || o.gone || this.shut) return false;
+    _p.set(nx, ny, 0.5).unproject(camera).sub(camera.position).normalize();
+    const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), ray = { x: _p.x * cy + _p.z * sy, y: _p.y, z: -_p.x * sy + _p.z * cy, t: 0 };
+    const last = this.rays[this.rays.length - 1];
+    if (last && last.x * ray.x + last.y * ray.y + last.z * ray.z > 0.9994) { Object.assign(last, ray); return true; }      // (the same thumb, hardly moved)
+    this.rays.push(ray); if (this.rays.length > RUSH.ball.rays) this.rays.shift();
+    if (this.audio && this.t - (o.swished === undefined ? -9 : o.swished) > 0.7) { o.swished = this.t; this.audio.flurry(); }
+    o.parted++;
+    return true;
+  }
+  // The ball breaks: every fish of it goes its own way, out from where the whale came through.
+  scatter(x = 0, z = -RUSH.ball.out) {
+    const o = this.ball; if (!o) return; this.ball = null; this.rays.length = 0; this.bodies.length = 0; if (this.swum) this.swum.length = 0;
+    for (const f of o.k.items) {
+      if (!f.ball) continue;
+      const dx = f.x - x, dz = f.z - z, q = Math.hypot(dx, dz) + 1e-4, r = this.rand;
+      f.ball = null; f.h = Math.atan2(dx, -dz) + (r() - 0.5) * 0.7; f.tilt = (r() - 0.5) * 0.9; f.v = (this.calm ? 1.6 : 3) + r() * 1.6;
+      f.bx = (dx / q) * 5; f.bz = (dz / q) * 5; f.by = (r() - 0.3) * 3;
+    }
+    if (this.audio && !this.shut && !this.quiet) this.audio.flurry();
   }
 
   // The lamps are out. They are all through the water of this fall already, above the sill and far below it, and dark;
@@ -312,7 +404,19 @@ export class Rush {
     this.t += dt; this.sight = null; this.great = null; this.lights = 0;      // what is in the window, for the prompt: a giant by its name before a shoal
     if (this.halos) this.halos.begin();
     this.wakes.length = 0;
-    while (this.due.length && this.t >= this.due[0].at) { const e = this.due.shift(); this.send(e.id, slope, e.climb, e.hunt, e.visit); }
+    while (this.due.length && this.t >= this.due[0].at) { const e = this.due.shift(); this.send(e.id, slope, e.climb, e.hunt, e.visit, e.ball, e.lunge); }
+    this.gaping = false;
+    if (this.ball) {
+      const o = this.ball, B = RUSH.ball; o.t += dt;
+      o.y = -B.from * (1 - ease(Math.min(1, o.t / B.rise)));      // the sub sinks into it
+      if (o.hunted >= 0) { o.hunted += dt; o.tight = ease(Math.min(1, o.hunted / 0.7)); }      // they close up as it comes
+      for (const ray of this.rays) ray.t += dt;
+      while (this.rays.length && this.rays[0].t > B.press) this.rays.shift();
+      // (and with no whale, or one that never reached them, it breaks before the sub stops)
+      if (this.t > this.T * 0.82) this.scatter();
+    }
+    // (the fish keep clear of what was there a frame ago: it is found as it is drawn, after them)
+    const swum = this.bodies; this.bodies = this.swum || []; this.swum = swum; swum.length = 0;
     const up = Math.max(-RUSH.seen, Math.min(RUSH.seen, fall)) * dt, sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), slow = Math.exp(-dt * 1.7);
     for (const k of Object.values(this.kinds)) {
       if (!k.live) continue;
@@ -321,7 +425,8 @@ export class Rush {
       for (let i = 0; i < k.items.length; i++) {
         const f = k.items[i];
         if (!f.on) continue;
-        if (f.path) { if (!this.pace(f, dt, up / dt, slope, d)) { f.on = false; k.mesh.setMatrixAt(i, _hid); continue; } }
+        if (f.path) { if (!this.pace(f, this.hurry && d.form === 'escort' && !f.path.by ? dt * 3.2 : dt, up / dt, slope, d)) { f.on = false; k.mesh.setMatrixAt(i, _hid); continue; } }
+        else if (f.ball) { if (!this.ball || this.ball.k !== k) f.ball = null; else if (!this.school(f, dt, k, i)) continue; }
         else {
         if (d.form !== 'giant') {
           // out of its own water by now: what has not come up into the window yet does not, and what is in it hurries off
@@ -346,7 +451,7 @@ export class Rush {
         // (one that makes light and has gone by comes up again from below, while there is fall left to meet it in)
         if (own && !d.rope && !f.path && !over && !f.left && f.y > -f.z * slope + past && f.round > 2 && this.T - this.t > 0.9) { const e = -f.z * slope; f.y = Math.min(f.y - f.round, -e - 0.4); f.x = (this.rand() * 2 - 1) * (e * (this.wide || 1) * 1.05 + 0.15); unlit(f); f.at = -e * (0.35 + this.rand() * 0.75); }
         const across = Math.max(8, -f.z * 2.4) + d.len;
-        if (!f.path && (f.y > -f.z * slope + past || f.x * Math.sin(f.h) > across || f.z > -0.6 || f.z < -40)) { f.on = false; k.mesh.setMatrixAt(i, _hid); continue; }
+        if (!f.path && !f.ball && (f.y > -f.z * slope + past || f.x * Math.sin(f.h) > across || f.z > -0.6 || f.z < -40)) { f.on = false; k.mesh.setMatrixAt(i, _hid); continue; }
         k.live++;
         if (own) {
           if (f.woke === null && (f.wake -= dt) <= 0 && f.y > f.at) { f.woke = 0; if (this.audio && f.z > -4) this.audio.kindle(-f.z); }
@@ -354,6 +459,16 @@ export class Rush {
           f.flare = Math.max(0, f.flare - dt * 0.9);
           const up = f.woke === null ? 0 : Math.min(1, f.woke / RUSH.swell); f.lit = up * up * (3 - 2 * up) * (1 - (f.ebb || 0));
           own.setX(i, f.lit + f.flare * 1.4);
+        }
+        // what swims through the ball of fish: they keep clear of it, and the whale's open mouth takes what it meets
+        if (this.ball && (d.form === 'escort' || d.form === 'giant') && f.y > -30) {
+          if (f.lunge) {
+            const B = RUSH.ball, c = Math.cos(f.tilt), ax = Math.sin(f.h) * c, ay = Math.sin(f.tilt), az = -Math.cos(f.h) * c, L = d.len;
+            for (let a = 0.46; a > -0.4; a -= 0.09) swum.push({ x: f.x + ax * a * L, y: f.y + ay * a * L, z: f.z + az * a * L, r: a > 0.26 ? B.mouth : B.body, eats: a > 0.26 });
+            const nose = f.y + ay * 0.5 * L;
+            this.gaping = nose > this.ball.y - B.r * B.flat - 1 && f.y + ay * 0.2 * L < this.ball.y + B.r * B.flat;
+            if (f.y + ay * 0.24 * L > this.ball.y + 0.6) { this.scatter(f.x, f.z); }      // its jaws are through: the rest bolt
+          } else swum.push({ x: f.x, y: f.y, z: f.z, r: d.len * 0.5 + 0.45 });
         }
         if (k.climb && !this.wash && f.y > Math.sin(f.tilt) * d.len * 0.5) { this.wash = { t: 0, side: Math.sign(f.x) || 1 }; if (this.audio) this.audio.swash(); }      // its tail goes by the window
         // the push of the water it brings with it: heard as it comes, felt as it goes by

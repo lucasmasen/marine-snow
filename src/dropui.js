@@ -256,10 +256,11 @@ export class DropUi {
   }
   words(hint) {
     if (!hint || !this.mouse) return hint || '';
-    return hint.replace('swipe up', 'press space').replace('tap the dark', 'click the dark').replace('tap', 'click');
+    return hint.replace('swipe up', 'press space').replace('tap the dark', 'click the dark').replace('tap', 'click').replace('sweep the fish aside', 'drag across the fish');
   }
 
   leave() { this.cap.classList.remove('in'); this.cardEl.classList.add('gone'); this.cardT = 0; }
+  unname() { this.cap.classList.remove('in'); }      // (the site's name comes off the glass; a card that is up stays)
 
   miss(text) {
     this.cardEl.innerHTML = '';
@@ -275,11 +276,11 @@ export class DropUi {
   card({ thumb, title, latin, fact, fresh, note, logged, of, passing, stay = false }) {
     const c = this.cardEl;
     c.innerHTML = '';
-    c.className = `q-card${fresh ? ' fresh' : ''}${passing ? ' passing' : ''}`;
+    c.className = `q-card${fresh ? ' fresh' : ''}${passing ? ' passing' : ''}${passing && note ? ' noted' : ''}`;
     this.passing = !!passing && !stay;      // (stay: taken in the last moment of a fall, and not to be cut short by what is said at the bottom)
     c.style.setProperty('--tilt', `${(Math.random() * 5 - 2.5).toFixed(1)}deg`);
     if (thumb) { const img = el('img'); img.src = thumb; img.alt = `Photograph: ${title}`; c.append(img); }
-    c.append(el('div', 'q-stamp', fresh ? 'New in your logbook' : note || 'Photographed'), el('h3', '', title), el('div', 'q-latin', latin));
+    c.append(el('div', 'q-stamp', passing && note ? note : fresh ? 'New in your logbook' : note || 'Photographed'), el('h3', '', title), el('div', 'q-latin', latin));
     void c.offsetWidth; c.classList.add('in');
     this.cardT = passing ? 1.6 : fresh ? 3.4 : 2.2;
     this.setCount(logged, of, fresh);

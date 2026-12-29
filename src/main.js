@@ -351,7 +351,7 @@ async function startDive(site, opts = {}) {
   if (rush) rush.dispose();
   rush = quick ? new Rush(scene, { calm, audio, post: postScene }) : null;
   parade = quick && paradeAt(site.id) ? new Parade(scene, paradeAt(site.id), { solid: env.heightAt, calm, audio, shake }) : null;
-  G.quick = quick ? new Drop({ silt, groundAt, rush, parade, site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0', rand: params.has('seed') ? rng(Number(params.get('seed')) || 1) : undefined }) : null;
+  G.quick = quick ? new Drop({ silt, groundAt, rush, parade, site, sub: s, seabed: G.seabed, life: G.life, targets: G.targets, mission: G.mission, camera, audio, env, ui: quickUi, book, shake, onEnd: endQuick, still: stillEye.copy(G.model.still).add(STILL_EYE), calm, auto: !calm && params.get('auto') !== '0', frenzy: params.get('frenzy') !== '0', rand: params.has('seed') ? rng(Number(params.get('seed')) || 1) : undefined }) : null;
   // the animals this dive starts among are built behind the veil, and their program compiled with the rest below:
   // on the quick dive every one it will stop at, so no fall waits on a shape being made; on the long dive the
   // first kind that lives where it begins
@@ -1037,6 +1037,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
   audio.start();
   if (G.quick && G.state === 'dive' && !G.paused) quickUi.stir(e.clientX, e.clientY, 0, 0, stirred());
+  if (G.quick && G.state === 'dive' && !G.paused) G.quick.part((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2);
   // (in a fall the animal is the one under the thumb as it came down: by the time it lifts, that one has gone on)
   if (G.quick && G.state === 'dive' && !G.paused) drag.on = G.quick.under((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2);
   if (G.quick && G.state === 'dive' && !G.paused) G.quick.press(!!(drag.on && rush && rush.rowOf(drag.on.f).form !== 'giant'));
@@ -1045,6 +1046,7 @@ canvas.addEventListener('pointerup', (e) => {
   audio.start();      // a finger lifting is the first thing a phone's browser will start sound for
   if (drag && e.pointerId !== drag.id) return;
   if (G.quick && (G.paused || (drag && drag.multi))) G.quick.leave();
+  if (G.quick) G.quick.unpart();
   if (e.button === 0 && drag && !drag.multi && G.state === 'dive' && !G.paused) {
     // the quick dive: a short touch that went nowhere is the camera; one that travelled was a swipe or a look
     if (G.quick) { const quick = performance.now() - drag.t0 < DROP.tap * 1000, missed = G.quick.canStay && !G.quick.kept.size, still = drag.on || (G.quick.down && G.quick.down.f) ? Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 44 : drag.moved < 14;      // (a thumb goes along with what it is following)
@@ -1056,14 +1058,16 @@ canvas.addEventListener('pointerup', (e) => {
   }
   drag = null;
 });
-canvas.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) { drag = null; if (G.quick) G.quick.leave(); } });
+canvas.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) { drag = null; if (G.quick) { G.quick.leave(); G.quick.unpart(); } } });
 canvas.addEventListener('pointermove', (e) => {
   if (!drag || e.pointerId !== drag.id || drag.multi) return;
-  if (e.pointerType === 'mouse' && !(e.buttons & 1)) { drag = null; if (G.quick) G.quick.leave(); return; }      // the button came up somewhere we did not see
+  if (e.pointerType === 'mouse' && !(e.buttons & 1)) { drag = null; if (G.quick) { G.quick.leave(); G.quick.unpart(); } return; }      // the button came up somewhere we did not see
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.x = e.clientX; drag.y = e.clientY; drag.moved += Math.abs(dx) + Math.abs(dy);
   if (G.quick) {
     if (G.state === 'dive' && !G.paused) quickUi.stir(e.clientX, e.clientY, dx, dy, stirred());
+    // (not the swipe that set the dive going. And a thumb that is sweeping fish aside is not one held down to stay beside a whale)
+    if (G.state === 'dive' && !G.paused && !drag.swiped && G.quick.part((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2) && drag.moved > 30 && !drag.swept) { drag.swept = true; G.quick.leave(); }
     // a thumb pushed up the glass: down to the next meeting, as soon as it is plainly a swipe
     // (following a giant it may creep up by any amount: only a flick is a swipe then)
     if (G.quick.beside || G.quick.waiting) { const now = performance.now(); if (now - (drag.at || 0) > 180) { drag.at = now; drag.y0 = e.clientY; drag.x0 = e.clientX; } }
