@@ -337,6 +337,7 @@ async function startDive(site, opts = {}) {
     s.lights = 0;
   }
   if (!G.model) G.model = buildSub({ lean: coarse });          // the same sub every dive: built once, so nothing piles up in memory
+  renderer.lamps = G.model.casters;
   G.model._level = 0; G.model.lampLevel = 0; G.model.warmFrames = 3;
   scene.add(G.model.root);
   if (!G.ship) { G.ship = buildShip(); scene.add(G.ship.root); }      // one ship, like the sub
@@ -914,6 +915,7 @@ function tick(dt) {
   const frameView = {
     Ed: _Ed, Kd: _Kd, rays: Math.max(0, 1 - depth / 90), port: G.view === 'pilot' ? 1 : 0,
     flash: G.flash, fade: G.fade, march: 34, wb: _wb, adapt: _adapt, guard: lampD / (lampD + sunD + 1e-9),
+    busy: !!(parade && parade.live),      // what swims past throws a shadow that moves: every lamp's shadow map is drawn each frame (render.js shadows)
   };
   // (it is over before the eye can settle on it: the exposure is left where it was)
   const shown = G.glimpse && glimpse(G.paused ? 0 : dt);

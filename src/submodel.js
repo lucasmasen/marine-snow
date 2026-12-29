@@ -1212,6 +1212,7 @@ export function buildSub({ lean = false } = {}) {
     // the sample basket and what stands in it, as a box: its mesh floor lets light through but not a clear picture
     basket: new THREE.Box3(new THREE.Vector3(-0.42, -1.1, -2.27), new THREE.Vector3(0.72, -0.78, -1.63)),
     lampLevel: 0, _level: 0,
+    casters: lamps.filter((l) => l.light.castShadow).map((l) => l.light),      // the lamps that throw shadows (render.js draws their maps in turn)
     warmFrames: 0,       // frames still to draw with the lamp lights in the scene, dark, so their shadow shaders exist
 
     // Switch the lamp lights in or out of the scene (used to build shaders for both states up front).

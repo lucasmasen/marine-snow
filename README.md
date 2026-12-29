@@ -43,6 +43,11 @@ The picture is drawn with at most about 1.6 million pixels, whatever the size of
 costs a graphics chip no more than a laptop does (a 1440p window used to be drawn with 8.3 million). Add
 `?pixels=4` to the address for up to four million.
 
+On the seabed, where a frame costs the most, two things are no longer done when they would not show. The lamps'
+shadows are redrawn in turn, one lamp a frame, while the sub keeps still (all of them every frame again as soon as
+it moves, when fish swim past, and for every photograph). And the mud's textures are read only from the sides that
+face the camera's way enough to count. The pictures match the old ones to within a few brightness levels in 255.
+
 **The full dive** is the whole descent, flown from a keyboard: ballast, trim, weights, sonar, lamps. At
 the sub's real pace the way down takes from about 11 minutes (the canyon wall) to about 70 (the whale fall), with
 nothing to do in most of it. So the clock runs fast by itself through the open water, 16 times on the wall dive

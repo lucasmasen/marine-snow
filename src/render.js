@@ -57,6 +57,10 @@ void main() {
 }`;
 
 const METER_W = 32, METER_H = 18, BLOOM_LEVELS = 6;
+// How far a lamp may have moved (metres), and its beam turned (the step of its unit direction, about a seventh of
+// a degree), since its shadow map was last drawn, before the map is drawn again out of turn: see Renderer.shadows.
+export const SHADOW = { move: 0.012, turn: 0.0025 };
+const _lampAt = new THREE.Vector3(), _lampTo = new THREE.Vector3();
 const MID_KEY = 0.23;      // where the median of the picture may sit at most, linear (0.23 = the lamp-lit key)
 
 // How bright the eye should find a scene of a given luminance: daylight water looks bright,
@@ -98,6 +102,9 @@ export class Renderer {
     this.centreLum = 0;           // how bright the subject of the last metered picture was (meterCentre)
     this.frame = 0;
     this.steps = 8;
+    this.lamps = [];              // the lights whose shadow maps are drawn in turn (main.js hands the sub's over)
+    this.shadowTurn = 0;
+    this.shadowsDrawn = 0;        // how many shadow maps have been asked for in all (the automated checks read this)
     this.sceneRT = null; this.fogRT = null; this.bloomRT = [];
     this.meterRT = new THREE.WebGLRenderTarget(METER_W, METER_H, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.meterBuf = new Uint8Array(METER_W * METER_H * 4);
@@ -166,12 +173,40 @@ export class Renderer {
     this.gl.setRenderTarget(null);
   }
 
-  // view: { Ed:[3], Kd:[3], rays, port, flash, fade, march }
+  // Which of the lamps' shadow maps are drawn again in this frame. A shadow map is the whole lit scene drawn once
+  // more from the lamp: on the seabed the three of them were two thirds of all the triangles in a frame, about a
+  // quarter of its cost, and no smaller a share in a small window (measured 12/28/2026). But a map is as good as
+  // new for as long as its lamp, and what stands in its light, keep still. So the lamps take turns, one a frame
+  // (a lone lamp every other frame), and one that has moved or turned by more than SHADOW since its map was
+  // drawn, or changed its cone, goes again at once: a sub under way has all of them every frame, as before, and
+  // the shadow of its own gear is never more than SHADOW.move from where it belongs. `all`: every map now (a
+  // photograph, the flash, things swimming past). A map kept from an earlier frame is used with the lamp's place
+  // as it was then, so what it shadows stays put on the seabed.
+  shadows(all) {
+    const L = this.lamps, turns = Math.max(2, L.length);
+    this.shadowTurn = (this.shadowTurn + 1) % turns;
+    for (let i = 0; i < L.length; i++) {
+      const l = L[i], sh = l.shadow, was = sh.drawnFrom || (sh.drawnFrom = { at: new THREE.Vector3(), to: new THREE.Vector3(), angle: -1 });
+      l.updateWorldMatrix(true, false); l.target.updateWorldMatrix(true, false);
+      _lampAt.setFromMatrixPosition(l.matrixWorld);
+      _lampTo.setFromMatrixPosition(l.target.matrixWorld).sub(_lampAt).normalize();
+      sh.autoUpdate = false;
+      if (all || !sh.map || i === this.shadowTurn || l.angle !== was.angle
+        || _lampAt.distanceToSquared(was.at) > SHADOW.move * SHADOW.move || _lampTo.distanceToSquared(was.to) > SHADOW.turn * SHADOW.turn) {
+        sh.needsUpdate = true;
+        was.at.copy(_lampAt); was.to.copy(_lampTo); was.angle = l.angle;
+        if (l.visible) this.shadowsDrawn++;
+      }
+    }
+  }
+
+  // view: { Ed:[3], Kd:[3], rays, port, flash, fade, march, busy }
   render(scene, postScene, camera, view, dt) {
     const gl = this.gl;
     if (!this.sceneRT) return;
     this.frame++;
     W.uNearFar.value.set(camera.near, camera.far);
+    this.shadows(dt === 0 || !!view.busy);      // (a picture drawn outside the run of frames, dt 0, is a photograph or the flash)
 
     gl.setRenderTarget(this.sceneRT);
     gl.clear();

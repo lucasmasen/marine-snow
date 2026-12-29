@@ -669,9 +669,25 @@ uniform vec4 uStain[48];      // x, z, radius, unused
 uniform vec4 uStainCol[48];   // rgb, strength
 uniform int uStainN;
 vec3 triW(vec3 n) { vec3 w = pow(abs(n), vec3(5.0)); return w / (w.x + w.y + w.z); }
+// Each texture is laid on from three sides and the three are mixed by which way the ground faces. On mud that lies
+// nearly level two of the three count for nothing, and they were a third of this shader's work each (about forty-five
+// texture reads for every pixel of seabed, measured 12/28/2026). A side that would add less than TRI_LEAST of the
+// colour is not read. The slopes for the read are taken outside the test, so the texture is filtered just as it was.
+#define TRI_LEAST 0.002
+#if __VERSION__ >= 300
+vec4 tri(sampler2D t, vec3 p, vec3 w) {
+  vec3 px = dFdx(p), py = dFdy(p);
+  vec4 c = vec4(0.0);
+  if (w.x > TRI_LEAST) c += textureGrad(t, p.zy, px.zy, py.zy) * w.x;
+  if (w.y > TRI_LEAST) c += textureGrad(t, p.xz, px.xz, py.xz) * w.y;
+  if (w.z > TRI_LEAST) c += textureGrad(t, p.xy, px.xy, py.xy) * w.z;
+  return c;
+}
+#else
 vec4 tri(sampler2D t, vec3 p, vec3 w) {
   return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z;
 }
+#endif
 // Smooth 3D noise, for grain finer than any texture here can hold.
 float tHash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float tNoise3(vec3 x) {
@@ -679,6 +695,16 @@ float tNoise3(vec3 x) {
   return mix(mix(mix(tHash3(i), tHash3(i + vec3(1.0, 0.0, 0.0)), f.x), mix(tHash3(i + vec3(0.0, 1.0, 0.0)), tHash3(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
              mix(mix(tHash3(i + vec3(0.0, 0.0, 1.0)), tHash3(i + vec3(1.0, 0.0, 1.0)), f.x), mix(tHash3(i + vec3(0.0, 1.0, 1.0)), tHash3(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
 }
+#if __VERSION__ >= 300
+vec3 triN(sampler2D t, vec3 p, vec3 n, vec3 w, float strength) {
+  vec3 px = dFdx(p), py = dFdy(p);
+  vec3 sum = vec3(0.0);
+  if (w.x > TRI_LEAST) { vec3 tx = textureGrad(t, p.zy, px.zy, py.zy).xyz * 2.0 - 1.0; tx.xy *= strength; sum += vec3(tx.xy + n.zy, n.x).zyx * w.x; }
+  if (w.y > TRI_LEAST) { vec3 ty = textureGrad(t, p.xz, px.xz, py.xz).xyz * 2.0 - 1.0; ty.xy *= strength; sum += vec3(ty.xy + n.xz, n.y).xzy * w.y; }
+  if (w.z > TRI_LEAST) { vec3 tz = textureGrad(t, p.xy, px.xy, py.xy).xyz * 2.0 - 1.0; tz.xy *= strength; sum += vec3(tz.xy + n.xy, n.z).xyz * w.z; }
+  return normalize(sum);
+}
+#else
 vec3 triN(sampler2D t, vec3 p, vec3 n, vec3 w, float strength) {
   vec3 tx = texture2D(t, p.zy).xyz * 2.0 - 1.0;
   vec3 ty = texture2D(t, p.xz).xyz * 2.0 - 1.0;
@@ -689,6 +715,7 @@ vec3 triN(sampler2D t, vec3 p, vec3 n, vec3 w, float strength) {
   tz = vec3(tz.xy + n.xy, n.z);
   return normalize(tx.zyx * w.x + ty.xzy * w.y + tz.xyz * w.z);
 }
+#endif
 `;
 // replaces <map_fragment>
 export const TERRAIN_FRAG_MAP = /* glsl */ `
