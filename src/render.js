@@ -1,6 +1,7 @@
 // Frame pipeline: lit scene -> water (absorption, haze, beams) -> particles and jellies ->
 // glow -> exposure and film response. Everything is linear light until the last step.
 import * as THREE from '../vendor/three.module.js';
+import { PIXELS, drawRatio } from './camera.js';
 import { W, lampUniforms, veilUniforms } from './water.js';
 import * as SH from './shaders.js';
 
@@ -85,6 +86,7 @@ export class Renderer {
     gl.debug.checkShaderErrors = true;
 
     this.maxPixelRatio = 1.5;
+    this.maxPixels = PIXELS;      // (camera.js drawRatio: the whole picture's budget, whatever the window's size)
     this.scale = 1;
     this.width = 0; this.height = 0;
     this.exposure = 0.05;
@@ -128,7 +130,7 @@ export class Renderer {
   }
 
   resize(cssW, cssH) {
-    const pr = Math.min(window.devicePixelRatio || 1, this.maxPixelRatio) * this.scale;
+    const pr = drawRatio(cssW, cssH, window.devicePixelRatio || 1, this.maxPixelRatio, this.scale, this.maxPixels);
     const w = Math.max(64, Math.round(cssW * pr)), h = Math.max(64, Math.round(cssH * pr));
     if (w === this.width && h === this.height) return;
     this.width = w; this.height = h;

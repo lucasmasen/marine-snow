@@ -34,6 +34,10 @@ light. The dive ends on the seabed at the thing the site is named for, with a fe
 it. Then the sub lifts off, turns to the open water, and something big comes out of the dark to look at it: a shark,
 or on the deepest dive a pair of whales. On a computer: `Space` or the scroll wheel to fall, click to photograph, hold the button to stay beside a giant.
 
+The picture is drawn with at most about 1.6 million pixels, whatever the size of the window, so a big monitor
+costs a graphics chip no more than a laptop does (a 1440p window used to be drawn with 8.3 million). Add
+`?pixels=4` to the address for up to four million.
+
 **The full dive** is the whole descent, flown from a keyboard: ballast, trim, weights, sonar, lamps. At
 the real pace it takes from about 12 minutes (the canyon wall) to about 85 (the whale fall), or a couple
 with the clock run fast.

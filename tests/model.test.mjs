@@ -2668,3 +2668,23 @@ test('findSubject: with more than one thing under the cross-hairs, the size and 
   const crab = findSubject(cam, mixed, none);
   assert.equal(crab.id, 'crab'); assert.equal(crab.size, undefined, 'a crab found after a whelk is not given the whelk\'s size'); assert.equal(crab.mid, undefined, 'nor its middle');
 });
+
+test('the picture has a budget of pixels whatever the size of the window: a big monitor costs no more to draw than a laptop', async () => {
+  const { PIXELS, drawRatio } = await import('../src/camera.js');
+  assert.ok(PIXELS >= 1.2e6 && PIXELS <= 2.2e6, 'about a 1080p picture at the most');
+  const drawn = (w, h, dpr, most, scale) => { const r = drawRatio(w, h, dpr, most, scale); return w * h * r * r; };
+  // a phone and a small window are as sharp as they were (the screen's own pixels, up to the cap)
+  assert.equal(drawRatio(390, 844, 3, 1.25), 1.25);
+  assert.equal(drawRatio(800, 600, 2, 1.5), 1.5);
+  assert.equal(drawRatio(800, 600, 1, 1.5), 1, 'never more pixels than the screen has');
+  // a laptop's full window, a 1440p and a 4K monitor: all drawn with the budget, where they were 3.3, 8.3 and 18.7 million
+  for (const [w, h] of [[1512, 982], [2560, 1440], [3840, 2160]]) assert.ok(Math.abs(drawn(w, h, 2, 1.5) - PIXELS) < 1, `${w}x${h}`);
+  assert.ok(drawn(2560, 1440, 2, 1.5) < 0.2 * 2560 * 1440 * 1.5 * 1.5, 'a 1440p monitor draws less than a fifth of what it did');
+  // what the page gives up when frames run slow comes off that, not off the screen's own size
+  assert.ok(Math.abs(drawRatio(2560, 1440, 2, 1.5, 0.5) - drawRatio(2560, 1440, 2, 1.5) * 0.5) < 1e-12);
+  assert.ok(drawRatio(0, 0, 2, 1.5) <= 1.5 && drawRatio(1512, 982, undefined, 1.5) === 1);
+  // the page draws by it, and can be asked for more
+  const render = readFileSync(new URL('../src/render.js', import.meta.url), 'utf8'), main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.match(render, /const pr = drawRatio\(cssW, cssH, window\.devicePixelRatio \|\| 1, this\.maxPixelRatio, this\.scale, this\.maxPixels\);/);
+  assert.match(render, /this\.maxPixels = PIXELS;/); assert.match(main, /if \(params\.has\('pixels'\)\) renderer\.maxPixels = /);
+});

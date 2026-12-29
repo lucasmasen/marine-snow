@@ -159,6 +159,18 @@ export function frameStart(at, full, crop, share = 1) {
   return Math.max(0 - over, Math.min(full - crop + over, start));
 }
 
+// How many of its own pixels the picture is drawn with for each pixel of the page (CSS pixel). Never more than
+// the screen has (`dpr`), nor than `most` (sharper than that is not seen through this water), and never more
+// pixels in all than `budget`: what a frame costs to draw goes up with the pixels in it (measured on an M4 Pro,
+// 12/28/2026: about 3 ms and another 1.45 ms for every million), so a big window used to cost several times a
+// small one, and a 1440p monitor kept that machine's graphics chip busy nine tenths of the time. `scale` is what
+// the page then gives up when frames still run slow (main.js).
+export const PIXELS = 1.6e6;
+export function drawRatio(cssW, cssH, dpr, most, scale = 1, budget = PIXELS) {
+  const fit = Math.sqrt(budget / Math.max(1, cssW * cssH));
+  return Math.min(dpr || 1, most, fit) * scale;
+}
+
 // A big animal's picture is taken through the window, and the sub's own sample basket is in the window's lower
 // part. Where the picture's middle goes, along the window's height (pixels, counted down), so the basket is
 // kept out of it: `at` is where the subject is, `half` half the picture's height, `top` where the top of the

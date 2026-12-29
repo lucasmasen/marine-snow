@@ -87,6 +87,8 @@ try { renderer = new Renderer(canvas); } catch (err) {
 // is soft and dark and the words on the glass are the page's own, drawn sharp whatever this is: so start a phone
 // nearer where the frame-rate watch below would take it anyway, instead of making its first seconds the slow ones.
 if (coarse) renderer.maxPixelRatio = 1.25;
+// (?pixels=4 draws with up to four million pixels, as every big window did before 12/28/2026; the usual budget is in camera.js)
+if (params.has('pixels')) renderer.maxPixels = Math.min(12, Math.max(0.2, Number(params.get('pixels')) || 1.6)) * 1e6;
 const PERF_STEP = coarse ? 0.2 : 0.12;      // how much sharpness is given up at a time when frames run slow
 const scene = new THREE.Scene();
 const postScene = new THREE.Scene();
