@@ -1,5 +1,7 @@
 # Marine Snow
 
+[![Marine Snow: a giant larvacean in its mucus house, lit by the sub's lamps](og.jpg)](https://lucasmasen.github.io/marine-snow/)
+
 Pilot a three-person research submersible into Monterey Canyon, off the coast of California.
 
 **Play it:** https://lucasmasen.github.io/marine-snow/ (needs WebGL 2). It opens straight into
